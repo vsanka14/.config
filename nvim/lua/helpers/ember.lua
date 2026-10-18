@@ -1,52 +1,27 @@
 local M = {}
 
--- Helper functions for file operations
-local function open_file(file_path)
-	vim.cmd("edit " .. vim.fn.fnameescape(file_path))
-end
-
 local function file_exists(file_path)
 	return vim.fn.filereadable(file_path) == 1
 end
 
-local function try_open_file(file_path, error_message)
-	if file_exists(file_path) then
-		open_file(file_path)
-		return true
-	end
-	if error_message then
-		vim.notify(error_message, vim.log.levels.WARN)
-	end
-	return false
-end
-
-local function try_open_first_existing(files, error_message)
-	for _, file_path in ipairs(files) do
-		if file_exists(file_path) then
-			open_file(file_path)
-			return true
-		end
-	end
-	vim.notify(error_message, vim.log.levels.WARN)
-	return false
-end
-
 --- Switch between Ember .hbs and .js/.ts files
 function M.go_to_alternate()
-	local current_file = vim.fn.expand("%:p")
-
-	if current_file:match("%.hbs$") then
-		try_open_first_existing({
-			current_file:gsub("%.hbs$", ".js"),
-			current_file:gsub("%.hbs$", ".ts"),
-		}, "No corresponding .js or .ts file found")
-	elseif current_file:match("%.js$") then
-		try_open_file(current_file:gsub("%.js$", ".hbs"), "File not found: " .. current_file:gsub("%.js$", ".hbs"))
-	elseif current_file:match("%.ts$") then
-		try_open_file(current_file:gsub("%.ts$", ".hbs"), "File not found: " .. current_file:gsub("%.ts$", ".hbs"))
-	else
-		vim.notify("Not an Ember file (.hbs, .js, or .ts)", vim.log.levels.WARN)
+	local file = vim.fn.expand("%:p")
+	local base, ext = file:match("^(.*)%.(%a+)$")
+	local candidates = ext == "hbs" and { base .. ".js", base .. ".ts" }
+		or (ext == "js" or ext == "ts") and { base .. ".hbs" }
+	if not candidates then
+		return vim.notify("Not an Ember file (.hbs, .js, or .ts)", vim.log.levels.WARN)
 	end
+	for _, candidate in ipairs(candidates) do
+		if file_exists(candidate) then
+			return vim.cmd.edit(vim.fn.fnameescape(candidate))
+		end
+	end
+	vim.notify(
+		ext == "hbs" and "No corresponding .js or .ts file found" or ("File not found: " .. candidates[1]),
+		vim.log.levels.WARN
+	)
 end
 
 -- Helper function to replace characters in t-def first quoted string only
@@ -73,7 +48,8 @@ local function replace_in_tdef(bufnr, char_map, notify_msg)
 	return false
 end
 
-function M.convert_unicode_to_char(buf)
+--- @param notify? boolean Show a message when escapes were replaced.
+function M.convert_unicode_to_char(buf, notify)
 	local unicode_to_char = {
 		["\\u2019"] = "\u{2019}",
 		["\\u201C"] = "\u{201c}",
@@ -83,12 +59,12 @@ function M.convert_unicode_to_char(buf)
 		["\\u0022"] = '"',
 		["\\u0026"] = "&",
 	}
-	replace_in_tdef(buf, unicode_to_char, "Replaced unicode escapes with actual characters")
+	replace_in_tdef(buf, unicode_to_char, notify and "Replaced unicode escapes with actual characters")
 end
 
 function M.convert_char_to_unicode(buf)
 	local char_to_unicode = { ["\u{2019}"] = "\\u2019", ['"'] = "\\u0022", ["&"] = "\\u0026" }
-	replace_in_tdef(buf, char_to_unicode, nil)
+	replace_in_tdef(buf, char_to_unicode)
 end
 
 -- Component resolution for go-to-definition --------------------------------

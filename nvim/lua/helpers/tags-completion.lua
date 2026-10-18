@@ -59,10 +59,8 @@ local KIND_PRIORITY = {
 --- @class blink.cmp.Source
 local Source = {}
 
-local config = {
-	min_keyword = 4,
-	list_limit = 200,
-}
+local MIN_KEYWORD = 4
+local LIST_LIMIT = 200
 
 -- taglist() builds a dict for every match and runs on the main thread, so a
 -- broad prefix (thousands of hits) blocks the UI ~10-100ms. Two layers cut that:
@@ -140,18 +138,8 @@ local DISABLED = {
 	sql = true,
 }
 
-function Source.new(opts, _)
-	local self = setmetatable({}, { __index = Source })
-	opts = opts or {}
-	local min_keyword = tonumber(opts.min_keyword)
-	if min_keyword then
-		config.min_keyword = min_keyword
-	end
-	local list_limit = tonumber(opts.list_limit)
-	if list_limit then
-		config.list_limit = list_limit
-	end
-	return self
+function Source.new()
+	return setmetatable({}, { __index = Source })
 end
 
 function Source:enabled()
@@ -167,7 +155,7 @@ function Source:get_completions(_, callback)
 	local col = vim.api.nvim_win_get_cursor(0)[2]
 	local before = vim.api.nvim_get_current_line():sub(1, col)
 	local prefix = before:match("[%w_]+$")
-	if not prefix or #prefix < config.min_keyword then
+	if not prefix or #prefix < MIN_KEYWORD then
 		callback(empty)
 		return
 	end
@@ -208,7 +196,7 @@ function Source:get_completions(_, callback)
 			insertTextFormat = PlainText,
 			labelDetails = { description = Kind[best[name].kind] },
 		}
-		if #items >= config.list_limit then
+		if #items >= LIST_LIMIT then
 			break
 		end
 	end

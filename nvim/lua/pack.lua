@@ -20,7 +20,7 @@ local function step()
 	if f then
 		M.now(f)
 	end
-	if #queue > 0 and not scheduled then
+	if #queue > 0 then
 		scheduled = true
 		vim.defer_fn(step, 1)
 	end

@@ -1,5 +1,5 @@
 -- Inline git blame: shows author, date, and summary as virtual text at EOL.
--- Exposes actions to open the blame commit diff (DiffviewOpen) and the PR in browser.
+-- Exposes actions to open the blame commit diff (CodeDiff) and the PR in browser.
 local M = {}
 local ns = vim.api.nvim_create_namespace("inline_blame")
 local cache = {} -- [bufnr] = { line, text, hash }
@@ -80,16 +80,10 @@ function M.open_pr()
 	local pr = entry.text:match("#(%d+)")
 	if not pr then vim.notify("No PR number found in blame", vim.log.levels.WARN); return end
 
-	vim.fn.jobstart({ "git", "-C", vim.fn.fnamemodify(vim.api.nvim_buf_get_name(bufnr), ":h"), "rev-parse", "--show-toplevel" }, {
-		stdout_buffered = true,
-		on_stdout = function(_, data)
-			local root = data and vim.trim(table.concat(data, ""))
-			if not root or root == "" then return end
-			vim.schedule(function()
-				vim.ui.open("https://github.com/linkedin-multiproduct/" .. vim.fn.fnamemodify(root, ":t") .. "/pull/" .. pr)
-			end)
-		end,
-	})
+	local root = vim.fs.root(vim.api.nvim_buf_get_name(bufnr), ".git")
+	if root then
+		vim.ui.open("https://github.com/linkedin-multiproduct/" .. vim.fs.basename(root) .. "/pull/" .. pr)
+	end
 end
 
 return M

@@ -22,33 +22,19 @@ map("n", "<C-b>", "<C-b>zz", { desc = "Page up (centered)" })
 map("n", "<Leader>z", "<cmd>Zen<cr>", { desc = "Toggle zen mode" })
 
 -- NeetCode: run/submit current file's problem in a floating terminal
-map("n", "<Leader>ns", function()
-	require("helpers.neetcode").send("exec")
-end, { desc = "NeetCode submit" })
-
-map("n", "<Leader>nt", function()
-	require("helpers.neetcode").send("test")
-end, { desc = "NeetCode run tests" })
-
-map("n", "<Leader>nf", function()
-	require("helpers.neetcode").select()
-end, { desc = "NeetCode select problem (choose list)" })
-
-map("n", "<Leader>n7", function()
-	require("helpers.neetcode").select("blind75")
-end, { desc = "NeetCode select (Blind 75)" })
-
-map("n", "<Leader>n1", function()
-	require("helpers.neetcode").select("neetcode150")
-end, { desc = "NeetCode select (NeetCode 150)" })
-
-map("n", "<Leader>n2", function()
-	require("helpers.neetcode").select("neetcode250")
-end, { desc = "NeetCode select (NeetCode 250)" })
-
-map("n", "<Leader>no", function()
-	require("helpers.neetcode").open_neetcode()
-end, { desc = "Open problem on NeetCode" })
+for lhs, spec in pairs({
+	ns = { "send", "exec", "NeetCode submit" },
+	nt = { "send", "test", "NeetCode run tests" },
+	nf = { "select", nil, "NeetCode select problem (choose list)" },
+	n7 = { "select", "blind75", "NeetCode select (Blind 75)" },
+	n1 = { "select", "neetcode150", "NeetCode select (NeetCode 150)" },
+	n2 = { "select", "neetcode250", "NeetCode select (NeetCode 250)" },
+	no = { "open_neetcode", nil, "Open problem on NeetCode" },
+}) do
+	map("n", "<Leader>" .. lhs, function()
+		require("helpers.neetcode")[spec[1]](spec[2])
+	end, { desc = spec[3] })
+end
 
 -- Buffer navigation
 map("n", "<Leader>bj", function()
@@ -92,7 +78,7 @@ end, { desc = "Open blame PR in browser" })
 
 -- CodeDiff
 map("n", "<Leader>gd", "<cmd>CodeDiff<cr>", { desc = "Git diff view" })
-map("n", "<Leader>gh", "<cmd>CodeDiff history<cr>", { desc = "File git history" })
+map("n", "<Leader>gh", "<cmd>CodeDiff history %<cr>", { desc = "File git history" })
 map("n", "<Leader>gH", "<cmd>CodeDiff history<cr>", { desc = "Branch git history" })
 map("n", "<Leader>gx", function()
 	local ok, lifecycle = pcall(require, "codediff.ui.lifecycle")
@@ -144,18 +130,16 @@ map("n", "<Leader>e", function()
 end, { desc = "File Explorer (yazi)" })
 
 -- Yank helpers: yank file path, file path w/ code line(s), etc
-map("n", "<Leader>yp", function()
-	require("helpers.yank").copy_path()
-end, { desc = "Copy file path" })
-map("n", "<Leader>yP", function()
-	require("helpers.yank").copy_abs_path()
-end, { desc = "Copy absolute file path" })
-map("n", "<Leader>yc", function()
-	require("helpers.yank").copy_path_line()
-end, { desc = "Copy file path:line" })
-map("v", "<Leader>yc", function()
-	require("helpers.yank").copy_path_lines()
-end, { desc = "Copy file path:lines" })
+for _, spec in ipairs({
+	{ "n", "yp", "copy_path", "Copy file path" },
+	{ "n", "yP", "copy_abs_path", "Copy absolute file path" },
+	{ "n", "yc", "copy_path_line", "Copy file path:line" },
+	{ "v", "yc", "copy_path_lines", "Copy file path:lines" },
+}) do
+	map(spec[1], "<Leader>" .. spec[2], function()
+		require("helpers.yank")[spec[3]]()
+	end, { desc = spec[4] })
+end
 
 -- Ember file helpers
 map("n", "<Leader>oa", function()
@@ -163,18 +147,16 @@ map("n", "<Leader>oa", function()
 end, { desc = "Alternate Ember file" })
 
 -- Mini.pick keymaps
-map("n", "<Leader>ff", function()
-	MiniPick.builtin.files()
-end, { desc = "Find files" })
-map("n", "<Leader>fw", function()
-	MiniPick.builtin.grep_live()
-end, { desc = "Live grep" })
-map("n", "<Leader>fb", function()
-	MiniPick.builtin.buffers()
-end, { desc = "Find buffers" })
-map("n", "<Leader>fh", function()
-	MiniPick.builtin.help()
-end, { desc = "Find help" })
+for lhs, spec in pairs({
+	ff = { "files", "Find files" },
+	fw = { "grep_live", "Live grep" },
+	fb = { "buffers", "Find buffers" },
+	fh = { "help", "Find help" },
+}) do
+	map("n", "<Leader>" .. lhs, function()
+		MiniPick.builtin[spec[1]]()
+	end, { desc = spec[2] })
+end
 
 -- Trino (SQL)
 map("n", "<Leader>qr", "<cmd>TrinoRun<cr>", { desc = "Trino: Run query" })
@@ -198,13 +180,11 @@ for _, lhs in ipairs({ "grr", "gra", "grn", "gri", "grt", "grx" }) do
 	end
 end
 
-map("n", "gd", function()
+local function goto_definition()
 	require("helpers.tags").goto_definition()
-end, { desc = "Go to definition (ctags)" })
-
-map("n", "<C-]>", function()
-	require("helpers.tags").goto_definition()
-end, { desc = "Go to definition (ctags)" })
+end
+map("n", "gd", goto_definition, { desc = "Go to definition (ctags)" })
+map("n", "<C-]>", goto_definition, { desc = "Go to definition (ctags)" })
 
 map("n", "gr", function()
 	local word = vim.fn.expand("<cword>")

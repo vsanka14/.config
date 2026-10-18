@@ -37,39 +37,34 @@ local function prune()
 	end
 end
 
+local hl_defs = {
+	TabLineBuf = { fg = "#565f89", bg = fill_bg },
+	TabLineBufSel = { fg = "#c0caf5", bg = sel_bg },
+	TabLineMod = { fg = "#e0af68", bg = fill_bg },
+	TabLineModSel = { fg = "#e0af68", bg = sel_bg },
+	TabLineFill = { bg = fill_bg },
+}
+
+-- Selected-buffer icon groups (icon color on sel_bg), created on demand.
+-- Inactive icons use TabLineBuf so they are dimmed like the inactive text.
+local sel_icon_hl = {}
+
 local function setup_highlights()
-	vim.api.nvim_set_hl(0, "TabLineBuf", { fg = "#565f89", bg = fill_bg })
-	vim.api.nvim_set_hl(0, "TabLineBufSel", { fg = "#c0caf5", bg = sel_bg })
-	vim.api.nvim_set_hl(0, "TabLineMod", { fg = "#e0af68", bg = fill_bg })
-	vim.api.nvim_set_hl(0, "TabLineModSel", { fg = "#e0af68", bg = sel_bg })
-	vim.api.nvim_set_hl(0, "TabLineFill", { bg = fill_bg })
+	sel_icon_hl = {}
+	for name, val in pairs(hl_defs) do
+		vim.api.nvim_set_hl(0, name, val)
+	end
 end
 
--- Cache for dynamically created icon highlight groups
-local icon_hl_cache = {}
-
-local function get_icon_hl(base_hl, is_sel)
-	local suffix = is_sel and "_TabSel" or "_Tab"
-	local hl_name = base_hl .. suffix
-
-	if not icon_hl_cache[hl_name] then
-		if is_sel then
-			local existing = vim.api.nvim_get_hl(0, { name = base_hl, link = false })
-			local fg = existing.fg
-			if fg then
-				vim.api.nvim_set_hl(0, hl_name, { fg = fg, bg = sel_bg })
-			else
-				vim.api.nvim_set_hl(0, hl_name, { link = base_hl })
-			end
-		else
-			-- Dim inactive buffer icons to match the inactive text color
-			local dim_fg = vim.api.nvim_get_hl(0, { name = "TabLineBuf", link = false }).fg
-			vim.api.nvim_set_hl(0, hl_name, { fg = dim_fg, bg = fill_bg })
-		end
-		icon_hl_cache[hl_name] = true
+local function icon_hl(base)
+	local name = sel_icon_hl[base]
+	if not name then
+		name = base .. "_TabSel"
+		local fg = vim.api.nvim_get_hl(0, { name = base, link = false }).fg
+		vim.api.nvim_set_hl(0, name, { fg = fg, bg = sel_bg })
+		sel_icon_hl[base] = name
 	end
-
-	return hl_name
+	return name
 end
 
 function M.render()
@@ -86,48 +81,37 @@ function M.render()
 	local parts = {}
 
 	for _, buf in ipairs(bufs) do
-		local is_sel = buf == current
-		local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t")
+		local sel = buf == current
+		local name = vim.fs.basename(vim.api.nvim_buf_get_name(buf))
+		local icon, icon_group = "", "TabLineBuf"
 		if name == "" then
 			name = "[No Name]"
+		elseif has_mini then
+			icon, icon_group = MiniIcons.get("file", name)
 		end
 
-		-- Get icon + color from mini.icons
-		local icon, icon_base_hl = "", "TabLineBuf"
-		if has_mini and name ~= "[No Name]" then
-			icon, icon_base_hl = MiniIcons.get("file", name)
-		end
-
-		local icon_hl = "%#" .. get_icon_hl(icon_base_hl, is_sel) .. "#"
-		local buf_hl = is_sel and "%#TabLineBufSel#" or "%#TabLineBuf#"
-
-		local mod_str = ""
-		if vim.bo[buf].modified then
-			local mod_hl = is_sel and "%#TabLineModSel#" or "%#TabLineMod#"
-			mod_str = mod_hl .. " ⏺"
-		end
-
-		table.insert(parts, string.format("%%%dT%s %s %s%s%s %%T", buf, icon_hl, icon, buf_hl, name, mod_str))
+		parts[#parts + 1] = ("%%%dT%%#%s# %s %%#%s#%s%s %%T"):format(
+			buf,
+			sel and icon_hl(icon_group) or "TabLineBuf",
+			icon,
+			sel and "TabLineBufSel" or "TabLineBuf",
+			name,
+			vim.bo[buf].modified and (sel and "%#TabLineModSel# ⏺" or "%#TabLineMod# ⏺") or ""
+		)
 	end
 
 	return zen.tabline(table.concat(parts))
 end
 
-setup_highlights()
-vim.api.nvim_create_autocmd("ColorScheme", {
-	group = vim.api.nvim_create_augroup("tabline_colors", { clear = true }),
-	callback = function()
-		icon_hl_cache = {} -- Reset cache so highlights get recreated with new colors
-		setup_highlights()
-	end,
-})
-
+local group = vim.api.nvim_create_augroup("tabline", { clear = true })
+vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = setup_highlights })
 vim.api.nvim_create_autocmd("BufEnter", {
-	group = vim.api.nvim_create_augroup("tabline_buffer_prune", { clear = true }),
+	group = group,
 	callback = prune,
 	desc = "Unlist stale buffers so the tabline stays short",
 })
 
+setup_highlights()
 vim.o.showtabline = 2
 vim.o.tabline = "%!v:lua.require('tabline').render()"
 

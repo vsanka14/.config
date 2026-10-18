@@ -5,45 +5,31 @@ local function relative_path()
 	if path == "" then
 		return ""
 	end
-
 	local root = vim.fs.root(path, { ".git" }) or vim.fn.getcwd()
 	return vim.fs.relpath(root, path) or vim.fn.fnamemodify(path, ":.")
 end
 
---- Copy file path to clipboard
+local function copy(text)
+	vim.fn.setreg("+", text)
+	vim.notify("Copied: " .. text, vim.log.levels.INFO)
+end
+
 function M.copy_path()
-	local path = relative_path()
-	vim.fn.setreg("+", path)
-	vim.notify("Copied: " .. path, vim.log.levels.INFO)
+	copy(relative_path())
 end
 
---- Copy absolute file path to clipboard
 function M.copy_abs_path()
-	local path = vim.fn.expand("%:p")
-	vim.fn.setreg("+", path)
-	vim.notify("Copied: " .. path, vim.log.levels.INFO)
+	copy(vim.fn.expand("%:p"))
 end
 
---- Copy file path with current line number to clipboard
 function M.copy_path_line()
-	local path = relative_path()
-	local line = vim.fn.line(".")
-	local result = path .. ":" .. line
-	vim.fn.setreg("+", result)
-	vim.notify("Copied: " .. result, vim.log.levels.INFO)
+	copy(relative_path() .. ":" .. vim.fn.line("."))
 end
 
---- Copy file path with line range to clipboard (for visual mode)
+--- Visual mode: path with the selected line range.
 function M.copy_path_lines()
-	local path = relative_path()
-	local start_line = vim.fn.line("v")
-	local end_line = vim.fn.line(".")
-	if start_line > end_line then
-		start_line, end_line = end_line, start_line
-	end
-	local result = path .. ":" .. start_line .. "-" .. end_line
-	vim.fn.setreg("+", result)
-	vim.notify("Copied: " .. result, vim.log.levels.INFO)
+	local a, b = vim.fn.line("v"), vim.fn.line(".")
+	copy(relative_path() .. ":" .. math.min(a, b) .. "-" .. math.max(a, b))
 end
 
 return M

@@ -78,17 +78,12 @@ local function resize()
 	vim.api.nvim_win_set_config(state.content, config(true))
 end
 
-function M.column()
-	return state and config(true).col
-end
-
 function M.is_active()
 	return state ~= nil
 end
 
 function M.tabline(content)
-	local column = M.column()
-	local padding = column and string.rep(" ", column) or ""
+	local padding = state and string.rep(" ", config(true).col) or ""
 	return "%#TabLineFill#" .. padding .. content .. "%#TabLineFill#%="
 end
 
@@ -108,13 +103,17 @@ function M.toggle()
 	local backdrop_buf = vim.api.nvim_create_buf(false, true)
 	local backdrop = vim.api.nvim_open_win(backdrop_buf, false, config(false))
 	vim.bo[backdrop_buf].bufhidden = "wipe"
-	vim.wo[backdrop].foldcolumn = "0"
-	vim.wo[backdrop].number = false
-	vim.wo[backdrop].relativenumber = false
-	vim.wo[backdrop].signcolumn = "no"
-	vim.wo[backdrop].statuscolumn = ""
-	vim.wo[backdrop].fillchars = "eob: "
-	vim.wo[backdrop].winhighlight = "Normal:Normal,EndOfBuffer:Normal"
+	for option, value in pairs({
+		foldcolumn = "0",
+		number = false,
+		relativenumber = false,
+		signcolumn = "no",
+		statuscolumn = "",
+		fillchars = "eob: ",
+		winhighlight = "Normal:Normal,EndOfBuffer:Normal",
+	}) do
+		vim.wo[backdrop][option] = value
+	end
 
 	local content = vim.api.nvim_open_win(vim.api.nvim_get_current_buf(), true, config(true))
 	for option, value in pairs(gutter) do

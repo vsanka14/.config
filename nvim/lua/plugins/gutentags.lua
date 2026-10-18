@@ -12,9 +12,7 @@ pack.now(function()
 	local brew_ctags = "/opt/homebrew/bin/ctags"
 	vim.g.gutentags_ctags_executable = vim.fn.executable(brew_ctags) == 1 and brew_ctags or "ctags"
 
-	vim.g.gutentags_modules = { "ctags" }
 	vim.g.gutentags_cache_dir = vim.fn.expand("~/.cache/gutentags")
-	vim.g.gutentags_ctags_tagfile = "tags"
 
 	vim.g.gutentags_add_default_project_roots = 0
 	vim.g.gutentags_project_root = { ".git" }
@@ -33,10 +31,7 @@ pack.now(function()
 		"--fields=+ailmn",
 	}
 
-	-- On first open only, never on save: reindexing big repos is slow and the
+	-- Generate on first open (the default), never on save: reindexing big repos is slow and the
 	-- AI agent edits files outside nvim. Refresh manually with <Leader>ft.
-	vim.g.gutentags_generate_on_new = 1
-	vim.g.gutentags_generate_on_missing = 1
 	vim.g.gutentags_generate_on_write = 0
-	vim.g.gutentags_generate_on_empty_buffer = 0
 end)

@@ -2,45 +2,27 @@ local M = {}
 
 function M.jump()
 	local function buf_name(buf)
-		local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t")
+		local name = vim.fs.basename(vim.api.nvim_buf_get_name(buf))
 		return name ~= "" and name or "[No Name]"
 	end
 
-	local bufs = {}
-	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-		if vim.bo[buf].buflisted then
-			table.insert(bufs, buf)
-		end
-	end
+	local bufs = vim.tbl_filter(function(buf)
+		return vim.bo[buf].buflisted
+	end, vim.api.nvim_list_bufs())
 	if #bufs == 0 then
 		return
 	end
 
-	-- Assign hint characters based on filename
-	local used = {}
-	local hints = {}
+	-- Hint = first unused letter of the filename, else the first unused letter.
+	local used, hints = {}, {}
+	local alphabet = "abcdefghijklmnopqrstuvwxyz"
 	for _, buf in ipairs(bufs) do
-		local name = buf_name(buf)
-		local hint = nil
-		for i = 1, #name do
-			local c = name:sub(i, i):lower()
-			if c:match("[a-z]") and not used[c] then
-				hint = c
-				used[c] = true
+		for c in (buf_name(buf):lower() .. alphabet):gmatch("%l") do
+			if not used[c] then
+				used[c], hints[buf] = true, c
 				break
 			end
 		end
-		if not hint then
-			for i = 97, 122 do -- a-z
-				local c = string.char(i)
-				if not used[c] then
-					hint = c
-					used[c] = true
-					break
-				end
-			end
-		end
-		hints[buf] = hint
 	end
 
 	-- Create bold highlight groups for hints
@@ -51,10 +33,11 @@ function M.jump()
 
 	-- Build tabline string
 	local parts = {}
+	local current = vim.api.nvim_get_current_buf()
 	for _, buf in ipairs(bufs) do
 		local name = buf_name(buf)
 		local h = hints[buf] or "?"
-		local is_current = buf == vim.api.nvim_get_current_buf()
+		local is_current = buf == current
 		local hint_hl = is_current and "%#BufferJumpHintSel#" or "%#BufferJumpHint#"
 		local text_hl = is_current and "%#TabLineBufSel#" or "%#TabLineBuf#"
 		table.insert(parts, hint_hl .. " [" .. h .. "] " .. text_hl .. name .. " ")

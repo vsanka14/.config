@@ -23,7 +23,6 @@ pack.later(function()
 				markdown = {},
 				mdx = {},
 				text = {},
-				sql = { "path", "snippets", "buffer" },
 			},
 			providers = {
 				-- Drop buffer words that are already indexed as tags so the tags
@@ -53,14 +52,10 @@ pack.later(function()
 				tags = {
 					name = "Tags",
 					module = "helpers.tags-completion",
+					-- Default score_offset (0) ranks it above buffer (-3): with LSP off,
+					-- tags is the symbol authority, so its items win dedupe and show the
+					-- right kind/icon. The source is off for prose filetypes and sql.
 					min_keyword_length = 4,
-					-- Above buffer (-3): with LSP off, tags is the symbol authority,
-					-- so its items win dedupe and show the right kind/icon.
-					score_offset = 0,
-					opts = {
-						min_keyword = 4,
-						list_limit = 200,
-					},
 				},
 			},
 		},

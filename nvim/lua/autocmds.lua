@@ -33,29 +33,15 @@ autocmd("FocusGained", {
 	desc = "Background ctags refresh on focus (debounced)",
 })
 
--- Reapply italic highlights on colorscheme change
-autocmd("ColorScheme", {
-	group = augroup("italic_highlights", { clear = true }),
-	callback = function()
-		local comment_hl = vim.api.nvim_get_hl(0, { name = "Comment" })
-		comment_hl.italic = true
-		vim.api.nvim_set_hl(0, "Comment", comment_hl)
-
-		local keyword_hl = vim.api.nvim_get_hl(0, { name = "Keyword" })
-		keyword_hl.italic = true
-		vim.api.nvim_set_hl(0, "Keyword", keyword_hl)
-	end,
-	desc = "Reapply italic highlights",
-})
-
--- Glimmer unicode fix for .hbs files
+-- Glimmer unicode fix: show real characters in .hbs t-def strings, but write
+-- the unicode escapes to disk.
 local glimmer_group = augroup("glimmer_unicode_fix", { clear = true })
 
 autocmd({ "BufReadPost", "BufNewFile" }, {
 	group = glimmer_group,
 	pattern = "*.hbs",
 	callback = function(args)
-		require("helpers.ember").convert_unicode_to_char(args.buf)
+		require("helpers.ember").convert_unicode_to_char(args.buf, true)
 	end,
 	desc = "Convert unicode escapes to chars on load",
 })
@@ -113,18 +99,15 @@ autocmd("TextYankPost", {
 	desc = "Highlight on yank",
 })
 
--- Markdown checkbox keymaps (buffer-local)
-local markdown = require("helpers.markdown")
-
+-- Markdown checkbox keymap (buffer-local)
 autocmd("FileType", {
 	group = augroup("markdown_checkbox", { clear = true }),
 	pattern = "markdown",
 	callback = function(args)
-		local function map(lhs, rhs, desc)
-			vim.keymap.set("n", lhs, rhs, { buffer = args.buf, desc = desc })
-		end
-
-		map("<C-t>", markdown.toggle_or_insert_checkbox, "Toggle or insert markdown checkbox")
+		vim.keymap.set("n", "<C-t>", require("helpers.markdown").toggle_or_insert_checkbox, {
+			buffer = args.buf,
+			desc = "Toggle or insert markdown checkbox",
+		})
 	end,
 	desc = "Markdown checkbox keymap",
 })
