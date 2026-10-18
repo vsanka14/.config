@@ -71,20 +71,13 @@ map("n", "<Leader>c", function()
 	vim.api.nvim_buf_delete(buf, {})
 end, { desc = "Close buffer" })
 
--- mini.pick and mini.diff are set up after the first screen (pack.later).
--- Set them up now if a key is pressed before that.
-local function mini(name)
-	require("plugins.mini").later()
-	return _G[name]
-end
-
 -- Git keymaps (using mini.diff where applicable)
 map("n", "<Leader>g", "<nop>", { desc = "Git" })
 map("n", "<Leader>gr", function()
-	mini("MiniDiff").do_hunks(0, "reset")
+	MiniDiff.do_hunks(0, "reset")
 end, { desc = "Reset hunk" })
 map("n", "<Leader>gR", function()
-	mini("MiniDiff").do_hunks(0, "reset", { line_start = 1, line_end = vim.fn.line("$") })
+	MiniDiff.do_hunks(0, "reset", { line_start = 1, line_end = vim.fn.line("$") })
 end, { desc = "Reset buffer" })
 
 -- Open git blame commit diff
@@ -171,16 +164,16 @@ end, { desc = "Alternate Ember file" })
 
 -- Mini.pick keymaps
 map("n", "<Leader>ff", function()
-	mini("MiniPick").builtin.files()
+	MiniPick.builtin.files()
 end, { desc = "Find files" })
 map("n", "<Leader>fw", function()
-	mini("MiniPick").builtin.grep_live()
+	MiniPick.builtin.grep_live()
 end, { desc = "Live grep" })
 map("n", "<Leader>fb", function()
-	mini("MiniPick").builtin.buffers()
+	MiniPick.builtin.buffers()
 end, { desc = "Find buffers" })
 map("n", "<Leader>fh", function()
-	mini("MiniPick").builtin.help()
+	MiniPick.builtin.help()
 end, { desc = "Find help" })
 
 -- Trino (SQL)
@@ -216,7 +209,7 @@ end, { desc = "Go to definition (ctags)" })
 map("n", "gr", function()
 	local word = vim.fn.expand("<cword>")
 	if word ~= "" then
-		mini("MiniPick").builtin.grep({ pattern = "\\b" .. word .. "\\b" })
+		MiniPick.builtin.grep({ pattern = "\\b" .. word .. "\\b" })
 	end
 end, { desc = "Find references (ripgrep)" })
 

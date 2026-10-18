@@ -8,67 +8,16 @@ vim.g.maplocalleader = ","
 require("options")
 require("autocmds")
 
--- Plugins (vim.pack) ----------------------------------------------------------
--- The build hook must exist before vim.pack.add() so that it sees the events.
-vim.api.nvim_create_autocmd("PackChanged", {
-	callback = function(ev)
-		if ev.data.spec.name == "nvim-treesitter" then
-			require("plugins.treesitter").build(ev)
-		end
-	end,
-})
-
+-- Plugins (vim.pack): each lua/plugins/*.lua file adds its own plugins with
+-- pack.now() or pack.later(). Load all of them, like lazy.nvim's import.
 local pack = require("pack")
-local gh = function(repo)
-	return "https://github.com/" .. repo
+local files = {}
+for file in vim.fs.dir(vim.fn.stdpath("config") .. "/lua/plugins") do
+	table.insert(files, file:match("^(.+)%.lua$"))
 end
-
--- Startup: on 'runtimepath' now. Their plugin/ files are sourced after init.lua.
-pack.add({
-	gh("folke/tokyonight.nvim"),
-	gh("nvim-mini/mini.nvim"),
-	{ src = gh("nvim-treesitter/nvim-treesitter"), version = "main" },
-	{ src = gh("nvim-treesitter/nvim-treesitter-textobjects"), version = "main" },
-	gh("ludovicchabant/vim-gutentags"),
-})
-
--- Deferred: installed, but loaded by pack.later() below.
-pack.add({
-	-- A release tag gets the prebuilt fuzzy-matcher binary.
-	{ src = gh("saghen/blink.cmp"), version = vim.version.range("1") },
-	gh("stevearc/conform.nvim"),
-	gh("esmuellert/codediff.nvim"),
-	gh("MeanderingProgrammer/render-markdown.nvim"),
-	gh("windwp/nvim-ts-autotag"),
-	"git@github.com:linkedin-managed/trino.nvim.git",
-}, { load = pack.noop })
-
-require("plugins.gutentags")
-require("plugins.tokyonight")
-require("plugins.mini").now()
-require("plugins.treesitter").now()
-
--- After the first screen, in this order, one item per tick.
-pack.later(require("plugins.mini").later)
-pack.later(require("plugins.treesitter").later)
-for _, p in ipairs({
-	{ "blink.cmp", "plugins.blink-cmp" },
-	{ "conform.nvim", "plugins.conform" },
-	-- Attaches to the current buffer at setup.
-	{ "render-markdown.nvim", "plugins.render-markdown" },
-	-- setup() attaches the current buffer on the first InsertEnter.
-	{
-		"nvim-ts-autotag",
-		function()
-			require("nvim-ts-autotag").setup({})
-		end,
-	},
-	{ "codediff.nvim", "plugins.codediff" },
-	{ "trino.nvim", "plugins.trino" },
-}) do
-	pack.later(function()
-		pack.load(p[1], p[2])
-	end)
+table.sort(files)
+for _, name in ipairs(files) do
+	require("plugins." .. name)
 end
 
 -- Modules that depend on plugins being available
@@ -92,7 +41,7 @@ vim.api.nvim_create_autocmd("UIEnter", {
 				count = count + 1
 			end
 		end
-		-- Queued after mini.later(), so mini.notify shows it.
+		-- Queued after the plugins, so mini.notify shows it.
 		pack.later(function()
 			vim.notify(string.format("Loaded %d plugins in %.2fms", count, ms))
 		end)

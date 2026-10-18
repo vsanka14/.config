@@ -12,7 +12,7 @@ lua/
   autocmds.lua    -- Autocommands
   statusline.lua  -- Custom statusline
   tabline.lua     -- Custom tabline
-  pack.lua        -- Small vim.pack helper (deferred loading)
+  pack.lua        -- now/later helpers for plugins/*
   helpers/        -- Utility modules (git blame, floating terminal, etc.)
   plugins/        -- Plugin setup modules
 ```

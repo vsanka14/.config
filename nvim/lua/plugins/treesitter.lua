@@ -1,6 +1,6 @@
-local M = {}
+local pack = require("pack")
 
-M.parsers = {
+local parsers = {
 	"astro",
 	"bash",
 	"css",
@@ -86,33 +86,35 @@ local function attach(args)
 	end
 end
 
--- Startup: the attach autocmd must exist before the first FileType event.
-function M.now()
+pack.now(function()
+	-- Update the parsers when vim.pack updates the plugin.
+	vim.api.nvim_create_autocmd("PackChanged", {
+		callback = function(ev)
+			if ev.data.spec.name == "nvim-treesitter" and ev.data.kind == "update" then
+				if not ev.data.active then
+					vim.cmd.packadd("nvim-treesitter")
+				end
+				vim.cmd("TSUpdate")
+			end
+		end,
+	})
+	vim.pack.add({
+		{ src = "https://github.com/nvim-treesitter/nvim-treesitter", version = "main" },
+		{ src = "https://github.com/nvim-treesitter/nvim-treesitter-textobjects", version = "main" },
+	})
+	-- The attach autocmd must exist before the first FileType event.
 	vim.api.nvim_create_autocmd("FileType", {
 		group = vim.api.nvim_create_augroup("treesitter_attach", { clear = true }),
 		callback = attach,
 		desc = "Enable treesitter highlight, indent and textobjects",
 	})
-end
+end)
 
--- After the first screen. install() starts async jobs only for missing parsers.
-function M.later()
-	require("nvim-treesitter").install(M.parsers)
+-- install() starts async jobs only for missing parsers.
+pack.later(function()
+	require("nvim-treesitter").install(parsers)
 	require("nvim-treesitter-textobjects").setup({
 		select = { lookahead = true },
 		move = { set_jumps = true },
 	})
-end
-
--- vim.pack PackChanged hook: update the installed parsers with the plugin.
-function M.build(ev)
-	if ev.data.kind ~= "update" then
-		return
-	end
-	if not ev.data.active then
-		vim.cmd.packadd("nvim-treesitter")
-	end
-	vim.cmd("TSUpdate")
-end
-
-return M
+end)

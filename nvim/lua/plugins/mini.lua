@@ -1,7 +1,9 @@
-local M = {}
+local pack = require("pack")
 
 -- Startup: the tabline shows file icons on the first screen.
-function M.now()
+pack.now(function()
+	vim.pack.add({ "https://github.com/nvim-mini/mini.nvim" })
+
 	-- Icons
 	require("mini.icons").setup({
 		extension = {
@@ -12,17 +14,9 @@ function M.now()
 			rs = { glyph = "\u{e68b}", hl = "MiniIconsOrange" },
 		},
 	})
-end
+end)
 
--- After the first screen. Keymaps call this too, in case a key is pressed
--- before pack.later() runs it, so it must be safe to call more than once.
-local did_later = false
-function M.later()
-	if did_later then
-		return
-	end
-	did_later = true
-
+pack.later(function()
 	-- Fuzzy picker
 	require("mini.pick").setup({
 		mappings = {
@@ -72,6 +66,4 @@ function M.later()
 			signs = { add = "+", change = "~", delete = "_" },
 		},
 	})
-end
-
-return M
+end)
