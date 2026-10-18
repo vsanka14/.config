@@ -1,233 +1,186 @@
 local M = {}
 
 -- ============================================================================
--- Mode labels and highlight mappings
+-- Modes: looked up by full mode, then 2-char prefix, then 1-char prefix
 -- ============================================================================
-local mode_map = {
-	n = "NORMAL",
-	no = "OP-PENDING",
-	nov = "OP-PENDING",
-	noV = "OP-PENDING",
-	["no\22"] = "OP-PENDING",
-	niI = "NORMAL",
-	niR = "NORMAL",
-	niV = "NORMAL",
-	nt = "NORMAL",
-	v = "VISUAL",
-	vs = "VISUAL",
-	V = "VISUAL LINE",
-	Vs = "VISUAL LINE",
-	["\22"] = "VISUAL BLOCK",
-	["\22s"] = "VISUAL BLOCK",
-	s = "SELECT",
-	S = "SELECT LINE",
-	["\19"] = "SELECT BLOCK",
-	i = "INSERT",
-	ic = "INSERT",
-	ix = "INSERT",
-	R = "REPLACE",
-	Rc = "REPLACE",
-	Rx = "REPLACE",
-	Rv = "VISUAL REPLACE",
-	Rvc = "VISUAL REPLACE",
-	Rvx = "VISUAL REPLACE",
-	c = "COMMAND",
-	cv = "EX",
-	ce = "EX",
-	r = "ENTER",
-	rm = "MORE",
-	["r?"] = "CONFIRM",
-	["!"] = "SHELL",
-	t = "TERMINAL",
-}
-
-local mode_hl = {
-	NORMAL = "Mode",
-	INSERT = "ModeInsert",
-	VISUAL = "ModeVisual",
-	["VISUAL LINE"] = "ModeVisual",
-	["VISUAL BLOCK"] = "ModeVisual",
-	SELECT = "ModeVisual",
-	["SELECT LINE"] = "ModeVisual",
-	["SELECT BLOCK"] = "ModeVisual",
-	REPLACE = "ModeReplace",
-	["VISUAL REPLACE"] = "ModeReplace",
-	COMMAND = "ModeCommand",
-	TERMINAL = "ModeTerm",
+local modes = {
+	n = { "NORMAL", "Mode" },
+	no = { "OP-PENDING", "Mode" },
+	v = { "VISUAL", "ModeVisual" },
+	V = { "VISUAL LINE", "ModeVisual" },
+	["\22"] = { "VISUAL BLOCK", "ModeVisual" },
+	s = { "SELECT", "ModeVisual" },
+	S = { "SELECT LINE", "ModeVisual" },
+	["\19"] = { "SELECT BLOCK", "ModeVisual" },
+	i = { "INSERT", "ModeInsert" },
+	R = { "REPLACE", "ModeReplace" },
+	Rv = { "VISUAL REPLACE", "ModeReplace" },
+	c = { "COMMAND", "ModeCommand" },
+	cv = { "EX", "Mode" },
+	ce = { "EX", "Mode" },
+	r = { "ENTER", "Mode" },
+	rm = { "MORE", "Mode" },
+	["r?"] = { "CONFIRM", "Mode" },
+	["!"] = { "SHELL", "Mode" },
+	t = { "TERMINAL", "ModeTerm" },
 }
 
 -- ============================================================================
--- Highlights (all prefixed with StatusLine internally)
+-- Highlights (all prefixed with StatusLine)
 -- ============================================================================
-local hl_prefix = "StatusLine"
+local c = {
+	bg = "#1a1b26",
+	bg2 = "#24283b",
+	fg = "#c0caf5",
+	dim = "#565f89",
+	blue = "#7aa2f7",
+	cyan = "#7dcfff",
+	green = "#9ece6a",
+	purple = "#bb9af7",
+	red = "#f7768e",
+	yellow = "#e0af68",
+	orange = "#ff9e64",
+}
+
+local function block(bg)
+	return { fg = c.bg, bg = bg, bold = true }
+end
 
 local hl_defs = {
-	Mode = { fg = "#1a1b26", bg = "#7aa2f7", bold = true },
-	ModeInsert = { fg = "#1a1b26", bg = "#9ece6a", bold = true },
-	ModeVisual = { fg = "#1a1b26", bg = "#bb9af7", bold = true },
-	ModeReplace = { fg = "#1a1b26", bg = "#f7768e", bold = true },
-	ModeCommand = { fg = "#1a1b26", bg = "#e0af68", bold = true },
-	ModeTerm = { fg = "#1a1b26", bg = "#7dcfff", bold = true },
-	Macro = { fg = "#1a1b26", bg = "#f7768e", bold = true },
-	File = { fg = "#c0caf5", bg = "#24283b", bold = true },
-	Git = { fg = "#7aa2f7", bg = "#1a1b26" },
-	GitIcon = { fg = "#e0af68", bg = "#1a1b26" },
-	Search = { fg = "#1a1b26", bg = "#ff9e64", bold = true },
-	PosIcon = { fg = "#7aa2f7", bg = "#24283b" },
-	PosLine = { fg = "#c0caf5", bg = "#24283b" },
-	PosSep = { fg = "#565f89", bg = "#24283b" },
-	PosCol = { fg = "#9ece6a", bg = "#24283b" },
-	PosPct = { fg = "#bb9af7", bg = "#24283b" },
-	RdevSyncHealthy = { fg = "#9ece6a", bg = "#24283b" },
-	RdevSyncWarn = { fg = "#e0af68", bg = "#24283b" },
-	RdevSyncError = { fg = "#f7768e", bg = "#24283b" },
-	RdevSyncMissing = { fg = "#565f89", bg = "#24283b" },
+	Mode = block(c.blue),
+	ModeInsert = block(c.green),
+	ModeVisual = block(c.purple),
+	ModeReplace = block(c.red),
+	ModeCommand = block(c.yellow),
+	ModeTerm = block(c.cyan),
+	Macro = block(c.red),
+	Search = block(c.orange),
+	Git = { fg = c.blue, bg = c.bg },
+	GitIcon = { fg = c.yellow, bg = c.bg },
+	PosIcon = { fg = c.blue, bg = c.bg2 },
+	PosLine = { fg = c.fg, bg = c.bg2 },
+	PosSep = { fg = c.dim, bg = c.bg2 },
+	PosCol = { fg = c.green, bg = c.bg2 },
+	PosPct = { fg = c.purple, bg = c.bg2 },
+	RdevSyncHealthy = { fg = c.green, bg = c.bg2 },
+	RdevSyncWarn = { fg = c.yellow, bg = c.bg2 },
+	RdevSyncError = { fg = c.red, bg = c.bg2 },
 }
 
 local function setup_highlights()
 	for name, val in pairs(hl_defs) do
-		vim.api.nvim_set_hl(0, hl_prefix .. name, val)
+		vim.api.nvim_set_hl(0, "StatusLine" .. name, val)
 	end
 end
 
---- Wrap text in statusline highlight
 local function hl(name, text)
-	return "%#" .. hl_prefix .. name .. "#" .. text .. "%*"
+	return "%#StatusLine" .. name .. "#" .. text .. "%*"
+end
+
+local function escape(s)
+	return (s:gsub("%%", "%%%%"))
 end
 
 -- ============================================================================
 -- Cached state (updated via autocmds, never computed in render)
 -- ============================================================================
-local cache = {
-	git_branch = "",
-	rdev_sync_hl = "RdevSyncMissing",
-	rdev_sync_text = "",
-}
+local cache = { git = "", rdev_hl = "", rdev = "" }
 
-local function update_git_branch()
-	local dir = vim.fn.expand("%:p:h")
-	if dir == "" then
-		cache.git_branch = ""
-		return
+--- Directory of the current file buffer, else the cwd (resolved).
+local function current_dir()
+	local name = vim.api.nvim_buf_get_name(0)
+	local dir = (name ~= "" and vim.bo.buftype == "") and vim.fs.dirname(name) or nil
+	if not (dir and vim.uv.fs_stat(dir)) then
+		dir = vim.fn.getcwd()
 	end
+	return vim.uv.fs_realpath(dir) or dir
+end
+
+local function update_git_branch(dir)
 	vim.fn.jobstart({ "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD" }, {
 		stdout_buffered = true,
 		on_stdout = function(_, data)
-			cache.git_branch = (data and data[1] ~= "") and data[1] or ""
+			cache.git = escape(data and data[1] or "")
 		end,
 		on_exit = function(_, code)
 			if code ~= 0 then
-				cache.git_branch = ""
+				cache.git = ""
 			end
-			vim.schedule(function()
-				vim.cmd.redrawstatus()
-			end)
+			vim.schedule(vim.cmd.redrawstatus)
 		end,
 	})
 end
 
-local rdev_sync_display = {
+-- Categories not listed here use RdevSyncError.
+local rdev_hl = {
 	healthy = "RdevSyncHealthy",
 	syncing = "RdevSyncWarn",
 	connecting = "RdevSyncWarn",
-	paused = "RdevSyncError",
-	disconnected = "RdevSyncError",
-	["wrong-mode"] = "RdevSyncError",
-	halted = "RdevSyncError",
-	error = "RdevSyncError",
-	missing = "RdevSyncMissing",
 }
 
-local function set_rdev_sync_status(category, name)
-	local display = rdev_sync_display[category] or rdev_sync_display.error
-	local label = name ~= "" and name or "sync error"
-	local text = category == "missing" and "" or (" 󰍹 " .. label:gsub("%%", "%%%%") .. " ")
-
-	if cache.rdev_sync_hl ~= display or cache.rdev_sync_text ~= text then
-		cache.rdev_sync_hl = display
-		cache.rdev_sync_text = text
+local function set_rdev_status(category, name)
+	local group = rdev_hl[category] or "RdevSyncError"
+	local text = category == "missing" and "" or (" 󰍹 " .. escape(name ~= "" and name or "sync error") .. " ")
+	if cache.rdev_hl ~= group or cache.rdev ~= text then
+		cache.rdev_hl, cache.rdev = group, text
 		vim.cmd.redrawstatus()
 	end
 end
 
-local function current_rdev_sync_path()
-	local buffer_name = vim.api.nvim_buf_get_name(0)
-	if buffer_name ~= "" and vim.bo.buftype == "" then
-		local directory = vim.fs.dirname(buffer_name)
-		if directory and vim.uv.fs_stat(directory) then
-			return vim.uv.fs_realpath(directory) or directory
-		end
-	end
+-- One job at a time; if the path changes while a job runs, rerun on exit.
+local rdev_job, rdev_path
+local stopping = false
 
-	local cwd = vim.fn.getcwd()
-	return vim.uv.fs_realpath(cwd) or cwd
-end
-
-local rdev_sync_job
-local requested_rdev_sync_path
-local rdev_sync_stopping = false
-local start_rdev_sync_job
-
-start_rdev_sync_job = function(path)
+local function start_rdev_job(path)
 	local output = {}
-	local job = vim.fn.jobstart({ "rdev-info", "--sync-status", "--path", path }, {
+	rdev_job = vim.fn.jobstart({ "rdev-info", "--sync-status", "--path", path }, {
 		stdout_buffered = true,
 		on_stdout = function(_, data)
 			output = data or {}
 		end,
 		on_exit = function(_, code)
 			vim.schedule(function()
-				rdev_sync_job = nil
-				if rdev_sync_stopping then
+				rdev_job = nil
+				if stopping then
 					return
 				end
-
-				if requested_rdev_sync_path == path then
-					if code == 0 then
-						local raw = table.concat(output, "\n")
-						local ok, result = pcall(vim.json.decode, raw)
-						if ok and type(result) == "table" then
-							set_rdev_sync_status(result.category or "error", result.shortName or "")
-						else
-							set_rdev_sync_status("error", "")
-						end
-					else
-						set_rdev_sync_status("error", "")
-					end
+				if rdev_path ~= path then
+					return start_rdev_job(rdev_path)
 				end
-
-				if requested_rdev_sync_path ~= path then
-					start_rdev_sync_job(requested_rdev_sync_path)
+				local ok, result = pcall(vim.json.decode, table.concat(output, "\n"))
+				if code == 0 and ok and type(result) == "table" then
+					set_rdev_status(result.category or "error", result.shortName or "")
+				else
+					set_rdev_status("error", "")
 				end
 			end)
 		end,
 	})
-
-	if job <= 0 then
-		set_rdev_sync_status("error", "")
-		return
+	if rdev_job <= 0 then
+		rdev_job = nil
+		set_rdev_status("error", "")
 	end
-	rdev_sync_job = job
 end
 
-local function update_rdev_sync_status()
-	requested_rdev_sync_path = current_rdev_sync_path()
-	if not rdev_sync_job then
-		start_rdev_sync_job(requested_rdev_sync_path)
+local function update_rdev_status(dir)
+	rdev_path = dir or current_dir()
+	if not rdev_job then
+		start_rdev_job(rdev_path)
 	end
+end
+
+local function update()
+	local dir = current_dir()
+	update_git_branch(dir)
+	update_rdev_status(dir)
 end
 
 -- ============================================================================
 -- Autocmds
 -- ============================================================================
 local group = vim.api.nvim_create_augroup("statusline_cache", { clear = true })
-local au = function(events, cb)
-	vim.api.nvim_create_autocmd(events, { group = group, callback = cb })
-end
-
-local function update()
-	update_git_branch()
-	update_rdev_sync_status()
+local function au(events, cb, opts)
+	vim.api.nvim_create_autocmd(events, vim.tbl_extend("force", { group = group, callback = cb }, opts or {}))
 end
 
 -- Start the jobs after the first screen. Two jobs started during startup can
@@ -240,26 +193,22 @@ end)
 au({ "RecordingEnter", "RecordingLeave" }, function()
 	vim.cmd.redrawstatus()
 end)
+au("ColorScheme", setup_highlights)
 
-local rdev_sync_timer = vim.uv.new_timer()
-vim.api.nvim_create_autocmd("UIEnter", {
-	group = group,
-	once = true,
-	callback = function()
-		vim.schedule(update)
-		rdev_sync_timer:start(5000, 5000, vim.schedule_wrap(update_rdev_sync_status))
-	end,
-})
+local timer = vim.uv.new_timer()
+au("UIEnter", function()
+	vim.schedule(update)
+	timer:start(5000, 5000, vim.schedule_wrap(function()
+		update_rdev_status()
+	end))
+end, { once = true })
 
 au("VimLeavePre", function()
-	rdev_sync_stopping = true
-	if rdev_sync_job then
-		vim.fn.jobstop(rdev_sync_job)
+	stopping = true
+	if rdev_job then
+		vim.fn.jobstop(rdev_job)
 	end
-	if not rdev_sync_timer:is_closing() then
-		rdev_sync_timer:stop()
-		rdev_sync_timer:close()
-	end
+	timer:close()
 end)
 
 -- ============================================================================
@@ -267,53 +216,48 @@ end)
 -- ============================================================================
 function M.render()
 	local mode = vim.api.nvim_get_mode().mode
-	local mode_label = mode_map[mode] or mode
+	local m = modes[mode] or modes[mode:sub(1, 2)] or modes[mode:sub(1, 1)] or { mode, "Mode" }
 
-	-- Left: mode + search count + git
-	local left = hl(mode_hl[mode_label] or "Mode", " " .. mode_label .. " ")
+	local s = hl(m[2], " " .. m[1] .. " ")
 
-	-- Macro recording indicator
 	local reg = vim.fn.reg_recording()
 	if reg ~= "" then
-		left = left .. hl("Macro", " REC @" .. reg .. " ")
+		s = s .. hl("Macro", " REC @" .. reg .. " ")
 	end
 
-	-- Search match count (only when searching)
 	if vim.v.hlsearch == 1 then
 		local ok, sc = pcall(vim.fn.searchcount, { maxcount = 999 })
-		if ok and sc.total and sc.total > 0 then
-			left = left .. hl("Search", " \u{f002} " .. sc.current .. "/" .. sc.total .. " ")
+		if ok and (sc.total or 0) > 0 then
+			s = s .. hl("Search", " \u{f002} " .. sc.current .. "/" .. sc.total .. " ")
 		end
 	end
 
-	if cache.git_branch ~= "" then
-		left = left .. hl("GitIcon", " \u{e725} ") .. hl("Git", cache.git_branch .. " ")
+	if cache.git ~= "" then
+		s = s .. hl("GitIcon", " \u{e725} ") .. hl("Git", cache.git .. " ")
 	end
 
-	-- Right: rdev sync + position
-	local right = ""
+	s = s .. "%="
 
-	local cur = vim.fn.line(".")
-	local total = vim.fn.line("$")
+	if cache.rdev ~= "" then
+		s = s .. hl(cache.rdev_hl, cache.rdev)
+	end
+
+	local cur, total = vim.fn.line("."), vim.fn.line("$")
 	local pct = cur == 1 and "Top" or cur == total and "Bot" or (math.floor(cur / total * 100) .. "%%")
-	right = right
-		.. hl(cache.rdev_sync_hl, cache.rdev_sync_text)
+
+	return s
 		.. hl("PosIcon", " \u{f0c9} ")
 		.. hl("PosLine", "%l")
 		.. hl("PosSep", ":")
 		.. hl("PosCol", "%c")
 		.. hl("PosSep", " \u{f01e8} ")
 		.. hl("PosPct", pct .. " ")
-
-	return left .. "%=" .. right
 end
 
 -- ============================================================================
 -- Init
 -- ============================================================================
 setup_highlights()
-au("ColorScheme", setup_highlights)
-
 vim.o.laststatus = 3
 vim.o.statusline = "%!v:lua.require('statusline').render()"
 
