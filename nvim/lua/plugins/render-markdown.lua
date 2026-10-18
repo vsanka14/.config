@@ -1,18 +1,13 @@
-return {
-	"MeanderingProgrammer/render-markdown.nvim",
-	dependencies = { "nvim-treesitter/nvim-treesitter", "echasnovski/mini.nvim" },
-	ft = { "markdown", "markdown.mdx" },
-	opts = {
-		anti_conceal = {
-			enabled = false,
+require("render-markdown").setup({
+	anti_conceal = {
+		enabled = false,
+	},
+	win_options = {
+		wrap = {
+			rendered = true,
 		},
-		win_options = {
-			wrap = {
-				rendered = true,
-			},
-			concealcursor = {
-				rendered = "nc",
-			},
+		concealcursor = {
+			rendered = "nc",
 		},
 	},
-}
+})

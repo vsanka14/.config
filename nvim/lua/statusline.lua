@@ -225,17 +225,31 @@ local au = function(events, cb)
 	vim.api.nvim_create_autocmd(events, { group = group, callback = cb })
 end
 
-au({ "BufEnter", "FocusGained", "DirChanged" }, update_git_branch)
-au({ "BufEnter", "FocusGained", "DirChanged" }, update_rdev_sync_status)
+local function update()
+	update_git_branch()
+	update_rdev_sync_status()
+end
+
+-- Start the jobs after the first screen. Two jobs started during startup can
+-- make the first screen wait 20-40 ms.
+au({ "BufEnter", "FocusGained", "DirChanged" }, function()
+	if vim.v.vim_did_enter == 1 then
+		update()
+	end
+end)
 au({ "RecordingEnter", "RecordingLeave" }, function()
 	vim.cmd.redrawstatus()
 end)
 
-update_git_branch()
-update_rdev_sync_status()
-
 local rdev_sync_timer = vim.uv.new_timer()
-rdev_sync_timer:start(5000, 5000, vim.schedule_wrap(update_rdev_sync_status))
+vim.api.nvim_create_autocmd("UIEnter", {
+	group = group,
+	once = true,
+	callback = function()
+		vim.schedule(update)
+		rdev_sync_timer:start(5000, 5000, vim.schedule_wrap(update_rdev_sync_status))
+	end,
+})
 
 au("VimLeavePre", function()
 	rdev_sync_stopping = true

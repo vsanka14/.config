@@ -9,43 +9,38 @@ local function file_formatter(ctx)
 	return layout
 end
 
-return {
-	"esmuellert/codediff.nvim",
-	cmd = "CodeDiff",
-	init = function()
-		require("helpers.diff-review").setup()
-		require("helpers.diff-navigation").setup()
-	end,
-	opts = {
-		diff = {
-			ignore_trim_whitespace = true,
-			gutter_signs = {
-				insert_text = "+",
-				delete_text = "-",
-				highlight_numbers = true,
-				changed_priority = 100,
-			},
-		},
-		explorer = {
-			width = 46,
-			view_mode = "tree",
-			line_stats = {
-				enabled = true,
-				count_untracked = true,
-			},
-			formatters = {
-				file = file_formatter,
-			},
-		},
-		history = {
-			height = 18,
-			view_mode = "tree",
-		},
-		keymaps = {
-			view = {
-				next_hunk = "]d",
-				prev_hunk = "[d",
-			},
+require("helpers.diff-review").setup()
+require("helpers.diff-navigation").setup()
+
+require("codediff").setup({
+	diff = {
+		ignore_trim_whitespace = true,
+		gutter_signs = {
+			insert_text = "+",
+			delete_text = "-",
+			highlight_numbers = true,
+			changed_priority = 100,
 		},
 	},
-}
+	explorer = {
+		width = 46,
+		view_mode = "tree",
+		line_stats = {
+			enabled = true,
+			count_untracked = true,
+		},
+		formatters = {
+			file = file_formatter,
+		},
+	},
+	history = {
+		height = 18,
+		view_mode = "tree",
+	},
+	keymaps = {
+		view = {
+			next_hunk = "]d",
+			prev_hunk = "[d",
+		},
+	},
+})

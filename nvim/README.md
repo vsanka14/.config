@@ -5,25 +5,26 @@ Personal Neovim configuration.
 ## Structure
 
 ```
-init.lua          -- Entry point: bootstraps lazy.nvim, loads core modules
+init.lua          -- Entry point: loads core modules and plugins
 lua/
   options.lua     -- Editor options
   keymaps.lua     -- Key mappings
   autocmds.lua    -- Autocommands
   statusline.lua  -- Custom statusline
   tabline.lua     -- Custom tabline
+  pack.lua        -- Small vim.pack helper (deferred loading)
   helpers/        -- Utility modules (git blame, floating terminal, etc.)
-  plugins/        -- Plugin specs loaded by lazy.nvim
+  plugins/        -- Plugin setup modules
 ```
 
 ## Plugins
 
-Managed with [lazy.nvim](https://github.com/folke/lazy.nvim). Key plugins:
+Managed with the built-in `vim.pack`. Update with `:lua vim.pack.update()`. Key plugins:
 
 - **blink-cmp** -- Completion (buffer + ctags sources)
 - **conform** -- Formatting
 - **gutentags** -- Background ctags indexer for no-LSP navigation
 - **treesitter** -- Syntax highlighting / indent / folds / textobjects (`main` branch)
 - **mini** -- Collection of small utilities (pick, diff, surround, ...)
-- **diffview** -- Git diff viewer
+- **codediff** -- Git diff viewer
 - **tokyonight** -- Colorscheme
