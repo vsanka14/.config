@@ -135,9 +135,9 @@ fn real_clock_populates_the_shared_row_cache() {
 fn popup_invokes_fzf_with_the_public_interaction_contract() {
     let scenario = Scenario::new("cli-popup")
         .session("alpha", 100)
-        .copilot_pane("%1", "alpha", 1, 1, 1000, "Agent")
+        .copilot_pane("%42", "alpha", 3, 2, 1000, "Agent")
         .build();
-    scenario.write_state("%1", "working");
+    scenario.write_state("%42", "working");
     let fake_bin = scenario.root().join("bin");
     fs::create_dir_all(&fake_bin).expect("create fake bin");
     write_executable(
@@ -171,4 +171,9 @@ sed -n '1p'
     assert!(!args
         .lines()
         .any(|line| line.starts_with("--bind=load:reload")));
+    let calls = scenario.tmux_calls();
+    assert!(calls
+        .lines()
+        .any(|line| line == "switch-client -t alpha:3.2"));
+    assert!(!calls.lines().any(|line| line.starts_with("select-pane ")));
 }

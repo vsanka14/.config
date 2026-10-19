@@ -27,6 +27,7 @@ bash -n \
 for test in \
   entrypoint-test.sh \
   popup-live-test.sh \
+  popup-navigation-test.sh \
   boundary-test.sh
 do
   printf '\n== %s ==\n' "$test"

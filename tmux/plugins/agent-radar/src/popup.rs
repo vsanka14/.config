@@ -90,15 +90,9 @@ pub fn open(config: &Config) -> Result<(), String> {
     }
     cleanup_popup(&popup_dir, &socket);
     let selection = selection.map_err(|error| error.to_string())?;
-    if let Some((pane, session)) = selection
-        .split('\t')
-        .nth(1)
-        .zip(selection.split('\t').nth(2))
-    {
+    if let Some(target) = selection.split('\t').nth(3) {
         let tmux = crate::Tmux::new(config.tmux.clone());
-        tmux.run(&["switch-client", "-t", session])
-            .map_err(|error| error.to_string())?;
-        tmux.run(&["select-pane", "-t", pane])
+        tmux.run(&["switch-client", "-t", target])
             .map_err(|error| error.to_string())?;
         let _ = tmux.run(&["refresh-client", "-S"]);
     }
