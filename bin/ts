@@ -17,10 +17,15 @@ PROJECT_ROOTS=("$HOME/code")
 EXTRA_DIRS=("$HOME/.config" "$HOME/.copilot" "$HOME/documents/notes")
 
 FZF_OPTS=(
-    --ansi --reverse --prompt="  " --pointer="▶" --padding=1
-    --color='bg:-1,gutter:#3b4261,label:#7dcfff,scrollbar:#7aa2f7'
-    --delimiter=$'\t'
+    --ansi --reverse --padding=1,2 --prompt="  " --pointer="▌"
+    --highlight-line --gutter=' ' --info=inline-right --delimiter=$'\t'
+    --color='bg:-1,bg+:#283457,gutter:-1,pointer:#7aa2f7,prompt:#7aa2f7,hl:#2ac3de,hl+:#2ac3de'
+    --color='info:#3b4261,ghost:#3b4261,footer:#565f89,scrollbar:#3b4261'
 )
+
+# Tokyo Night colors for list rows.
+DIM=$'\033[38;2;86;95;137m' BLUE=$'\033[1;38;2;122;162;247m' GREEN=$'\033[38;2;158;206;106m'
+YELLOW=$'\033[38;2;224;175;104m' LINE=$'\033[38;2;59;66;97m' RESET=$'\033[0m'
 
 # Sets $current and $sessions (creation order) with one tmux call.
 load_sessions() {
@@ -42,15 +47,15 @@ switch_to() {
     tmux switch-client -t "$1" \; refresh-client -S 2>/dev/null || exec tmux attach-session -t "$1"
 }
 
-# Alt+s rows: pos \t name \t marker \t raw-name (hidden via --with-nth).
+# Alt+s rows: "marker pos  name" \t raw-name (hidden via --with-nth).
 session_rows() {
     load_sessions
     for i in "${!sessions[@]}"; do
         s=${sessions[i]}
         if [[ $s == "$current" ]]; then
-            printf '\033[33m%d\033[0m\t\033[34m%s\033[0m\t\033[32m●\033[0m\t%s\n' $((i + 1)) "$s" "$s"
+            printf '%s●%s %s%2d%s  %s%s%s\t%s\n' "$GREEN" "$RESET" "$YELLOW" $((i + 1)) "$RESET" "$BLUE" "$s" "$RESET" "$s"
         else
-            printf '\033[33m%d\033[0m\t%s\t\t%s\n' $((i + 1)) "$s" "$s"
+            printf '  %s%2d%s  %s\t%s\n' "$YELLOW" $((i + 1)) "$RESET" "$s" "$s"
         fi
     done
 }
@@ -78,9 +83,10 @@ case $1 in
         exit 0
         ;;
     sessions)
-        pick=$(session_rows | fzf "${FZF_OPTS[@]}" --with-nth=1,2,3 --exit-0 \
+        pick=$(session_rows | fzf "${FZF_OPTS[@]}" --with-nth=1 --exit-0 \
+            --ghost='search sessions…' --footer='1–9 jump  ·  ^x kill  ·  esc close' \
             --bind='1:pos(1)+accept,2:pos(2)+accept,3:pos(3)+accept,4:pos(4)+accept,5:pos(5)+accept,6:pos(6)+accept,7:pos(7)+accept,8:pos(8)+accept,9:pos(9)+accept' \
-            --bind="ctrl-x:execute-silent(tmux kill-session -t {4})+reload($0 __rows)")
+            --bind="ctrl-x:execute-silent(tmux kill-session -t {2})+reload($0 __rows)")
         [[ -n $pick ]] && switch_to "${pick##*$'\t'}"
         exit 0
         ;;
@@ -99,17 +105,28 @@ for dir in "${dirs[@]}" "${EXTRA_DIRS[@]}"; do
     for i in "${!sessions[@]}"; do
         [[ ${sessions[i]} == "$REPLY" ]] && { pos=$((i + 1)); break; }
     done
+    rel=${dir#"$HOME"/}
+    rel=${rel%/}
+    # Dim the parent dir, except for PROJECT_ROOTS (implied, e.g. code/).
+    parent=
+    [[ $rel == */* && " ${PROJECT_ROOTS[*]} " != *" $HOME/${rel%/*} "* ]] && parent=${rel%/*}/
     if (( pos )); then
-        printf -v row '\033[32m●\033[0m \033[33m%d\033[0m\t%s' "$pos" "${dir#"$HOME"/}"
+        printf -v row '%s●%s %s%2d%s  %s%s%s%s%s\t%s' "$GREEN" "$RESET" "$YELLOW" "$pos" "$RESET" \
+            "$DIM" "$parent" "$BLUE" "${rel##*/}" "$RESET" "$rel"
         active[pos]=$row
     else
-        inactive+=("   "$'\t'"${dir#"$HOME"/}")
+        inactive+=("      $DIM$parent$RESET${rel##*/}"$'\t'"$rel")
     fi
 done
 
-pick=$(printf '%s\n' "${active[@]}" "${inactive[@]}" | fzf "${FZF_OPTS[@]}")
-[[ -n $pick ]] || exit 1
-dir=$HOME/${pick##*$'\t'}
+# Section label between active sessions and other projects (empty raw path).
+(( ${#active[@]} && ${#inactive[@]} )) && active+=("" "      ${LINE}other projects$RESET"$'\t')
+
+pick=$(printf '%s\n' "${active[@]}" "${inactive[@]}" | fzf "${FZF_OPTS[@]}" --with-nth=1 \
+    --ghost='search projects…' --footer='enter open  ·  esc close')
+rel=${pick##*$'\t'}
+[[ -n $rel ]] || exit 1
+dir=$HOME/$rel
 session_name "$dir"
 name=$REPLY
 
