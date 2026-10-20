@@ -2,8 +2,9 @@
 #
 # ts — tmux session switcher (fzf).
 #
-#   ts             Alt+f    pick a project dir → create/switch to its session
-#   ts sessions    Alt+s    pick an active session (1–9 jump, ctrl-x kills)
+#   ts             Alt+s    pick a session, or type to also search project dirs →
+#                           switch, creating it if needed (1–9 jump on an empty
+#                           query, ctrl-x kills)
 #   ts go <n>      Alt+1–9  jump to the nth session (creation order)
 #   ts prev|next   Alt+</>  cycle sessions with wraparound
 #
@@ -18,14 +19,15 @@ EXTRA_DIRS=("$HOME/.config" "$HOME/.copilot" "$HOME/documents/notes")
 
 FZF_OPTS=(
     --ansi --reverse --padding=1,2 --prompt="  " --pointer="▌"
-    --highlight-line --gutter=' ' --info=inline-right --delimiter=$'\t'
-    --color='bg:-1,bg+:#283457,gutter:-1,pointer:#7aa2f7,prompt:#7aa2f7,hl:#2ac3de,hl+:#2ac3de'
-    --color='info:#3b4261,ghost:#3b4261,footer:#565f89,scrollbar:#3b4261'
+    --highlight-line --gutter=' ' --info=hidden --no-sort --delimiter=$'\t'
+    --color='bg:-1,bg+:#283457,gutter:-1,pointer:#bb9af7,prompt:#bb9af7,hl:#ff9e64,hl+:#ff9e64'
+    --color='ghost:#414868,scrollbar:#3b4261'
 )
 
 # Tokyo Night colors for list rows.
-DIM=$'\033[38;2;86;95;137m' BLUE=$'\033[1;38;2;122;162;247m' GREEN=$'\033[38;2;158;206;106m'
-YELLOW=$'\033[38;2;224;175;104m' LINE=$'\033[38;2;59;66;97m' RESET=$'\033[0m'
+DIM=$'\033[38;2;86;95;137m' FAINT=$'\033[38;2;65;72;104m' PURPLE=$'\033[38;2;157;124;216m'
+BLUE=$'\033[1;38;2;122;162;247m' GREEN=$'\033[1;38;2;158;206;106m'
+FG=$'\033[38;2;115;122;162m' RESET=$'\033[0m'
 
 # Sets $current and $sessions (creation order) with one tmux call.
 load_sessions() {
@@ -47,17 +49,33 @@ switch_to() {
     tmux switch-client -t "$1" \; refresh-client -S 2>/dev/null || exec tmux attach-session -t "$1"
 }
 
-# Alt+s rows: "marker pos  name" \t raw-name (hidden via --with-nth).
-session_rows() {
+# Rows: display \t session \t project dir. Sessions in jump order, then (only
+# while fzf's hidden list label is set, i.e. the query is non-empty) the
+# project dirs that have no session.
+rows() {
     load_sessions
+    local dirs=() parents=() names=() inactive=() root dir rel parent i s n mark color
+    for root in "${PROJECT_ROOTS[@]}"; do dirs+=("$root"/*/); done
+    for dir in "${dirs[@]}" "${EXTRA_DIRS[@]}"; do
+        session_name "$dir"
+        rel=${dir#"$HOME"/}
+        rel=${rel%/}
+        # Dim the parent dir, except for PROJECT_ROOTS (implied, e.g. code/).
+        parent=
+        [[ $rel == */* && " ${PROJECT_ROOTS[*]} " != *" $HOME/${rel%/*} "* ]] && parent=${rel%/*}/
+        for i in "${!sessions[@]}"; do
+            [[ ${sessions[i]} == "$REPLY" ]] && { parents[i]=$parent names[i]=${rel##*/}; continue 2; }
+        done
+        inactive+=("      $FAINT$parent$FG${rel##*/}$RESET"$'\t\t'"$rel")
+    done
     for i in "${!sessions[@]}"; do
         s=${sessions[i]}
-        if [[ $s == "$current" ]]; then
-            printf '%s●%s %s%2d%s  %s%s%s\t%s\n' "$GREEN" "$RESET" "$YELLOW" $((i + 1)) "$RESET" "$BLUE" "$s" "$RESET" "$s"
-        else
-            printf '  %s%2d%s  %s\t%s\n' "$YELLOW" $((i + 1)) "$RESET" "$s" "$s"
-        fi
+        [[ $s == "$current" ]] && mark=${GREEN}●$RESET color=$GREEN || mark=' ' color=$BLUE
+        (( i < 9 )) && n=$((i + 1)) || n=
+        printf '%s %s%2s%s  %s%s%s%s%s\t%s\t\n' "$mark" "$PURPLE" "$n" "$RESET" \
+            "$DIM" "${parents[i]}" "$color" "${names[i]:-$s}" "$RESET" "$s"
     done
+    [[ -n $FZF_LIST_LABEL && ${#inactive[@]} -gt 0 ]] && printf '%s\n' "${inactive[@]}"
 }
 
 case $1 in
@@ -77,54 +95,38 @@ case $1 in
         switch_to "${sessions[i]}"
         exit 0
         ;;
-    __rows)
-        # Used by fzf's `reload` after ctrl-x.
-        session_rows
+    __kill)
+        # fzf ctrl-x: kill the row's session (if any), then reload.
+        [[ -n $2 ]] && tmux kill-session -t "=$2" 2>/dev/null
+        rows
         exit 0
         ;;
-    sessions)
-        pick=$(session_rows | fzf "${FZF_OPTS[@]}" --with-nth=1 --exit-0 \
-            --ghost='search sessions…' --footer='1–9 jump  ·  ^x kill  ·  esc close' \
-            --bind='1:pos(1)+accept,2:pos(2)+accept,3:pos(3)+accept,4:pos(4)+accept,5:pos(5)+accept,6:pos(6)+accept,7:pos(7)+accept,8:pos(8)+accept,9:pos(9)+accept' \
-            --bind="ctrl-x:execute-silent(tmux kill-session -t {2})+reload($0 __rows)")
-        [[ -n $pick ]] && switch_to "${pick##*$'\t'}"
+    __rows)
+        rows
         exit 0
         ;;
 esac
 
-# Alt+f: project dirs, active sessions first (by jump position).
-load_sessions
-dirs=()
-for root in "${PROJECT_ROOTS[@]}"; do dirs+=("$root"/*/); done
-
-active=()
-inactive=()
-for dir in "${dirs[@]}" "${EXTRA_DIRS[@]}"; do
-    session_name "$dir"
-    pos=0
-    for i in "${!sessions[@]}"; do
-        [[ ${sessions[i]} == "$REPLY" ]] && { pos=$((i + 1)); break; }
-    done
-    rel=${dir#"$HOME"/}
-    rel=${rel%/}
-    # Dim the parent dir, except for PROJECT_ROOTS (implied, e.g. code/).
-    parent=
-    [[ $rel == */* && " ${PROJECT_ROOTS[*]} " != *" $HOME/${rel%/*} "* ]] && parent=${rel%/*}/
-    if (( pos )); then
-        printf -v row '%s●%s %s%2d%s  %s%s%s%s%s\t%s' "$GREEN" "$RESET" "$YELLOW" "$pos" "$RESET" \
-            "$DIM" "$parent" "$BLUE" "${rel##*/}" "$RESET" "$rel"
-        active[pos]=$row
-    else
-        inactive+=("      $DIM$parent$RESET${rel##*/}"$'\t'"$rel")
-    fi
+# 1–9 jump to that row on an empty query, otherwise they type the digit.
+jump=()
+for n in 1 2 3 4 5 6 7 8 9; do
+    jump+=(--bind="$n:transform:[ -z {q} ] && echo 'pos($n)+accept' || echo 'put($n)'")
 done
 
-# Section label between active sessions and other projects (empty raw path).
-(( ${#active[@]} && ${#inactive[@]} )) && active+=("" "      ${LINE}other projects$RESET"$'\t')
+# Project dirs join the list while the query is non-empty. The (hidden) list
+# label is the mode flag; rows() reads it as $FZF_LIST_LABEL. (bg-transform
+# would not block typing, but its reload hangs in fzf 0.67; /bin/sh is ~6 ms.)
+mode="if [ -n \"\$FZF_QUERY\" ]; then [ -z \"\$FZF_LIST_LABEL\" ] && echo 'change-list-label(all)+reload-sync($0 __rows)';"
+mode+=" else [ -n \"\$FZF_LIST_LABEL\" ] && echo 'change-list-label()+reload-sync($0 __rows)'; fi"
 
-pick=$(printf '%s\n' "${active[@]}" "${inactive[@]}" | fzf "${FZF_OPTS[@]}" --with-nth=1 \
-    --ghost='search projects…' --footer='enter open  ·  esc close')
-rel=${pick##*$'\t'}
+pick=$(rows | fzf "${FZF_OPTS[@]}" "${jump[@]}" --with-nth=1 --with-shell='/bin/sh -c' \
+    --ghost='search sessions and projects…' --bind="change:transform:$mode" \
+    --bind="ctrl-x:reload-sync($0 __kill {2})")
+# Not `read`: tab is IFS whitespace, so it would merge the empty fields.
+pick=${pick#*$'\t'}
+name=${pick%%$'\t'*}
+rel=${pick#*$'\t'}
+[[ -n $name ]] && { switch_to "$name"; exit 0; }
 [[ -n $rel ]] || exit 1
 dir=$HOME/$rel
 session_name "$dir"
