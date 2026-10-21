@@ -42,6 +42,7 @@ fn parse_lean_row(line: &str) -> Option<PaneRow> {
         window_index: window.into(),
         pane_index: index.into(),
         title: String::new(),
+        since: 0,
         status: match rank {
             1 => Status::Awaiting,
             2 => Status::Working,

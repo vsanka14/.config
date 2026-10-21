@@ -13,7 +13,8 @@ impl PaneRow {
         )
     }
 
-    pub fn full_tsv(&self, color: bool) -> String {
+    /// `shared`: the session has other agent panes, so show `:window.pane`.
+    pub fn full_tsv(&self, now: i64, shared: bool, color: bool) -> String {
         let title = clean_title(&self.title);
         format!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}",
@@ -23,7 +24,32 @@ impl PaneRow {
             self.target(),
             status_label(self.status, color),
             title,
-            format_display_row(self.status, &self.target(), &title, color)
+            self.display_row(&title, now, shared, color)
+        )
+    }
+
+    fn display_row(&self, title: &str, now: i64, shared: bool, color: bool) -> String {
+        let target = if shared {
+            self.target()
+        } else {
+            clean_field(&self.session)
+        };
+        let target = truncate_utf8_bytes(&target, TARGET_WIDTH);
+        let pad = " ".repeat(TARGET_WIDTH - target.len());
+        let (glyph, age) = (self.status.glyph(), age(now, self.since));
+        if !color {
+            return format!("{glyph}  {age:>3}  {target}{pad}  {title}");
+        }
+        let (session, pane) = target.split_at(target.len().min(self.session.len()));
+        let rgb = rgb(self.status);
+        let (name, blink) = match self.status {
+            Status::Idle => ("122;162;247", ""),
+            // Terminal-drawn blink: animates the icon with no redraw by us.
+            Status::Working => (rgb, ";5"),
+            _ => (rgb, ""),
+        };
+        format!(
+            "\x1b[1{blink};38;2;{rgb}m{glyph} {DIM} {age:>3}  \x1b[1;38;2;{name}m{session}{DIM}{pane}\x1b[0m{pad}  {title}"
         )
     }
 
@@ -59,19 +85,19 @@ pub fn status_label(status: Status, color: bool) -> String {
     format!("\x1b[38;2;{}m{}\x1b[0m", rgb(status), status.label())
 }
 
-pub fn format_display_row(status: Status, target: &str, title: &str, color: bool) -> String {
-    let status_cell = format!("{:<10}", status.as_str());
-    let target_cell = pad_right_bytes(truncate_utf8_bytes(target, 26), 26);
-    if !color {
-        return format!("{status_cell}  {target_cell}  {title}");
+const TARGET_WIDTH: usize = 26;
+const DIM: &str = "\x1b[0;38;2;86;95;137m";
+
+/// Compact time since `since` (s/m/h/d); empty when unknown.
+fn age(now: i64, since: i64) -> String {
+    let seconds = (now - since).max(0);
+    match seconds {
+        _ if since == 0 => String::new(),
+        0..60 => format!("{seconds}s"),
+        60..3600 => format!("{}m", seconds / 60),
+        3600..86400 => format!("{}h", seconds / 3600),
+        _ => format!("{}d", seconds / 86400),
     }
-    format!(
-        "\x1b[38;2;{}m{}\x1b[0m  \x1b[38;2;122;162;247m{}\x1b[0m  {}",
-        rgb(status),
-        status_cell,
-        target_cell,
-        title
-    )
 }
 
 pub fn pill_cell(status: Status, pane_target: &str, theme: &RadarConfig) -> String {
@@ -214,17 +240,12 @@ pub fn truncate_utf8_bytes(value: &str, limit: usize) -> &str {
     &value[..end]
 }
 
-fn pad_right_bytes(value: &str, width: usize) -> String {
-    format!("{value}{}", " ".repeat(width.saturating_sub(value.len())))
-}
-
 fn rgb(status: Status) -> &'static str {
     match status {
         Status::Awaiting => "247;118;142",
         Status::Working => "224;175;104",
         Status::Done => "63;185;80",
-        Status::Idle => "158;206;106",
-        Status::Unknown | Status::Removed => "86;95;137",
+        Status::Idle | Status::Unknown | Status::Removed => "86;95;137",
     }
 }
 
@@ -264,11 +285,19 @@ mod tests {
             pane_index: "1".into(),
             title: "Awaiting Hook - GitHub Copilot".into(),
             status: Status::Awaiting,
+            since: 100,
         };
         assert_eq!(row.lean_tsv(), "1\t%1\talpha\talpha:1.1");
         assert_eq!(
-            row.full_tsv(false),
-            "1\t%1\talpha\talpha:1.1\t⏸ awaiting\tAwaiting Hook\tawaiting    alpha:1.1                   Awaiting Hook"
+            row.full_tsv(220, false, false),
+            "1\t%1\talpha\talpha:1.1\t⏸ awaiting\tAwaiting Hook\t\u{f03e6}   2m  alpha                       Awaiting Hook"
+        );
+        assert!(row
+            .full_tsv(220, true, false)
+            .ends_with("\u{f03e6}   2m  alpha:1.1                   Awaiting Hook"));
+        assert_eq!(
+            (age(5, 0), age(65, 5), age(7205, 5), age(90005, 5)),
+            ("".into(), "1m".into(), "2h".into(), "1d".into())
         );
     }
 }

@@ -167,7 +167,7 @@ sed -n '1p'
         .any(|line| line.starts_with("--listen-unsafe=")));
     assert!(args
         .lines()
-        .any(|line| line == "--preview-window=right,55%,border-left,follow"));
+        .any(|line| line == "--preview-window=right,55%,border-left,follow,noinfo"));
     assert!(!args
         .lines()
         .any(|line| line.starts_with("--bind=load:reload")));

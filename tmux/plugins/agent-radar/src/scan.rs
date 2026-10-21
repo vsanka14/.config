@@ -71,6 +71,7 @@ pub(crate) fn rows_excluding(
             Some(&pane.pane_id),
             config.now,
         )?;
+        let since = state.as_ref().map_or(0, |state| state.updated_epoch);
         let status = state
             .as_ref()
             .map(|state| {
@@ -89,6 +90,7 @@ pub(crate) fn rows_excluding(
             pane_index: pane.index.clone(),
             title: pane.title.clone(),
             status,
+            since,
         });
     }
     state::prune(
@@ -98,27 +100,31 @@ pub(crate) fn rows_excluding(
             .map(|pane| pane.pane_id[1..].to_owned())
             .collect(),
     )?;
-    result.sort_by(|left, right| {
+    // Most urgent first; within a status, the longest-waiting first.
+    result.sort_by_cached_key(|row| {
         (
-            left.status.rank().map_or(5, |rank| rank as u8),
-            &left.session,
-            left.target(),
+            row.status.rank().map_or(5, |rank| rank as u8),
+            row.since,
+            row.session.clone(),
+            row.target(),
         )
-            .cmp(&(
-                right.status.rank().map_or(5, |rank| rank as u8),
-                &right.session,
-                right.target(),
-            ))
     });
     Ok(result)
 }
 
 pub fn rows_text(config: &Config, mode: impl Into<RowMode>, color: bool) -> io::Result<String> {
     let mode = mode.into();
-    Ok(rows(config, mode)?
+    let rows = rows(config, mode)?;
+    let shared = |session: &str| {
+        rows.iter()
+            .filter(|row| row.session == session)
+            .nth(1)
+            .is_some()
+    };
+    Ok(rows
         .iter()
         .map(|row| match mode {
-            RowMode::Full => row.full_tsv(color),
+            RowMode::Full => row.full_tsv(config.now, shared(&row.session), color),
             RowMode::Lean | RowMode::Notify => row.lean_tsv(),
         })
         .collect::<Vec<_>>()

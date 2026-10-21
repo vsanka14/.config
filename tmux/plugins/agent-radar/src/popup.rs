@@ -1,5 +1,5 @@
 use crate::state::{atomic_write, is_symlink, secure_dir};
-use crate::{rows_text, Config, RowMode};
+use crate::{rows_text, Config, RowMode, Tmux};
 use std::env;
 use std::fs;
 use std::io::{self, Write};
@@ -37,17 +37,22 @@ pub fn open(config: &Config) -> Result<(), String> {
             "--ansi",
             "--track",
             "--reverse",
-            "--border=rounded",
             "--delimiter=\t",
             "--with-nth=7",
-            "--border-label=  Agents ",
-            "--border-label-pos=3",
+            // Same look as the Alt+s session picker (bin/ts in the dotfiles).
             "--prompt=  ",
-            "--pointer=▶",
-            "--padding=1",
-            "--color=bg:-1,fg+:#c0caf5,bg+:#292e42,hl:#7aa2f7,hl+:#7dcfff,gutter:#3b4261,border:#27a1b9,label:#7dcfff,prompt:#7dcfff,pointer:#bb9af7,marker:#9ece6a,header:#565f89,info:#565f89,spinner:#7dcfff",
-            "--header=STATUS      TARGET                      TITLE",
-            "--preview-window=right,55%,border-left,follow",
+            "--pointer=▌",
+            "--gutter= ",
+            "--highlight-line",
+            "--gap",
+            "--gap-line=─",
+            "--info=hidden",
+            "--ghost=search agents…",
+            "--padding=1,2",
+            "--scrollbar=│ ",
+            "--color=bg:-1,fg+:#c0caf5,bg+:#283457,gutter:-1,hl:#ff9e64,hl+:#ff9e64,border:#7aa2f7,scrollbar:#3b4261,gap-line:#292e42,prompt:#bb9af7,pointer:#bb9af7,marker:#9ece6a,ghost:#414868,spinner:#7dcfff",
+            "--preview-window=right,55%,border-left,follow,noinfo",
+            "--bind=ctrl-/:toggle-preview",
         ])
         .arg(format!("--listen-unsafe={}", socket.display()))
         .arg(format!(
@@ -91,7 +96,7 @@ pub fn open(config: &Config) -> Result<(), String> {
     cleanup_popup(&popup_dir, &socket);
     let selection = selection.map_err(|error| error.to_string())?;
     if let Some(target) = selection.split('\t').nth(3) {
-        let tmux = crate::Tmux::new(config.tmux.clone());
+        let tmux = Tmux::new(config.tmux.clone());
         tmux.run(&["switch-client", "-t", target])
             .map_err(|error| error.to_string())?;
         let _ = tmux.run(&["refresh-client", "-S"]);

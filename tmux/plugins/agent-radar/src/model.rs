@@ -35,6 +35,17 @@ impl Status {
         }
     }
 
+    pub const fn glyph(self) -> char {
+        match self {
+            // Material Nerd Font icons with one shared ink box, so they align.
+            Self::Awaiting => '\u{f03e6}',
+            Self::Working => '\u{f0765}',
+            Self::Done => '\u{f05e0}',
+            Self::Idle => '\u{f0594}',
+            Self::Unknown | Self::Removed => '\u{f02d7}',
+        }
+    }
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Awaiting => "awaiting",
@@ -144,4 +155,6 @@ pub struct PaneRow {
     pub pane_index: String,
     pub title: String,
     pub status: Status,
+    /// Epoch of the last state change; 0 when unknown.
+    pub since: i64,
 }
