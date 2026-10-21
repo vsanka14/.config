@@ -74,7 +74,7 @@ case "${1:-}" in
 esac
 
 popup_key=$(option @agent-radar-popup-key 'M-c')
-tmux bind-key -n "$popup_key" display-popup -B -E -w 80% -h 80% "$engine_command"
+tmux bind-key -n "$popup_key" display-popup -E -T "#[fg=#7aa2f7]  Agents " -w 80% -h 80% "$engine_command"
 
 ack_command="#{@agent-radar-runtime-command} --ack-pane #{pane_id}"
 ack_hook=$(background_hook "$ack_command" 'pane acknowledgement')
