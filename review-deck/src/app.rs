@@ -1,0 +1,952 @@
+//! App state, key handling, and background jobs. Only this module changes GitHub, and only after a confirm.
+
+use crate::agent::{self, AgentResult};
+use crate::config::Config;
+use crate::gh::{self, Found};
+use crate::prompts;
+use crate::store::{
+    apply_agent_json, apply_poll, extract_json, mark_posted, pr_key, short, strip_json, Decision, Kind, Pr, PrInfo,
+    Role, Status, Store,
+};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub enum Msg {
+    Progress(String, String),
+    AgentDone { key: String, kind: Kind, label: String, result: AgentResult, finding: Option<u32>, prev: Status },
+    Polled(Result<Poll, String>),
+    Checked { key: String, action: Action, result: Result<(PrInfo, String), String> },
+    Done { key: String, action: Action, head: String, result: Result<String, String> },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Action {
+    Post,
+    Approve,
+    Checkout { diff: bool },
+}
+
+pub struct Poll {
+    found: Vec<Found>,
+    infos: Vec<(String, PrInfo, usize)>,
+    errors: Vec<String>,
+}
+
+pub enum Confirm {
+    Post { key: String, head: String },
+    Approve { key: String, head: String },
+    Checkout { key: String, diff: bool },
+    Untrack(String),
+    Quit,
+}
+
+pub enum Modal {
+    Confirm { title: String, body: String, action: Confirm, scroll: u16 },
+    AddPr { text: String },
+    Help,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pane {
+    Findings,
+    Drafts,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum View {
+    Main,
+    Pr(String),
+}
+
+pub enum EditorJob {
+    Draft { key: String, index: usize },
+    Chat { key: String },
+}
+
+enum PromptSpec {
+    Text(String),
+    Rereview,
+}
+
+pub struct Toast {
+    pub text: String,
+    pub error: bool,
+    pub at: Instant,
+}
+
+pub struct App {
+    pub cfg: Config,
+    pub store: Store,
+    pub busy: HashMap<String, String>,
+    tx: Sender<Msg>,
+    pub view: View,
+    pub main_sel: usize,
+    pub pane: Pane,
+    pub f_sel: usize,
+    pub d_sel: usize,
+    pub scroll: u16,
+    pub transcript: bool,
+    pub chat: String,
+    pub chat_focus: bool,
+    pub modal: Option<Modal>,
+    pub toast: Option<Toast>,
+    pub polling: bool,
+    last_poll: Option<Instant>,
+    pub last_poll_label: String,
+    pub editor: Option<EditorJob>,
+    pub quit: bool,
+    pub bell: bool,
+    pub tick: usize,
+}
+
+fn trunc(s: &str, max: usize) -> String {
+    let one_line = s.trim().replace('\n', " ");
+    if one_line.chars().count() <= max {
+        return one_line;
+    }
+    one_line.chars().take(max.saturating_sub(1)).collect::<String>() + "…"
+}
+
+impl App {
+    pub fn new(cfg: Config, store: Store, tx: Sender<Msg>) -> Self {
+        App {
+            cfg,
+            store,
+            busy: HashMap::new(),
+            tx,
+            view: View::Main,
+            main_sel: 0,
+            pane: Pane::Findings,
+            f_sel: 0,
+            d_sel: 0,
+            scroll: 0,
+            transcript: false,
+            chat: String::new(),
+            chat_focus: false,
+            modal: None,
+            toast: None,
+            polling: false,
+            last_poll: None,
+            last_poll_label: "never".into(),
+            editor: None,
+            quit: false,
+            bell: false,
+            tick: 0,
+        }
+    }
+
+    pub fn notify(&mut self, text: impl Into<String>, error: bool) {
+        self.toast = Some(Toast { text: text.into(), error, at: Instant::now() });
+    }
+
+    fn save(&mut self) {
+        if let Err(e) = self.store.save() {
+            self.notify(format!("Cannot save state: {e}"), true);
+        }
+    }
+
+    pub fn current_pr(&self) -> Option<&Pr> {
+        match &self.view {
+            View::Pr(key) => self.store.prs.get(key),
+            View::Main => None,
+        }
+    }
+
+    fn main_key_at_cursor(&self) -> Option<String> {
+        self.store.sorted_keys().get(self.main_sel).cloned()
+    }
+
+    /// Keep cursors inside their lists.
+    pub fn clamp(&mut self) {
+        let fit = |sel: &mut usize, len: usize| *sel = (*sel).min(len.saturating_sub(1));
+        fit(&mut self.main_sel, self.store.prs.len());
+        let (nf, nd) = self.current_pr().map(|pr| (pr.findings.len(), pr.drafts.len())).unwrap_or((0, 0));
+        fit(&mut self.f_sel, nf);
+        fit(&mut self.d_sel, nd);
+        if let View::Pr(key) = &self.view {
+            if !self.store.prs.contains_key(key) {
+                self.view = View::Main;
+            }
+        }
+    }
+
+    pub fn tick(&mut self) {
+        self.tick = self.tick.wrapping_add(1);
+        let every = Duration::from_secs(self.cfg.poll_minutes * 60);
+        if !self.polling && self.last_poll.map_or(true, |t| t.elapsed() >= every) {
+            self.poll();
+        }
+    }
+
+    // ---------- GitHub polling ----------
+
+    pub fn poll(&mut self) {
+        if self.polling {
+            return;
+        }
+        self.polling = true;
+        let repos: Vec<String> = self.cfg.repos.iter().map(|(name, _)| name.clone()).collect();
+        let tracked: Vec<(String, String, u64, String)> = self
+            .store
+            .prs
+            .values()
+            .filter(|pr| !pr.status.done() && !self.busy.contains_key(&pr.key))
+            .map(|pr| {
+                let since = if pr.status == Status::Posted { pr.posted_at.clone() } else { String::new() };
+                (pr.key.clone(), pr.repo.clone(), pr.number, since)
+            })
+            .collect();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = (|| {
+                let login = gh::me()?;
+                let found = gh::review_requested(&repos)?;
+                let mut targets = tracked;
+                for f in &found {
+                    let key = pr_key(&f.repo, f.number);
+                    if !targets.iter().any(|t| t.0 == key) {
+                        targets.push((key, f.repo.clone(), f.number, String::new()));
+                    }
+                }
+                let (mut infos, mut errors) = (Vec::new(), Vec::new());
+                for (key, repo, number, since) in targets {
+                    match gh::pr_info(&repo, number) {
+                        Ok(info) => {
+                            let replies = gh::activity_since(&repo, number, &since, &login).map(|a| a.len());
+                            infos.push((key, info, replies.unwrap_or_else(|e| {
+                                errors.push(format!("#{number}: {e}"));
+                                0
+                            })));
+                        }
+                        Err(e) => errors.push(format!("#{number}: {e}")),
+                    }
+                }
+                Ok(Poll { found, infos, errors })
+            })();
+            let _ = tx.send(Msg::Polled(result));
+        });
+    }
+
+    fn on_polled(&mut self, result: Result<Poll, String>) {
+        self.polling = false;
+        self.last_poll = Some(Instant::now());
+        self.last_poll_label = chrono::Local::now().format("%H:%M").to_string();
+        let poll = match result {
+            Ok(poll) => poll,
+            Err(e) => return self.notify(format!("GitHub poll failed: {}", trunc(&e, 120)), true),
+        };
+        let mut notices = Vec::new();
+        for f in poll.found {
+            let prev = self.store.prs.get(&pr_key(&f.repo, f.number)).map(|pr| pr.status);
+            let pr = self.store.upsert(&f.repo, f.number);
+            pr.title = f.title;
+            pr.author = f.author;
+            pr.is_draft = f.is_draft;
+            if !f.url.is_empty() {
+                pr.url = f.url;
+            }
+            match prev {
+                None => {
+                    notices.push(format!("#{}: new review request", f.number));
+                    pr.touch();
+                }
+                Some(s) if s == Status::Approved || s.done() => {
+                    pr.status = Status::Updated;
+                    pr.note = "your review was requested again".into();
+                    notices.push(format!("#{}: review requested again", f.number));
+                    pr.touch();
+                }
+                _ => {}
+            }
+        }
+        for (key, info, replies) in poll.infos {
+            if self.busy.contains_key(&key) {
+                continue;
+            }
+            if let Some(pr) = self.store.prs.get_mut(&key) {
+                if let Some(notice) = apply_poll(pr, &info, replies) {
+                    pr.touch();
+                    notices.push(format!("#{}: {notice}", pr.number));
+                }
+            }
+        }
+        self.save();
+        if let Some(e) = poll.errors.first() {
+            self.notify(format!("Poll warning: {}", trunc(e, 120)), true);
+        }
+        if !notices.is_empty() {
+            self.bell = true;
+            self.notify(notices.join(" · "), false);
+        }
+    }
+
+    fn add_pr(&mut self, value: &str) {
+        let value = value.trim().trim_end_matches('/');
+        let parsed = if let Some(rest) = value.split("github.com/").nth(1) {
+            let parts: Vec<&str> = rest.split('/').collect();
+            match (parts.get(2), parts.get(3).and_then(|n| n.parse().ok())) {
+                (Some(&"pull"), Some(n)) => Some((format!("{}/{}", parts[0], parts[1]), n)),
+                _ => None,
+            }
+        } else {
+            let n = value.trim_start_matches('#').parse().ok();
+            n.zip(self.cfg.repos.first().map(|(repo, _)| repo.clone())).map(|(n, repo)| (repo, n))
+        };
+        let Some((repo, number)) = parsed else {
+            return self.notify("Give a PR URL, or a number in the first configured repo", true);
+        };
+        self.store.upsert(&repo, number).touch();
+        self.save();
+        self.notify(format!("Tracking {repo}#{number}"), false);
+        self.poll();
+    }
+
+    // ---------- agent turns ----------
+
+    fn ensure_ready(&mut self, key: &str) -> Option<PathBuf> {
+        let (repo, number) = self.store.prs.get(key).map(|pr| (pr.repo.clone(), pr.number))?;
+        let Some(path) = self.cfg.repo_path(&repo).map(PathBuf::from) else {
+            self.notify(format!("No local checkout for {repo} in config.toml"), true);
+            return None;
+        };
+        if self.busy.contains_key(key) {
+            self.notify("The agent is still working on this PR", true);
+            return None;
+        }
+        if gh::pr_window_open(number) {
+            self.notify(format!("The session is open in tmux window rd-{number}-*; close it first"), true);
+            return None;
+        }
+        Some(path)
+    }
+
+    fn start_review(&mut self, key: &str) {
+        let Some(pr) = self.store.prs.get(key) else { return };
+        let incremental = !pr.reviewed_sha.is_empty()
+            && matches!(pr.status, Status::Posted | Status::Updated | Status::Replied | Status::Ready | Status::Approved);
+        if incremental {
+            self.agent_turn(key, Kind::Rereview, PromptSpec::Rereview, "Incremental re-review of the new changes", None);
+        } else {
+            let prompt = prompts::review(pr, &self.cfg.base_branch);
+            self.agent_turn(key, Kind::Review, PromptSpec::Text(prompt), "Run the full local review", None);
+        }
+    }
+
+    fn agent_turn(&mut self, key: &str, kind: Kind, spec: PromptSpec, label: &str, finding: Option<u32>) {
+        let Some(path) = self.ensure_ready(key) else { return };
+        let (base, model) = (self.cfg.base_branch.clone(), self.cfg.model.clone());
+        let pr = self.store.prs.get_mut(key).expect("checked by ensure_ready");
+        let prev = pr.status;
+        if matches!(kind, Kind::Review | Kind::Rereview) {
+            pr.status = Status::Reviewing;
+        }
+        pr.add_transcript(Role::You, label);
+        let snapshot = pr.clone();
+        let name = format!("review-deck {}#{}", pr.repo.rsplit('/').next().unwrap_or(""), pr.number);
+        self.busy.insert(key.to_string(), trunc(label, 60));
+        self.save();
+        let (tx, key, label) = (self.tx.clone(), key.to_string(), label.to_string());
+        thread::spawn(move || {
+            let prompt = match spec {
+                PromptSpec::Text(prompt) => prompt,
+                PromptSpec::Rereview => {
+                    let since = if snapshot.posted_at.is_empty() {
+                        snapshot.verdict.as_ref().map(|v| v.at.clone()).unwrap_or_default()
+                    } else {
+                        snapshot.posted_at.clone()
+                    };
+                    let activity = gh::me()
+                        .and_then(|login| gh::activity_since(&snapshot.repo, snapshot.number, &since, &login))
+                        .unwrap_or_default();
+                    prompts::rereview(&snapshot, &base, &activity)
+                }
+            };
+            let cmd =
+                agent::build_command(&prompt, &snapshot.session_id, snapshot.session_started, &path, &model, &name);
+            let progress_tx = tx.clone();
+            let progress_key = key.clone();
+            let result = agent::run_turn(&cmd, &path, |line| {
+                let _ = progress_tx.send(Msg::Progress(progress_key.clone(), line));
+            });
+            let _ = tx.send(Msg::AgentDone { key, kind, label, result, finding, prev });
+        });
+    }
+
+    fn on_agent_done(&mut self, key: String, kind: Kind, label: String, result: AgentResult, finding: Option<u32>, prev: Status) {
+        self.busy.remove(&key);
+        let Some(pr) = self.store.prs.get_mut(&key) else { return };
+        pr.session_started |= result.messages > 0;
+        let number = pr.number;
+        let (text, error) = if !result.error.is_empty() && result.text.is_empty() {
+            pr.status = prev;
+            pr.note = format!("agent failed: {}", trunc(&result.error, 80));
+            pr.add_transcript(Role::Error, &result.error);
+            (format!("#{number}: agent failed"), true)
+        } else {
+            let data = extract_json(&result.text);
+            if matches!(kind, Kind::Review | Kind::Rereview | Kind::Draft) && data.is_none() {
+                pr.status = prev;
+                pr.note = "the agent reply had no review-deck-json block; ask it to resend".into();
+            } else {
+                if let Some(data) = &data {
+                    apply_agent_json(pr, data, kind);
+                }
+                pr.note = match kind {
+                    Kind::Rereview => pr.verdict.as_ref().map(|v| v.summary.clone()).unwrap_or_default(),
+                    _ => String::new(),
+                };
+            }
+            let mut text = strip_json(&result.text);
+            if text.is_empty() {
+                text = "_(structured update only)_".into();
+            }
+            pr.add_transcript(Role::Agent, &text);
+            if let Some(id) = finding {
+                if let Some(f) = pr.findings.iter_mut().find(|f| f.id == id) {
+                    f.explanation = text;
+                }
+            }
+            (format!("#{number}: {} — done", trunc(&label, 50)), false)
+        };
+        pr.touch();
+        self.save();
+        self.bell = true;
+        self.notify(text, error);
+    }
+
+    fn send_chat(&mut self, key: &str, message: &str) {
+        let Some(pr) = self.store.prs.get(key) else { return };
+        let prompt = prompts::chat(message, &pr.drafts);
+        self.transcript = true;
+        self.scroll = 0;
+        self.agent_turn(key, Kind::Chat, PromptSpec::Text(prompt), message, None);
+    }
+
+    // ---------- GitHub actions: check, confirm, then act ----------
+
+    fn check(&mut self, key: &str, action: Action) {
+        let Some(pr) = self.store.prs.get(key) else { return };
+        let (repo, number) = (pr.repo.clone(), pr.number);
+        let path = self.cfg.repo_path(&repo).map(PathBuf::from);
+        if matches!(action, Action::Checkout { .. }) && path.is_none() {
+            return self.notify(format!("No local checkout for {repo} in config.toml"), true);
+        }
+        self.notify("Checking the PR head on GitHub…", false);
+        let (tx, key) = (self.tx.clone(), key.to_string());
+        thread::spawn(move || {
+            let result = gh::pr_info(&repo, number).and_then(|info| {
+                let branch = match (&action, &path) {
+                    (Action::Checkout { .. }, Some(path)) => gh::current_branch(path)?,
+                    _ => String::new(),
+                };
+                Ok((info, branch))
+            });
+            let _ = tx.send(Msg::Checked { key, action, result });
+        });
+    }
+
+    fn on_checked(&mut self, key: String, action: Action, result: Result<(PrInfo, String), String>) {
+        let (info, branch) = match result {
+            Ok(ok) => ok,
+            Err(e) => return self.notify(format!("GitHub check failed: {}", trunc(&e, 120)), true),
+        };
+        let Some(pr) = self.store.prs.get(&key) else { return };
+        let head = info.head.clone();
+        match action {
+            Action::Post => {
+                if !pr.draft_sha.is_empty() && head != pr.draft_sha {
+                    let text = format!(
+                        "The PR head moved ({} → {}). Press d to re-draft so the line numbers match.",
+                        short(&pr.draft_sha),
+                        short(&head)
+                    );
+                    return self.notify(text, true);
+                }
+                let drafts: Vec<_> = pr.drafts.iter().filter(|d| d.include).collect();
+                let body = drafts
+                    .iter()
+                    .map(|d| format!("[{}] {}:{}\n{}", d.priority.label(), d.path, d.line, d.body))
+                    .collect::<Vec<_>>()
+                    .join("\n\n────────\n\n");
+                let title = format!("Post {} inline comment(s) to #{} as one COMMENT review?", drafts.len(), pr.number);
+                let head = if pr.draft_sha.is_empty() { head } else { pr.draft_sha.clone() };
+                self.modal = Some(Modal::Confirm { title, body, action: Confirm::Post { key, head }, scroll: 0 });
+            }
+            Action::Approve => {
+                if head != pr.reviewed_sha {
+                    return self.notify("There are commits that the agent did not review. Press R first.", true);
+                }
+                let mut body = format!("Body: {}", self.cfg.approve_body);
+                if let Some(v) = &pr.verdict {
+                    body.push_str(&format!("\n\nVerdict: {}", v.summary));
+                }
+                let open = pr
+                    .findings
+                    .iter()
+                    .filter(|f| f.severity != crate::store::Severity::Minor && f.decision != Decision::Invalid)
+                    .count();
+                if open > 0 {
+                    body.push_str(&format!("\n\n⚠ {open} important finding(s) are not dropped."));
+                }
+                if pr.status != Status::Ready {
+                    body.push_str(&format!("\n\n⚠ The status is '{}', not 'ready to approve'.", pr.status.label()));
+                }
+                let title = format!("Approve #{} at {}?", pr.number, short(&head));
+                self.modal = Some(Modal::Confirm { title, body, action: Confirm::Approve { key, head }, scroll: 0 });
+            }
+            Action::Checkout { diff } => {
+                if branch == info.head_ref {
+                    self.notify(format!("{branch} is checked out"), false);
+                    if diff {
+                        self.open_diff_window(&key);
+                    }
+                    return;
+                }
+                let path = self.cfg.repo_path(&pr.repo).map(|p| p.display().to_string()).unwrap_or_default();
+                let title = format!("Check out {}?", info.head_ref);
+                let body = format!("In {path} (now on {branch}). review-deck refuses if tracked files have changes.");
+                self.modal = Some(Modal::Confirm { title, body, action: Confirm::Checkout { key, diff }, scroll: 0 });
+            }
+        }
+    }
+
+    fn confirmed(&mut self, action: Confirm) {
+        let (key, act, head) = match action {
+            Confirm::Quit => return self.quit = true,
+            Confirm::Untrack(key) => {
+                self.store.prs.remove(&key);
+                self.view = View::Main;
+                self.save();
+                return self.notify(format!("Stopped tracking {key}"), false);
+            }
+            Confirm::Post { key, head } => (key, Action::Post, head),
+            Confirm::Approve { key, head } => (key, Action::Approve, head),
+            Confirm::Checkout { key, diff } => (key, Action::Checkout { diff }, String::new()),
+        };
+        let Some(pr) = self.store.prs.get(&key) else { return };
+        let (repo, number) = (pr.repo.clone(), pr.number);
+        let drafts: Vec<_> = pr.drafts.iter().filter(|d| d.include).cloned().collect();
+        let path = self.cfg.repo_path(&repo).map(PathBuf::from).unwrap_or_default();
+        let body = self.cfg.approve_body.clone();
+        self.notify("Working on GitHub…", false);
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = match act {
+                Action::Post => gh::post_review(&repo, number, &head, &drafts),
+                Action::Approve => gh::approve(&repo, number, &body),
+                Action::Checkout { .. } => gh::checkout(&repo, number, &path),
+            };
+            let _ = tx.send(Msg::Done { key, action: act, head, result });
+        });
+    }
+
+    fn on_done(&mut self, key: String, action: Action, head: String, result: Result<String, String>) {
+        let out = match result {
+            Ok(out) => out,
+            Err(e) => return self.notify(format!("{action:?} failed: {}", trunc(&e, 150)), true),
+        };
+        if let Action::Checkout { diff } = action {
+            self.notify(format!("{out} is checked out"), false);
+            if diff {
+                self.open_diff_window(&key);
+            }
+            return;
+        }
+        let Some(pr) = self.store.prs.get_mut(&key) else { return };
+        let text = if action == Action::Post {
+            let count = pr.drafts.iter().filter(|d| d.include).count();
+            if pr.reviewed_sha.is_empty() {
+                pr.reviewed_sha = head;
+            }
+            mark_posted(pr, &out);
+            let text = format!("Posted {count} comment(s) to #{}", pr.number);
+            pr.add_transcript(Role::You, &format!("{text}: {out}"));
+            text
+        } else {
+            pr.status = Status::Approved;
+            pr.note = format!("approved {}", short(&head));
+            let text = format!("Approved #{} at {}", pr.number, short(&head));
+            pr.add_transcript(Role::You, &text);
+            text
+        };
+        self.save();
+        self.notify(text, false);
+    }
+
+    // ---------- tmux and browser ----------
+
+    fn open_diff_window(&mut self, key: &str) {
+        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(path) = self.cfg.repo_path(&pr.repo).map(|p| p.display().to_string()) else { return };
+        if gh::pr_window_open(pr.number) {
+            return self.notify(format!("Window rd-{}-* is already open", pr.number), true);
+        }
+        let with_session = pr.session_started && !self.busy.contains_key(key);
+        let name = format!("rd-{}-{}", pr.number, if with_session { "diff" } else { "code" });
+        let nvim = format!("nvim -c {}", gh::shell_quote(&format!("CodeDiff {}...HEAD", self.cfg.base_branch)));
+        let mut result = gh::tmux(&["new-window", "-n", &name, "-c", &path, &nvim]);
+        if with_session && result.is_ok() {
+            let copilot = interactive_copilot(&pr.session_id);
+            result = gh::tmux(&["split-window", "-h", "-l", "40%", "-t", &name, "-c", &path, &copilot])
+                .and_then(|_| gh::tmux(&["select-pane", "-t", &name, "-L"]));
+        }
+        if let Err(e) = result {
+            self.notify(format!("tmux: {e}"), true);
+        }
+    }
+
+    fn open_session_window(&mut self, key: &str) {
+        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(path) = self.cfg.repo_path(&pr.repo).map(|p| p.display().to_string()) else { return };
+        let problem = if !gh::in_tmux() {
+            Some("Run review-deck inside tmux to open windows".to_string())
+        } else if self.busy.contains_key(key) {
+            Some("Wait for the agent to finish first".into())
+        } else if !pr.session_started {
+            Some("There is no session yet; press R to start the review".into())
+        } else if gh::pr_window_open(pr.number) {
+            Some(format!("Window rd-{}-* is already open", pr.number))
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            return self.notify(problem, true);
+        }
+        let name = format!("rd-{}-chat", pr.number);
+        let copilot = interactive_copilot(&pr.session_id);
+        if let Err(e) = gh::tmux(&["new-window", "-n", &name, "-c", &path, &copilot]) {
+            self.notify(format!("tmux: {e}"), true);
+        }
+    }
+
+    fn open_web(&mut self, key: &str) {
+        if let Some(pr) = self.store.prs.get(key) {
+            let _ = std::process::Command::new("open").arg(&pr.url).spawn();
+        }
+    }
+
+    // ---------- editor ----------
+
+    pub fn editor_text(&self, job: &EditorJob) -> String {
+        match job {
+            EditorJob::Draft { key, index } => {
+                self.store.prs.get(key).and_then(|pr| pr.drafts.get(*index)).map(|d| d.body.clone()).unwrap_or_default()
+            }
+            EditorJob::Chat { .. } => self.chat.clone(),
+        }
+    }
+
+    pub fn editor_done(&mut self, job: EditorJob, text: String) {
+        let text = text.trim().to_string();
+        match job {
+            EditorJob::Draft { key, index } => {
+                if let Some(d) = self.store.prs.get_mut(&key).and_then(|pr| pr.drafts.get_mut(index)) {
+                    d.body = text;
+                    self.save();
+                }
+            }
+            EditorJob::Chat { key } => {
+                self.chat.clear();
+                if !text.is_empty() {
+                    self.send_chat(&key, &text);
+                }
+            }
+        }
+    }
+
+    // ---------- events ----------
+
+    pub fn on_msg(&mut self, msg: Msg) {
+        match msg {
+            Msg::Progress(key, line) => {
+                if let Some(label) = self.busy.get_mut(&key) {
+                    let head = label.split(" · ").next().unwrap_or("").to_string();
+                    *label = format!("{head} · {}", trunc(&line, 100));
+                }
+            }
+            Msg::AgentDone { key, kind, label, result, finding, prev } => {
+                self.on_agent_done(key, kind, label, result, finding, prev)
+            }
+            Msg::Polled(result) => self.on_polled(result),
+            Msg::Checked { key, action, result } => self.on_checked(key, action, result),
+            Msg::Done { key, action, head, result } => self.on_done(key, action, head, result),
+        }
+    }
+
+    pub fn on_paste(&mut self, text: &str) {
+        match &mut self.modal {
+            Some(Modal::AddPr { text: input }) => input.push_str(text.trim()),
+            Some(_) => {}
+            None if matches!(self.view, View::Pr(_)) => {
+                self.chat_focus = true;
+                self.chat.push_str(text);
+            }
+            None => {}
+        }
+    }
+
+    fn ask_quit(&mut self) {
+        if self.busy.is_empty() {
+            self.quit = true;
+        } else {
+            let body = "The running agent turns stop and their replies are lost. The sessions stay on disk.".into();
+            let title = format!("{} agent turn(s) are running. Quit anyway?", self.busy.len());
+            self.modal = Some(Modal::Confirm { title, body, action: Confirm::Quit, scroll: 0 });
+        }
+    }
+
+    pub fn on_key(&mut self, k: KeyEvent) {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        if ctrl && k.code == KeyCode::Char('c') {
+            return self.ask_quit();
+        }
+        if self.modal.is_some() {
+            return self.modal_key(k, ctrl);
+        }
+        if self.chat_focus {
+            return self.chat_key(k, ctrl);
+        }
+        match self.view.clone() {
+            View::Main => self.main_key(k),
+            View::Pr(key) => self.pr_key(&key, k, ctrl),
+        }
+    }
+
+    fn modal_key(&mut self, k: KeyEvent, ctrl: bool) {
+        let Some(modal) = self.modal.as_mut() else { return };
+        match modal {
+            Modal::Help => self.modal = None,
+            Modal::Confirm { scroll, .. } => match k.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => {
+                    if let Some(Modal::Confirm { action, .. }) = self.modal.take() {
+                        self.confirmed(action);
+                    }
+                }
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc | KeyCode::Char('q') => self.modal = None,
+                KeyCode::Char('j') | KeyCode::Down => *scroll = scroll.saturating_add(1),
+                KeyCode::Char('k') | KeyCode::Up => *scroll = scroll.saturating_sub(1),
+                KeyCode::Char('d') | KeyCode::PageDown => *scroll = scroll.saturating_add(10),
+                KeyCode::Char('u') | KeyCode::PageUp => *scroll = scroll.saturating_sub(10),
+                _ => {}
+            },
+            Modal::AddPr { text } => match k.code {
+                KeyCode::Esc => self.modal = None,
+                KeyCode::Enter => {
+                    let value = std::mem::take(text);
+                    self.modal = None;
+                    self.add_pr(&value);
+                }
+                KeyCode::Backspace => {
+                    text.pop();
+                }
+                KeyCode::Char('u') if ctrl => text.clear(),
+                KeyCode::Char(c) if !ctrl => text.push(c),
+                _ => {}
+            },
+        }
+    }
+
+    fn chat_key(&mut self, k: KeyEvent, ctrl: bool) {
+        match k.code {
+            KeyCode::Esc => self.chat_focus = false,
+            KeyCode::Enter => {
+                let message = self.chat.trim().to_string();
+                if message.is_empty() {
+                    return;
+                }
+                if let View::Pr(key) = self.view.clone() {
+                    if !self.busy.contains_key(&key) {
+                        self.chat.clear();
+                        self.chat_focus = false;
+                    }
+                    self.send_chat(&key, &message);
+                }
+            }
+            KeyCode::Backspace => {
+                self.chat.pop();
+            }
+            KeyCode::Char('u') if ctrl => self.chat.clear(),
+            KeyCode::Char('w') if ctrl => {
+                let trimmed = self.chat.trim_end().len();
+                let cut = self.chat[..trimmed].rfind(char::is_whitespace).map_or(0, |i| i + 1);
+                self.chat.truncate(cut);
+            }
+            KeyCode::Char('e') if ctrl => {
+                if let View::Pr(key) = self.view.clone() {
+                    self.chat_focus = false;
+                    self.editor = Some(EditorJob::Chat { key });
+                }
+            }
+            KeyCode::Char(c) if !ctrl => self.chat.push(c),
+            _ => {}
+        }
+    }
+
+    fn main_key(&mut self, k: KeyEvent) {
+        let key = self.main_key_at_cursor();
+        match k.code {
+            KeyCode::Char('q') => self.ask_quit(),
+            KeyCode::Char('j') | KeyCode::Down => self.main_sel += 1,
+            KeyCode::Char('k') | KeyCode::Up => self.main_sel = self.main_sel.saturating_sub(1),
+            KeyCode::Char('g') | KeyCode::Home => self.main_sel = 0,
+            KeyCode::Char('G') | KeyCode::End => self.main_sel = usize::MAX,
+            KeyCode::Char('r') => {
+                self.notify("Polling GitHub…", false);
+                self.poll();
+            }
+            KeyCode::Char('a') => self.modal = Some(Modal::AddPr { text: String::new() }),
+            KeyCode::Char('?') => self.modal = Some(Modal::Help),
+            _ => {}
+        }
+        let Some(key) = key else { return };
+        match k.code {
+            KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => {
+                self.view = View::Pr(key);
+                self.pane = Pane::Findings;
+                (self.f_sel, self.d_sel, self.scroll) = (0, 0, 0);
+                self.transcript = false;
+                self.chat.clear();
+            }
+            KeyCode::Char('R') => self.start_review(&key),
+            KeyCode::Char('w') => self.open_web(&key),
+            KeyCode::Char('X') => {
+                let title = format!("Stop tracking {key}?");
+                let body = "Local state, findings, and drafts for this PR are deleted. GitHub is not changed.".into();
+                self.modal = Some(Modal::Confirm { title, body, action: Confirm::Untrack(key), scroll: 0 });
+            }
+            _ => {}
+        }
+    }
+
+    fn pr_key(&mut self, key: &str, k: KeyEvent, ctrl: bool) {
+        let Some(pr) = self.store.prs.get(key) else { return };
+        let (nf, nd) = (pr.findings.len(), pr.drafts.len());
+        let has_explanation = pr.findings.get(self.f_sel).is_some_and(|f| !f.explanation.is_empty());
+        let moved = |app: &mut App| {
+            app.scroll = 0;
+            app.transcript = false;
+        };
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h') | KeyCode::Left => self.view = View::Main,
+            KeyCode::Char('j') | KeyCode::Down => {
+                match self.pane {
+                    Pane::Findings => self.f_sel = (self.f_sel + 1).min(nf.saturating_sub(1)),
+                    Pane::Drafts => self.d_sel = (self.d_sel + 1).min(nd.saturating_sub(1)),
+                }
+                moved(self);
+            }
+            KeyCode::Char('k') | KeyCode::Up => {
+                match self.pane {
+                    Pane::Findings => self.f_sel = self.f_sel.saturating_sub(1),
+                    Pane::Drafts => self.d_sel = self.d_sel.saturating_sub(1),
+                }
+                moved(self);
+            }
+            KeyCode::Tab | KeyCode::BackTab => {
+                self.pane = if self.pane == Pane::Findings { Pane::Drafts } else { Pane::Findings };
+                moved(self);
+            }
+            KeyCode::Char('d') if ctrl => self.scroll = self.scroll.saturating_add(15),
+            KeyCode::Char('u') if ctrl => self.scroll = self.scroll.saturating_sub(15),
+            KeyCode::Char('J') | KeyCode::PageDown => self.scroll = self.scroll.saturating_add(3),
+            KeyCode::Char('K') | KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(3),
+            KeyCode::Char('t') => {
+                self.transcript = !self.transcript;
+                self.scroll = 0;
+            }
+            KeyCode::Char('?') => self.modal = Some(Modal::Help),
+            KeyCode::Char('R') => self.start_review(key),
+            KeyCode::Enter if self.pane == Pane::Drafts => self.edit_draft(key),
+            KeyCode::Enter if has_explanation => {}
+            KeyCode::Char('e') | KeyCode::Enter => self.explain(key),
+            KeyCode::Char('v') => self.decide(key, Decision::Valid),
+            KeyCode::Char('x') => self.decide(key, Decision::Invalid),
+            KeyCode::Char('d') => self.draft(key),
+            KeyCode::Char(' ') => self.with_draft(key, |d| d.include = !d.include),
+            KeyCode::Char('p') => self.with_draft(key, |d| d.priority = d.priority.next()),
+            KeyCode::Char('E') => self.edit_draft(key),
+            KeyCode::Char('P') => {
+                if self.store.prs[key].drafts.iter().any(|d| d.include) {
+                    self.check(key, Action::Post);
+                } else {
+                    self.notify("There are no included drafts to post", true);
+                }
+            }
+            KeyCode::Char('A') => self.check(key, Action::Approve),
+            KeyCode::Char('i') => self.chat_focus = true,
+            KeyCode::Char('I') => self.editor = Some(EditorJob::Chat { key: key.to_string() }),
+            KeyCode::Char('n') => {
+                if gh::in_tmux() {
+                    self.check(key, Action::Checkout { diff: true });
+                } else {
+                    self.notify("Run review-deck inside tmux to open windows", true);
+                }
+            }
+            KeyCode::Char('o') => self.open_session_window(key),
+            KeyCode::Char('c') => self.check(key, Action::Checkout { diff: false }),
+            KeyCode::Char('w') => self.open_web(key),
+            _ => {}
+        }
+    }
+
+    fn explain(&mut self, key: &str) {
+        let Some(f) = self.store.prs.get(key).and_then(|pr| pr.findings.get(self.f_sel)).cloned() else { return };
+        self.transcript = false;
+        self.scroll = 0;
+        let label = format!("Explain #{}: {}", f.id, f.title);
+        self.agent_turn(key, Kind::Explain, PromptSpec::Text(prompts::explain(&f)), &label, Some(f.id));
+    }
+
+    fn decide(&mut self, key: &str, decision: Decision) {
+        let sel = self.f_sel;
+        let Some(pr) = self.store.prs.get_mut(key) else { return };
+        let Some(f) = pr.findings.get_mut(sel) else { return };
+        f.decision = if f.decision == decision { Decision::Undecided } else { decision };
+        let n = pr.findings.len();
+        self.f_sel = (sel + 1).min(n.saturating_sub(1));
+        self.scroll = 0;
+        self.transcript = false;
+        self.save();
+    }
+
+    fn draft(&mut self, key: &str) {
+        let Some(pr) = self.store.prs.get(key) else { return };
+        let none_valid = !pr.findings.iter().any(|f| f.decision == Decision::Valid);
+        let prompt = prompts::draft(pr, &self.cfg.style());
+        if none_valid {
+            self.notify("No finding is marked v; the agent drafts from your chat notes only", false);
+        }
+        self.pane = Pane::Drafts;
+        self.agent_turn(key, Kind::Draft, PromptSpec::Text(prompt), "Draft the review comments", None);
+    }
+
+    fn with_draft(&mut self, key: &str, change: impl FnOnce(&mut crate::store::Draft)) {
+        let sel = self.d_sel;
+        if let Some(d) = self.store.prs.get_mut(key).and_then(|pr| pr.drafts.get_mut(sel)) {
+            change(d);
+            self.pane = Pane::Drafts;
+            self.save();
+        }
+    }
+
+    fn edit_draft(&mut self, key: &str) {
+        if self.store.prs.get(key).is_some_and(|pr| self.d_sel < pr.drafts.len()) {
+            self.pane = Pane::Drafts;
+            self.editor = Some(EditorJob::Draft { key: key.to_string(), index: self.d_sel });
+        }
+    }
+}
+
+/// An interactive Copilot command for a PR session, with the same safety rules as headless turns.
+fn interactive_copilot(session_id: &str) -> String {
+    let mut cmd = format!("copilot --resume={session_id}");
+    for rule in agent::DENY_TOOLS {
+        cmd.push(' ');
+        cmd.push_str(&gh::shell_quote(&format!("--deny-tool={rule}")));
+    }
+    cmd
+}

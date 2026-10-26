@@ -14,3 +14,4 @@ tmux/plugins/agent-radar/bin/agent-radar
 # Current Copilot sessions may retain the pre-consolidation hook path.
 tmux/plugins/agent-radar/bin/agent-radar-hook
 ./claude/
+review-deck/target/
