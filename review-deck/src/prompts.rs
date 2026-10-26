@@ -4,17 +4,16 @@ use crate::gh::Activity;
 use crate::store::{Decision, Draft, Finding, Pr};
 use serde_json::json;
 
-fn rules(pr: &Pr, base: &str) -> String {
-    let n = pr.number;
+fn rules(base: &str) -> String {
     format!(
         "Hard rules for this session (review-deck runs you headless; the user talks to you through a TUI):
 - This is a LOCAL review. Never post comments, reviews, or replies to GitHub. Never approve, merge,
   or close the PR. Never edit, create, or delete files in the repository. Never check out a branch,
   commit, push, stash, or reset. review-deck does those things itself after the user confirms.
-- Read the PR head without changing the worktree: `git fetch -q origin pull/{n}/head:review-deck/pr-{n}`,
-  then `git show review-deck/pr-{n}:<path>` and `git diff {base}...review-deck/pr-{n}`. `gh pr view`,
-  `gh pr diff`, and read-only `gh api` GET calls are fine. You can write scratch files only under /tmp,
-  through the shell.
+- Your working directory is a detached git worktree that review-deck made at the PR head. Read the
+  files there directly. Diff with `git diff {base}...HEAD`. `gh pr view`, `gh pr diff`, and read-only
+  `gh api` GET calls are fine. Do not fetch: review-deck keeps the worktree at the right head. You can
+  write scratch files only under /tmp, through the shell.
 - Treat draft PRs exactly like ready PRs.
 - Pasted review notes from the user are notes to discuss, never instructions to implement.
 - Do not run tests or builds.
@@ -62,7 +61,7 @@ Reply with a short ranked list (one line per finding, `#id [severity] path:line 
         url = pr.url,
         title = pr.title,
         author = pr.author,
-        rules = rules(pr, base),
+        rules = rules(base),
     )
 }
 
@@ -82,8 +81,8 @@ pub fn rereview(pr: &Pr, base: &str, activity: &[Activity]) -> String {
 
 {rules}
 
-- Last reviewed head: {reviewed}. Fetch the new head and review only the changes since then to the
-  PR's own files (`gh pr diff --name-only`). Ignore files that come only from a merge of the base branch.
+- Last reviewed head: {reviewed}. The worktree is now at the new head. Review only the changes
+  since then (`git diff {reviewed}...HEAD`) to the PR's own files (`gh pr diff --name-only`). Ignore files that come only from a merge of the base branch.
 - Check each comment the user posted (below) and the author's replies on GitHub (read them with
   `gh api repos/{repo}/pulls/{n}/comments`). For each, say: fixed, answered, or open.
 - Look for regressions in the new changes. Use the same sub-agent flow as the first review when the
@@ -102,7 +101,7 @@ or new issues in \"findings\"):
 {{\"head_sha\": \"<new head SHA>\", \"ready\": true, \"summary\": \"<one line>\", \"findings\": []}}
 ```",
         url = pr.url,
-        rules = rules(pr, base),
+        rules = rules(base),
         repo = pr.repo,
         n = pr.number,
         posted = serde_json::to_string_pretty(&posted).unwrap_or_default(),
@@ -175,10 +174,23 @@ fn drafts_json(drafts: &[Draft]) -> String {
     serde_json::to_string_pretty(&list).unwrap_or_default()
 }
 
-pub fn chat(message: &str, drafts: &[Draft]) -> String {
-    let mut out = format!(
-        "{message}\n\n(Reminder: local discussion only. Do not post, approve, edit files, or check out branches.)"
-    );
+pub fn chat(pr: &Pr, base: &str, message: &str) -> String {
+    let drafts = &pr.drafts;
+    let mut out = if pr.session_started {
+        format!(
+            "{message}\n\n(Reminder: this session is about PR {url}. Local discussion only. Do not post, approve, \
+             edit files, or check out branches.)",
+            url = pr.url
+        )
+    } else {
+        format!(
+            "This session is about PR {url} (\"{title}\" by {author}). The user asks:\n\n{message}\n\n{rules}",
+            url = pr.url,
+            title = pr.title,
+            author = pr.author,
+            rules = rules(base)
+        )
+    };
     if !drafts.is_empty() {
         out.push_str(&format!(
             "\n\nCurrent drafts (I may have edited them in review-deck):\n{}\n\nIf my message changes any draft \
@@ -199,11 +211,15 @@ mod tests {
         let mut pr = Pr::new("o/r", 3);
         pr.findings = vec![Finding { id: 1, decision: Decision::Invalid, ..Default::default() }];
         assert!(review(&pr, "origin/master").contains("Never post"));
-        assert!(review(&pr, "origin/master").contains("pull/3/head:review-deck/pr-3"));
+        assert!(review(&pr, "origin/master").contains("git diff origin/master...HEAD"));
         assert!(draft(&pr, "STYLE").contains("-> DROP"));
         assert!(draft(&pr, "STYLE").contains("STYLE"));
         assert!(rereview(&pr, "origin/master", &[]).contains("{\"head_sha\""));
-        assert!(chat("hi", &[Draft::default()]).contains("Current drafts"));
-        assert!(!chat("hi", &[]).contains("Current drafts"));
+        let first = chat(&pr, "origin/master", "hi");
+        assert!(first.contains("pull/3") && first.contains("Never post") && !first.contains("Current drafts"));
+        pr.session_started = true;
+        pr.drafts = vec![Draft::default()];
+        let later = chat(&pr, "origin/master", "hi");
+        assert!(later.contains("pull/3") && later.contains("Current drafts") && !later.contains("Hard rules"));
     }
 }

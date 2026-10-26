@@ -6,7 +6,7 @@ use crate::store::{Decision, Pr, Priority, Role, Severity, Status};
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Cell, Clear, Paragraph, Row, Table, TableState, Wrap};
+use ratatui::widgets::{Block, BorderType, Cell, Clear, HighlightSpacing, Paragraph, Row, Table, TableState, Wrap};
 use ratatui::Frame;
 use std::time::Duration;
 
@@ -52,12 +52,20 @@ fn tail(s: &str, width: usize) -> String {
     s.chars().skip(n.saturating_sub(width)).collect()
 }
 
+/// The zen column: centered, at most `width` cells wide (like the nvim Zen mode), with one blank row on top.
+fn zen(area: Rect, width: u16) -> Rect {
+    let width = if width == 0 { area.width } else { width.min(area.width.saturating_sub(4)).max(1) };
+    let x = area.x + area.width.saturating_sub(width) / 2;
+    Rect { x, y: area.y + 1, width, height: area.height.saturating_sub(1) }
+}
+
 pub fn draw(f: &mut Frame, app: &App) {
+    let area = zen(f.area(), app.cfg.width);
     match &app.view {
-        View::Main => main_view(f, app),
+        View::Main => main_view(f, app, area),
         View::Pr(key) => {
             if let Some(pr) = app.store.prs.get(key) {
-                pr_view(f, app, pr)
+                pr_view(f, app, pr, area)
             }
         }
     }
@@ -69,194 +77,244 @@ pub fn draw(f: &mut Frame, app: &App) {
 fn status_line(app: &App, key: Option<&str>, fallback: &str) -> Line<'static> {
     if let Some(busy) = key.and_then(|k| app.busy.get(k)) {
         let spin = SPINNER[app.tick % SPINNER.len()];
-        return Line::styled(format!(" {spin} {busy}"), Style::default().fg(Color::Yellow));
+        return Line::styled(format!("{spin} {busy}"), Style::default().fg(Color::Yellow));
     }
     if let Some(t) = app.toast.as_ref().filter(|t| t.at.elapsed() < TOAST_FOR) {
         let style = if t.error { Style::default().fg(Color::Red).bold() } else { Style::default().fg(Color::Green) };
-        return Line::styled(format!(" {}", t.text), style);
+        return Line::styled(t.text.clone(), style);
     }
-    Line::styled(format!(" {fallback}"), dim())
+    Line::styled(fallback.to_string(), dim())
 }
 
-fn help_line(text: &str) -> Paragraph<'static> {
-    Paragraph::new(Line::styled(format!(" {text}"), dim()))
+/// Key hints: the key in the accent color, the action dimmed.
+fn keys_line(pairs: &[(&str, &str)]) -> Line<'static> {
+    let mut spans = vec![];
+    for (i, (k, what)) in pairs.iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled("  ", dim()));
+        }
+        spans.push(Span::styled(k.to_string(), Style::default().fg(Color::Cyan)));
+        spans.push(Span::styled(format!(" {what}"), dim()));
+    }
+    Line::from(spans)
 }
 
-fn main_view(f: &mut Frame, app: &App) {
-    let [header, body, status, help] =
-        Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1), Constraint::Length(1)])
-            .areas(f.area());
+const SELECTED: Style = Style::new().add_modifier(Modifier::BOLD);
+
+fn main_view(f: &mut Frame, app: &App, area: Rect) {
+    let [header, _, body, status, help] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(area);
     let attention = app.store.prs.values().filter(|pr| pr.status.needs_you()).count();
     let mut spans = vec![
-        Span::styled(" review-deck ", Style::default().fg(Color::Black).bg(Color::Cyan).bold()),
-        Span::styled(
-            format!("  {attention} need you"),
-            if attention > 0 { Style::default().fg(Color::Yellow).bold() } else { dim() },
-        ),
-        Span::styled(format!(" · last poll {} · every {} min", app.last_poll_label, app.cfg.poll_minutes), dim()),
+        Span::styled("review-deck", Style::default().fg(Color::Cyan).bold()),
+        Span::styled(format!("  {} PRs", app.store.prs.len()), dim()),
     ];
+    if attention > 0 {
+        spans.push(Span::styled(format!("  ● {attention} need you"), Style::default().fg(Color::Yellow)));
+    }
     if app.polling {
         spans.push(Span::styled(format!("  {} polling", SPINNER[app.tick % SPINNER.len()]), Style::default().fg(Color::Yellow)));
+    } else {
+        spans.push(Span::styled(format!("  polled {}", app.last_poll_label), dim()));
     }
     if !app.busy.is_empty() {
-        spans.push(Span::styled(format!("  {} agent turn(s) running", app.busy.len()), Style::default().fg(Color::Yellow)));
+        spans.push(Span::styled(format!("  {} working", app.busy.len()), Style::default().fg(Color::Yellow)));
     }
     f.render_widget(Line::from(spans), header);
 
     let keys = app.store.sorted_keys();
+    let activity_w = keys
+        .iter()
+        .filter_map(|k| app.store.prs.get(k))
+        .map(|pr| app.busy.get(&pr.key).unwrap_or(&pr.note).chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(36) as u16;
     if keys.is_empty() {
-        let text = "No PRs yet. Press r to poll GitHub for review requests, or a to add a PR.";
-        f.render_widget(Paragraph::new(text).style(dim()).block(Block::bordered().border_type(BorderType::Rounded)), body);
+        let text = "No PRs yet. Press r to look for review requests, or a to add a PR.";
+        f.render_widget(Paragraph::new(text).style(dim()), body);
     } else {
         let rows = keys.iter().filter_map(|k| app.store.prs.get(k)).map(|pr| {
             let busy = app.busy.get(&pr.key);
             let status = match busy {
                 Some(_) => Span::styled(format!("{} working", SPINNER[app.tick % SPINNER.len()]), Style::default().fg(Color::Yellow)),
-                None => Span::styled(pr.status.label(), status_style(pr.status)),
+                None => Span::styled(format!("● {}", pr.status.label()), status_style(pr.status)),
             };
-            let title = if pr.is_draft { format!("[draft] {}", pr.title) } else { pr.title.clone() };
+            let mut title = vec![Span::raw(pr.title.clone())];
+            if pr.is_draft {
+                title.push(Span::styled(" draft", dim()));
+            }
             let activity = busy.cloned().unwrap_or_else(|| pr.note.clone());
             Row::new(vec![
-                Cell::from(format!("#{}", pr.number)),
-                Cell::from(title),
-                Cell::from(pr.author.clone()).style(dim()),
                 Cell::from(status),
-                Cell::from(activity).style(dim()),
+                Cell::from(Span::styled(format!("#{}", pr.number), dim())),
+                Cell::from(Line::from(title)),
+                Cell::from(Span::styled(pr.author.clone(), dim())),
+                Cell::from(Span::styled(activity, dim())),
             ])
         });
         let table = Table::new(
             rows,
-            [Constraint::Length(7), Constraint::Percentage(45), Constraint::Length(16), Constraint::Length(17), Constraint::Fill(1)],
+            [Constraint::Length(18), Constraint::Length(6), Constraint::Fill(1), Constraint::Length(16), Constraint::Length(activity_w)],
         )
-        .header(Row::new(["PR", "Title", "Author", "Status", "Activity"]).style(Style::default().bold()))
-        .row_highlight_style(Style::default().bg(Color::Rgb(45, 50, 70)).bold())
-        .block(Block::bordered().border_type(BorderType::Rounded).border_style(dim()));
+        .column_spacing(2)
+        .highlight_symbol("▌ ")
+        .highlight_spacing(HighlightSpacing::Always)
+        .row_highlight_style(SELECTED);
         let mut state = TableState::default().with_selected(Some(app.main_sel));
         f.render_stateful_widget(table, body, &mut state);
     }
     f.render_widget(status_line(app, None, ""), status);
-    f.render_widget(help_line("enter open · R review · r poll · a add · w browser · X untrack · ? help · q quit"), help);
+    let pairs = [("enter", "open"), ("R", "review"), ("r", "poll"), ("a", "add"), ("w", "browser"), ("X", "untrack"), ("?", "help"), ("q", "quit")];
+    f.render_widget(keys_line(&pairs), help);
 }
 
-fn pane_block(title: String, focused: bool) -> Block<'static> {
-    let style = if focused { Style::default().fg(Color::Cyan) } else { dim() };
-    Block::bordered().border_type(BorderType::Rounded).border_style(style).title(Span::styled(title, style.bold()))
+fn section(title: &str, count: usize, focused: bool) -> Line<'static> {
+    let style = if focused { Style::default().fg(Color::Cyan).bold() } else { dim().bold() };
+    Line::from(vec![Span::styled(title.to_string(), style), Span::styled(format!(" {count}"), dim())])
 }
 
-fn pr_view(f: &mut Frame, app: &App, pr: &Pr) {
-    let chat_height = if app.chat_focus { 3 } else { 1 };
-    let [title, body, status, chat, help] = Layout::vertical([
+fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
+    let chat_height = if app.chat_focus { 2 } else { 1 };
+    let [title, _, body, _, status, help] = Layout::vertical([
         Constraint::Length(1),
-        Constraint::Min(6),
+        Constraint::Length(1),
+        Constraint::Min(4),
         Constraint::Length(1),
         Constraint::Length(chat_height),
         Constraint::Length(1),
     ])
-    .areas(f.area());
+    .areas(area);
 
     let mut spans = vec![
-        Span::styled(format!(" #{} {}", pr.number, pr.title), Style::default().bold()),
-        Span::styled(format!("  by {}", pr.author), dim()),
+        Span::styled(format!("#{} ", pr.number), Style::default().fg(Color::Cyan).bold()),
+        Span::styled(pr.title.clone(), Style::default().bold()),
+        Span::styled(format!("  {}", pr.author), dim()),
     ];
     if pr.is_draft {
-        spans.push(Span::styled("  [draft PR]", dim()));
+        spans.push(Span::styled("  draft", dim()));
     }
-    spans.push(Span::raw("  "));
-    spans.push(Span::styled(pr.status.label(), status_style(pr.status)));
-    f.render_widget(Line::from(spans), title);
+    spans.push(Span::styled(format!("  ● {}", pr.status.label()), status_style(pr.status)));
+    f.render_widget(Paragraph::new(Line::from(spans)), title);
 
-    let [left, right] = Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)]).areas(body);
-    let [top, bottom] = Layout::vertical([Constraint::Percentage(55), Constraint::Percentage(45)]).areas(left);
-
-    let rows = pr.findings.iter().map(|x| {
-        let decision = match x.decision {
-            Decision::Valid => Span::styled("post", Style::default().fg(Color::Green)),
-            Decision::Invalid => Span::styled("drop", Style::default().fg(Color::Red)),
-            Decision::Undecided => Span::styled("?", dim()),
-        };
-        Row::new(vec![
-            Cell::from(x.id.to_string()),
-            Cell::from(Span::styled(x.severity.label(), severity_style(x.severity))),
-            Cell::from(file_line(&x.path, x.line)),
-            Cell::from(x.title.clone()),
-            Cell::from(decision),
-        ])
-    });
-    let focused = app.pane == Pane::Findings && !app.transcript;
-    let table = Table::new(
-        rows,
-        [Constraint::Length(3), Constraint::Length(9), Constraint::Percentage(30), Constraint::Fill(1), Constraint::Length(4)],
-    )
-    .row_highlight_style(Style::default().bg(Color::Rgb(45, 50, 70)).bold())
-    .block(pane_block(format!(" Findings ({}) ", pr.findings.len()), focused));
-    let mut state = TableState::default().with_selected((!pr.findings.is_empty()).then_some(app.f_sel));
-    f.render_stateful_widget(table, top, &mut state);
-
-    let rows = pr.drafts.iter().map(|d| {
-        let mark = if d.include { Span::styled("✓", Style::default().fg(Color::Green)) } else { Span::styled("·", dim()) };
-        let prio = if d.priority == Priority::Blocking { Style::default().fg(Color::Red).bold() } else { Style::default() };
-        Row::new(vec![
-            Cell::from(d.id.to_string()),
-            Cell::from(mark),
-            Cell::from(file_line(&d.path, d.line)),
-            Cell::from(Span::styled(d.priority.label(), prio)),
-            Cell::from(first_line(&d.body)),
-        ])
-    });
-    let focused = app.pane == Pane::Drafts && !app.transcript;
-    let table = Table::new(
-        rows,
-        [Constraint::Length(3), Constraint::Length(1), Constraint::Percentage(28), Constraint::Length(10), Constraint::Fill(1)],
-    )
-    .row_highlight_style(Style::default().bg(Color::Rgb(45, 50, 70)).bold())
-    .block(pane_block(format!(" Drafts ({}) ", pr.drafts.len()), focused));
-    let mut state = TableState::default().with_selected((!pr.drafts.is_empty()).then_some(app.d_sel));
-    f.render_stateful_widget(table, bottom, &mut state);
+    let (nf, nd) = (pr.findings.len(), pr.drafts.len());
+    let detail_area = if nf + nd > 0 {
+        let list_h = (nf.max(1) + 1 + if nd > 0 { nd + 2 } else { 0 }) as u16;
+        let list_h = list_h.min(body.height * 2 / 5).max(2);
+        let [list, rule, rest] =
+            Layout::vertical([Constraint::Length(list_h), Constraint::Length(3), Constraint::Fill(1)]).areas(body);
+        list_column(f, app, pr, list);
+        let line = "─".repeat(rule.width as usize);
+        f.render_widget(Line::styled(line, Style::default().fg(Color::Rgb(60, 64, 80))), Rect { y: rule.y + 1, height: 1, ..rule });
+        rest
+    } else {
+        body
+    };
 
     let (heading, text) = detail(app, pr);
-    let para = Paragraph::new(md::render(&text))
-        .wrap(Wrap { trim: false })
-        .scroll((app.scroll, 0))
-        .block(pane_block(heading, app.transcript));
-    f.render_widget(para, right);
+    let head_h = if heading.is_empty() { 0 } else { 2 };
+    let [head_area, text_area] = Layout::vertical([Constraint::Length(head_h), Constraint::Fill(1)]).areas(detail_area);
+    let head_style = if app.transcript { Style::default().fg(Color::Cyan).bold() } else { dim().bold() };
+    f.render_widget(Line::styled(heading, head_style), head_area);
+    let para = Paragraph::new(md::render(&text)).wrap(Wrap { trim: false }).scroll((app.scroll, 0));
+    f.render_widget(para, text_area);
 
-    f.render_widget(status_line(app, Some(&pr.key), &pr.note), status);
-
-    let chat_widget = if app.chat_focus {
-        let width = chat.width.saturating_sub(4) as usize * 2;
+    if app.chat_focus {
+        let width = status.width.saturating_sub(4) as usize * 2;
         let shown = tail(&app.chat.replace('\n', " ↵ "), width.max(1));
-        Paragraph::new(Line::from(vec![Span::styled("› ", Style::default().fg(Color::Cyan)), Span::raw(shown), Span::raw("█")]))
-            .wrap(Wrap { trim: false })
-            .block(Block::bordered().border_type(BorderType::Rounded).border_style(Style::default().fg(Color::Cyan)))
+        let line = Line::from(vec![Span::styled("› ", Style::default().fg(Color::Cyan).bold()), Span::raw(shown), Span::raw("█")]);
+        f.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), status);
     } else {
-        let hint = " i chat · I chat in $EDITOR · paste notes to start a message";
-        Paragraph::new(Line::styled(hint, dim()))
-    };
-    let chat_area = if app.chat_focus { chat } else { Rect { height: 1, ..chat } };
-    f.render_widget(chat_widget, chat_area);
+        f.render_widget(status_line(app, Some(&pr.key), &pr.note), status);
+    }
 
-    let keys = if app.chat_focus {
-        "enter send · esc leave · ctrl-e open in $EDITOR · ctrl-u clear · ctrl-w delete word"
+    let pairs: &[(&str, &str)] = if app.chat_focus {
+        &[("enter", "send"), ("esc", "leave"), ("ctrl-e", "$EDITOR"), ("ctrl-u", "clear"), ("ctrl-w", "word")]
+    } else if pr.findings.is_empty() && pr.drafts.is_empty() {
+        &[("R", "review"), ("i", "chat"), ("n", "diff"), ("o", "session"), ("w", "browser"), ("esc", "back"), ("?", "help")]
     } else if app.pane == Pane::Findings {
-        "e explain · v post · x drop · d draft · tab drafts · J/K scroll · t transcript · R review · A approve · n diff · o session · ? help"
+        &[("e", "explain"), ("v", "real"), ("x", "drop"), ("d", "draft"), ("i", "chat"), ("tab", "drafts"), ("t", "log"), ("R", "re-review"), ("A", "approve"), ("n", "diff"), ("?", "help")]
     } else {
-        "enter/E edit · space include · p priority · P post · tab findings · J/K scroll · t transcript · A approve · ? help"
+        &[("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("i", "chat"), ("tab", "findings"), ("t", "log"), ("A", "approve"), ("?", "help")]
     };
-    f.render_widget(help_line(keys), help);
+    f.render_widget(keys_line(pairs), help);
+}
+
+fn list_column(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
+    let (nf, nd) = (pr.findings.len(), pr.drafts.len());
+    let findings_h = if nd == 0 { area.height } else { (nf.max(1) as u16 + 1).min(area.height * 3 / 5) };
+    let [f_area, _, d_area] =
+        Layout::vertical([Constraint::Length(findings_h), Constraint::Length(u16::from(nd > 0)), Constraint::Fill(1)]).areas(area);
+
+    let [f_head, f_rows] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(f_area);
+    let focused = app.pane == Pane::Findings && !app.transcript;
+    f.render_widget(section("Findings", nf, focused), f_head);
+    if nf == 0 {
+        f.render_widget(Line::styled("  none yet", dim()), f_rows);
+    } else {
+        let rows = pr.findings.iter().map(|x| {
+            let decision = match x.decision {
+                Decision::Valid => Span::styled("✓", Style::default().fg(Color::Green)),
+                Decision::Invalid => Span::styled("✗", Style::default().fg(Color::Red)),
+                Decision::Undecided => Span::styled("·", dim()),
+            };
+            let title = if x.decision == Decision::Invalid { Span::styled(x.title.clone(), dim()) } else { Span::raw(x.title.clone()) };
+            Row::new(vec![
+                Cell::from(decision),
+                Cell::from(Span::styled("●", severity_style(x.severity))),
+                Cell::from(title),
+                Cell::from(Span::styled(file_line(&x.path, x.line), dim())),
+            ])
+        });
+        let table = Table::new(rows, [Constraint::Length(1), Constraint::Length(1), Constraint::Fill(3), Constraint::Fill(2)])
+            .highlight_symbol(if focused { "▌" } else { " " })
+            .highlight_spacing(HighlightSpacing::Always)
+            .row_highlight_style(if focused { SELECTED } else { Style::default() });
+        let mut state = TableState::default().with_selected(Some(app.f_sel));
+        f.render_stateful_widget(table, f_rows, &mut state);
+    }
+
+    if nd == 0 {
+        return;
+    }
+    let [d_head, d_rows] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(d_area);
+    let focused = app.pane == Pane::Drafts && !app.transcript;
+    f.render_widget(section("Drafts", nd, focused), d_head);
+    let rows = pr.drafts.iter().map(|d| {
+        let mark = if d.include { Span::styled("✓", Style::default().fg(Color::Green)) } else { Span::styled("·", dim()) };
+        let prio = if d.priority == Priority::Blocking { Style::default().fg(Color::Red) } else { dim() };
+        Row::new(vec![
+            Cell::from(mark),
+            Cell::from(first_line(&d.body)),
+            Cell::from(Span::styled(d.priority.label(), prio)),
+        ])
+    });
+    let table = Table::new(rows, [Constraint::Length(1), Constraint::Fill(1), Constraint::Length(10)])
+        .highlight_symbol(if focused { "▌" } else { " " })
+        .highlight_spacing(HighlightSpacing::Always)
+        .row_highlight_style(if focused { SELECTED } else { Style::default() });
+    let mut state = TableState::default().with_selected(Some(app.d_sel));
+    f.render_stateful_widget(table, d_rows, &mut state);
 }
 
 fn detail(app: &App, pr: &Pr) -> (String, String) {
     if app.transcript || (pr.findings.is_empty() && pr.drafts.is_empty()) {
-        return (" Transcript (t) ".into(), transcript(pr));
+        return ("Log".into(), transcript(pr));
     }
     if app.pane == Pane::Drafts {
         if let Some(d) = pr.drafts.get(app.d_sel) {
             let included = if d.include { "Included" } else { "**Not included**" };
             let text = format!("## Draft {} · {} · `{}:{}`\n\n{included}\n\n---\n\n{}", d.id, d.priority.label(), d.path, d.line, d.body);
-            return (format!(" Draft {} ", d.id), text);
+            return (String::new(), text);
         }
     }
-    let Some(x) = pr.findings.get(app.f_sel) else { return (" Transcript (t) ".into(), transcript(pr)) };
+    let Some(x) = pr.findings.get(app.f_sel) else { return ("Log".into(), transcript(pr)) };
     let decision = match x.decision {
         Decision::Valid => "✅ post",
         Decision::Invalid => "❌ drop",
@@ -273,7 +331,7 @@ fn detail(app: &App, pr: &Pr) -> (String, String) {
         x.line,
         x.summary
     );
-    (format!(" Finding #{} ", x.id), text)
+    (String::new(), text)
 }
 
 fn transcript(pr: &Pr) -> String {
@@ -308,7 +366,7 @@ const HELP: &str = "## Main list
 enter open · R review or re-review · r poll now · a add PR · w browser · X untrack · q quit
 
 ## PR view
-j/k move · tab findings ↔ drafts · J/K or ctrl-d/ctrl-u scroll the right pane · t transcript · esc back
+j/k move · tab findings ↔ drafts · J/K or ctrl-d/ctrl-u scroll the right pane · t log · esc back
 
 ## Review loop
 R  run the local review (incremental re-review after you post)
@@ -321,8 +379,8 @@ A  approve (asks first; only when the agent reviewed the current head)
 
 ## Chat and tools
 i  chat with the agent in this PR's session · I write the message in $EDITOR · paste starts a message
-n  check out the PR and open nvim CodeDiff in tmux, with the Copilot session in a split
-o  open this PR's Copilot session in a tmux window · c check out the PR branch · w browser";
+n  open nvim CodeDiff in the PR worktree in tmux, with the Copilot session in a split
+o  open this PR's Copilot session in a tmux window · c move the worktree to the PR head · w browser";
 
 fn modal_view(f: &mut Frame, modal: &Modal) {
     let area = f.area();
@@ -330,7 +388,7 @@ fn modal_view(f: &mut Frame, modal: &Modal) {
         Modal::Help => {
             let rect = centered(area, 100, 26);
             f.render_widget(Clear, rect);
-            let block = Block::bordered().border_type(BorderType::Rounded).title(" Keys ").border_style(Style::default().fg(Color::Cyan));
+            let block = Block::bordered().border_type(BorderType::Rounded).title(" Keys ").border_style(dim());
             f.render_widget(Paragraph::new(md::render(HELP)).wrap(Wrap { trim: false }).block(block), rect);
         }
         Modal::AddPr { text } => {

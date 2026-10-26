@@ -208,6 +208,7 @@ pub struct Pr {
     pub url: String,
     pub is_draft: bool,
     pub head_sha: String,
+    pub base_ref: String,
     pub status: Status,
     pub note: String,
     pub session_id: String,
@@ -277,7 +278,7 @@ pub struct PrInfo {
     pub author: String,
     pub is_draft: bool,
     pub head: String,
-    pub head_ref: String,
+    pub base_ref: String,
     pub state: String,
 }
 
@@ -478,6 +479,9 @@ pub fn apply_poll(pr: &mut Pr, info: &PrInfo, replies: usize) -> Option<&'static
     pr.is_draft = info.is_draft;
     if !info.head.is_empty() {
         pr.head_sha = info.head.clone();
+    }
+    if !info.base_ref.is_empty() {
+        pr.base_ref = info.base_ref.clone();
     }
     let head = pr.head_sha.clone();
     let moved = !pr.reviewed_sha.is_empty() && head != pr.reviewed_sha;

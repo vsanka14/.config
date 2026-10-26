@@ -6,6 +6,7 @@ mod md;
 mod prompts;
 mod store;
 mod ui;
+mod worktree;
 
 use app::App;
 use ratatui::crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyEventKind};

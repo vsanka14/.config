@@ -6,6 +6,19 @@ has one persistent Copilot session, so you can open the same session in tmux at 
 Start it with `review-deck` (the launcher is `~/.config/bin/review-deck`). The launcher builds the release binary when
 the binary is missing or older than the source.
 
+The layout is a centered column with no frames, like Zen mode in nvim. Set `width` in `config.toml`.
+
+## Worktrees
+
+Each PR gets a detached git worktree at `~/code/.reviews/<repo>/pr-<number>`. The agent works there, so your own
+clones stay as they are. review-deck finds the clone for a repo in `~/code`: the folder whose `origin` remote is the
+PR repo. When two clones have the same origin, the folder with the repo name wins.
+
+- `R` moves the worktree to the latest PR head before the review. Other agent turns keep the reviewed head.
+- review-deck removes the worktree when the PR is merged or closed, or when you untrack it (`X`). Git keeps a
+  worktree that has changes or untracked files.
+- review-deck turns off git hooks for worktree commands.
+
 ## Flow
 
 1. The app polls GitHub every `poll_minutes` for open PRs that request your review.
@@ -25,20 +38,21 @@ Press `?` in the app for the full list.
 - PR view: `j`/`k` move, `tab` findings or drafts, `J`/`K` scroll, `t` transcript, `esc` back.
 - Drafts: `space` include or exclude, `p` priority, `enter`/`E` edit in `$EDITOR`.
 - Chat: `i` chat in the PR session, `I` write the message in `$EDITOR`.
-- tmux: `n` CodeDiff in nvim with the Copilot session in a split, `o` the session only, `c` check out the branch.
+- Worktree and tmux: `n` CodeDiff in nvim with the Copilot session in a split, `o` the session only, `c` move the
+  worktree to the latest PR head.
 
 ## Safety
 
 - Agent turns cannot write files, post, approve, push, commit, or change branches. The app gives `--deny-tool` rules
   for these tools.
+- review-deck does not move a worktree that has changes to tracked files.
 - Only the app posts and approves, and only after you press `y`.
 - Post and approve stop when the PR head changed after the draft or the review.
-- Check out refuses a dirty worktree.
 
 ## Files
 
-- `config.toml`: `poll_minutes`, `model`, `approve_body`, `editor`, `base_branch`, and `[repos]`. The `[repos]` table
-  maps a GitHub repository to a local clone.
+- `config.toml`: `width`, `poll_minutes`, `model`, `approve_body`, `editor`, `base_branch`, `code_dir`,
+  `worktree_root`, and `[repos]`. The optional `[repos]` table maps a GitHub repository to a local clone.
 - `style.md`: the comment style guide. The draft step sends it to the agent.
 - State: `$XDG_STATE_HOME/review-deck/state.json` (default `~/.local/state/review-deck`).
 - Set `REVIEW_DECK_HOME` to use a different config folder.

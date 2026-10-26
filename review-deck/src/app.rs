@@ -4,12 +4,13 @@ use crate::agent::{self, AgentResult};
 use crate::config::Config;
 use crate::gh::{self, Found};
 use crate::prompts;
+use crate::worktree;
 use crate::store::{
     apply_agent_json, apply_poll, extract_json, mark_posted, pr_key, short, strip_json, Decision, Kind, Pr, PrInfo,
     Role, Status, Store,
 };
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::thread;
@@ -19,7 +20,9 @@ pub enum Msg {
     Progress(String, String),
     AgentDone { key: String, kind: Kind, label: String, result: AgentResult, finding: Option<u32>, prev: Status },
     Polled(Result<Poll, String>),
-    Checked { key: String, action: Action, result: Result<(PrInfo, String), String> },
+    Checked { key: String, action: Action, result: Result<PrInfo, String> },
+    Worktree { key: String, diff: bool, result: Result<(PathBuf, String), String> },
+    Removed { key: String, result: Result<(), String> },
     Done { key: String, action: Action, head: String, result: Result<String, String> },
 }
 
@@ -27,7 +30,6 @@ pub enum Msg {
 pub enum Action {
     Post,
     Approve,
-    Checkout { diff: bool },
 }
 
 pub struct Poll {
@@ -39,7 +41,6 @@ pub struct Poll {
 pub enum Confirm {
     Post { key: String, head: String },
     Approve { key: String, head: String },
-    Checkout { key: String, diff: bool },
     Untrack(String),
     Quit,
 }
@@ -80,6 +81,8 @@ pub struct Toast {
 
 pub struct App {
     pub cfg: Config,
+    clones: BTreeMap<String, PathBuf>,
+    removing: Vec<String>,
     pub store: Store,
     pub busy: HashMap<String, String>,
     tx: Sender<Msg>,
@@ -114,6 +117,8 @@ fn trunc(s: &str, max: usize) -> String {
 impl App {
     pub fn new(cfg: Config, store: Store, tx: Sender<Msg>) -> Self {
         App {
+            clones: cfg.clones(),
+            removing: Vec::new(),
             cfg,
             store,
             busy: HashMap::new(),
@@ -141,6 +146,29 @@ impl App {
 
     pub fn notify(&mut self, text: impl Into<String>, error: bool) {
         self.toast = Some(Toast { text: text.into(), error, at: Instant::now() });
+    }
+
+    /// The base for diffs: the PR's base branch on origin, else `base_branch` from config.
+    pub fn base(&self, pr: &Pr) -> String {
+        if pr.base_ref.is_empty() { self.cfg.base_branch.clone() } else { format!("origin/{}", pr.base_ref) }
+    }
+
+    /// The local clone for `owner/repo`. Scan `code_dir` again when the repo is not known.
+    fn clone_of(&mut self, repo: &str) -> Option<PathBuf> {
+        let repo = repo.to_lowercase();
+        if !self.clones.contains_key(&repo) {
+            self.clones = self.cfg.clones();
+        }
+        self.clones.get(&repo).cloned()
+    }
+
+    fn worktree_of(&self, pr: &Pr) -> PathBuf {
+        worktree::path(&self.cfg.worktree_root, &pr.repo, pr.number)
+    }
+
+    fn no_clone(&mut self, repo: &str) {
+        let text = format!("No clone of {repo} in {}; clone it there or add it to [repos]", self.cfg.code_dir.display());
+        self.notify(text, true);
     }
 
     fn save(&mut self) {
@@ -189,7 +217,6 @@ impl App {
             return;
         }
         self.polling = true;
-        let repos: Vec<String> = self.cfg.repos.iter().map(|(name, _)| name.clone()).collect();
         let tracked: Vec<(String, String, u64, String)> = self
             .store
             .prs
@@ -204,7 +231,7 @@ impl App {
         thread::spawn(move || {
             let result = (|| {
                 let login = gh::me()?;
-                let found = gh::review_requested(&repos)?;
+                let found = gh::review_requested()?;
                 let mut targets = tracked;
                 for f in &found {
                     let key = pr_key(&f.repo, f.number);
@@ -275,6 +302,7 @@ impl App {
             }
         }
         self.save();
+        self.clean_worktrees();
         if let Some(e) = poll.errors.first() {
             self.notify(format!("Poll warning: {}", trunc(e, 120)), true);
         }
@@ -294,10 +322,11 @@ impl App {
             }
         } else {
             let n = value.trim_start_matches('#').parse().ok();
-            n.zip(self.cfg.repos.first().map(|(repo, _)| repo.clone())).map(|(n, repo)| (repo, n))
+            let repo = self.main_key_at_cursor().and_then(|k| self.store.prs.get(&k)).map(|pr| pr.repo.clone());
+            n.zip(repo).map(|(n, repo)| (repo, n))
         };
         let Some((repo, number)) = parsed else {
-            return self.notify("Give a PR URL, or a number in the first configured repo", true);
+            return self.notify("Give a PR URL, or a number in the repo of the selected PR", true);
         };
         self.store.upsert(&repo, number).touch();
         self.save();
@@ -309,8 +338,8 @@ impl App {
 
     fn ensure_ready(&mut self, key: &str) -> Option<PathBuf> {
         let (repo, number) = self.store.prs.get(key).map(|pr| (pr.repo.clone(), pr.number))?;
-        let Some(path) = self.cfg.repo_path(&repo).map(PathBuf::from) else {
-            self.notify(format!("No local checkout for {repo} in config.toml"), true);
+        let Some(clone) = self.clone_of(&repo) else {
+            self.no_clone(&repo);
             return None;
         };
         if self.busy.contains_key(key) {
@@ -321,7 +350,11 @@ impl App {
             self.notify(format!("The session is open in tmux window rd-{number}-*; close it first"), true);
             return None;
         }
-        Some(path)
+        if self.removing.iter().any(|k| k == key) {
+            self.notify("The worktree is being removed; try again in a moment", true);
+            return None;
+        }
+        Some(clone)
     }
 
     fn start_review(&mut self, key: &str) {
@@ -331,14 +364,16 @@ impl App {
         if incremental {
             self.agent_turn(key, Kind::Rereview, PromptSpec::Rereview, "Incremental re-review of the new changes", None);
         } else {
-            let prompt = prompts::review(pr, &self.cfg.base_branch);
+            let prompt = prompts::review(pr, &self.base(pr));
             self.agent_turn(key, Kind::Review, PromptSpec::Text(prompt), "Run the full local review", None);
         }
     }
 
     fn agent_turn(&mut self, key: &str, kind: Kind, spec: PromptSpec, label: &str, finding: Option<u32>) {
-        let Some(path) = self.ensure_ready(key) else { return };
-        let (base, model) = (self.cfg.base_branch.clone(), self.cfg.model.clone());
+        let Some(clone) = self.ensure_ready(key) else { return };
+        let pr = &self.store.prs[key];
+        let (base, model, wt) = (self.base(pr), self.cfg.model.clone(), self.worktree_of(pr));
+        let update = matches!(kind, Kind::Review | Kind::Rereview);
         let pr = self.store.prs.get_mut(key).expect("checked by ensure_ready");
         let prev = pr.status;
         if matches!(kind, Kind::Review | Kind::Rereview) {
@@ -351,6 +386,13 @@ impl App {
         self.save();
         let (tx, key, label) = (self.tx.clone(), key.to_string(), label.to_string());
         thread::spawn(move || {
+            let _ = tx.send(Msg::Progress(key.clone(), "Preparing the worktree…".into()));
+            if let Err(e) = worktree::sync(&clone, &wt, snapshot.number, &snapshot.base_ref, update) {
+                let result = AgentResult { error: format!("worktree: {e}"), ..Default::default() };
+                let _ = tx.send(Msg::AgentDone { key, kind, label, result, finding, prev });
+                return;
+            }
+            let path = wt;
             let prompt = match spec {
                 PromptSpec::Text(prompt) => prompt,
                 PromptSpec::Rereview => {
@@ -420,7 +462,7 @@ impl App {
 
     fn send_chat(&mut self, key: &str, message: &str) {
         let Some(pr) = self.store.prs.get(key) else { return };
-        let prompt = prompts::chat(message, &pr.drafts);
+        let prompt = prompts::chat(pr, &self.base(pr), message);
         self.transcript = true;
         self.scroll = 0;
         self.agent_turn(key, Kind::Chat, PromptSpec::Text(prompt), message, None);
@@ -431,26 +473,16 @@ impl App {
     fn check(&mut self, key: &str, action: Action) {
         let Some(pr) = self.store.prs.get(key) else { return };
         let (repo, number) = (pr.repo.clone(), pr.number);
-        let path = self.cfg.repo_path(&repo).map(PathBuf::from);
-        if matches!(action, Action::Checkout { .. }) && path.is_none() {
-            return self.notify(format!("No local checkout for {repo} in config.toml"), true);
-        }
         self.notify("Checking the PR head on GitHub…", false);
         let (tx, key) = (self.tx.clone(), key.to_string());
         thread::spawn(move || {
-            let result = gh::pr_info(&repo, number).and_then(|info| {
-                let branch = match (&action, &path) {
-                    (Action::Checkout { .. }, Some(path)) => gh::current_branch(path)?,
-                    _ => String::new(),
-                };
-                Ok((info, branch))
-            });
+            let result = gh::pr_info(&repo, number);
             let _ = tx.send(Msg::Checked { key, action, result });
         });
     }
 
-    fn on_checked(&mut self, key: String, action: Action, result: Result<(PrInfo, String), String>) {
-        let (info, branch) = match result {
+    fn on_checked(&mut self, key: String, action: Action, result: Result<PrInfo, String>) {
+        let info = match result {
             Ok(ok) => ok,
             Err(e) => return self.notify(format!("GitHub check failed: {}", trunc(&e, 120)), true),
         };
@@ -498,19 +530,6 @@ impl App {
                 let title = format!("Approve #{} at {}?", pr.number, short(&head));
                 self.modal = Some(Modal::Confirm { title, body, action: Confirm::Approve { key, head }, scroll: 0 });
             }
-            Action::Checkout { diff } => {
-                if branch == info.head_ref {
-                    self.notify(format!("{branch} is checked out"), false);
-                    if diff {
-                        self.open_diff_window(&key);
-                    }
-                    return;
-                }
-                let path = self.cfg.repo_path(&pr.repo).map(|p| p.display().to_string()).unwrap_or_default();
-                let title = format!("Check out {}?", info.head_ref);
-                let body = format!("In {path} (now on {branch}). review-deck refuses if tracked files have changes.");
-                self.modal = Some(Modal::Confirm { title, body, action: Confirm::Checkout { key, diff }, scroll: 0 });
-            }
         }
     }
 
@@ -518,19 +537,19 @@ impl App {
         let (key, act, head) = match action {
             Confirm::Quit => return self.quit = true,
             Confirm::Untrack(key) => {
-                self.store.prs.remove(&key);
+                if let Some(pr) = self.store.prs.remove(&key) {
+                    self.remove_worktree(&pr);
+                }
                 self.view = View::Main;
                 self.save();
                 return self.notify(format!("Stopped tracking {key}"), false);
             }
             Confirm::Post { key, head } => (key, Action::Post, head),
             Confirm::Approve { key, head } => (key, Action::Approve, head),
-            Confirm::Checkout { key, diff } => (key, Action::Checkout { diff }, String::new()),
         };
         let Some(pr) = self.store.prs.get(&key) else { return };
         let (repo, number) = (pr.repo.clone(), pr.number);
         let drafts: Vec<_> = pr.drafts.iter().filter(|d| d.include).cloned().collect();
-        let path = self.cfg.repo_path(&repo).map(PathBuf::from).unwrap_or_default();
         let body = self.cfg.approve_body.clone();
         self.notify("Working on GitHub…", false);
         let tx = self.tx.clone();
@@ -538,7 +557,6 @@ impl App {
             let result = match act {
                 Action::Post => gh::post_review(&repo, number, &head, &drafts),
                 Action::Approve => gh::approve(&repo, number, &body),
-                Action::Checkout { .. } => gh::checkout(&repo, number, &path),
             };
             let _ = tx.send(Msg::Done { key, action: act, head, result });
         });
@@ -549,13 +567,6 @@ impl App {
             Ok(out) => out,
             Err(e) => return self.notify(format!("{action:?} failed: {}", trunc(&e, 150)), true),
         };
-        if let Action::Checkout { diff } = action {
-            self.notify(format!("{out} is checked out"), false);
-            if diff {
-                self.open_diff_window(&key);
-            }
-            return;
-        }
         let Some(pr) = self.store.prs.get_mut(&key) else { return };
         let text = if action == Action::Post {
             let count = pr.drafts.iter().filter(|d| d.include).count();
@@ -577,17 +588,85 @@ impl App {
         self.notify(text, false);
     }
 
+    // ---------- worktrees ----------
+
+    /// Make the PR worktree (and move it to the latest head when `update`), then open CodeDiff when `diff`.
+    fn prepare_worktree(&mut self, key: &str, update: bool, diff: bool) {
+        let Some(clone) = self.ensure_ready(key) else { return };
+        let pr = &self.store.prs[key];
+        let (wt, number, base_ref) = (self.worktree_of(pr), pr.number, pr.base_ref.clone());
+        self.notify(if update { "Moving the worktree to the PR head…" } else { "Preparing the worktree…" }, false);
+        let (tx, key) = (self.tx.clone(), key.to_string());
+        thread::spawn(move || {
+            let result = worktree::sync(&clone, &wt, number, &base_ref, update).map(|head| (wt, head));
+            let _ = tx.send(Msg::Worktree { key, diff, result });
+        });
+    }
+
+    fn on_worktree(&mut self, key: String, diff: bool, result: Result<(PathBuf, String), String>) {
+        match result {
+            Err(e) => self.notify(format!("Worktree: {}", trunc(&e, 150)), true),
+            Ok((wt, head)) => {
+                self.notify(format!("Worktree at {} in {}", short(&head), wt.display()), false);
+                if diff {
+                    self.open_diff_window(&key);
+                }
+            }
+        }
+    }
+
+    fn remove_worktree(&mut self, pr: &Pr) {
+        let wt = self.worktree_of(pr);
+        if !wt.exists() || self.removing.contains(&pr.key) {
+            return;
+        }
+        let Some(clone) = self.clone_of(&pr.repo) else { return };
+        self.removing.push(pr.key.clone());
+        let (tx, key, number) = (self.tx.clone(), pr.key.clone(), pr.number);
+        thread::spawn(move || {
+            let _ = tx.send(Msg::Removed { key, result: worktree::remove(&clone, &wt, number) });
+        });
+    }
+
+    /// Remove the worktrees of merged and closed PRs that nothing uses.
+    fn clean_worktrees(&mut self) {
+        let done: Vec<Pr> = self
+            .store
+            .prs
+            .values()
+            .filter(|pr| pr.status.done() && !self.busy.contains_key(&pr.key) && !gh::pr_window_open(pr.number))
+            .cloned()
+            .collect();
+        for pr in &done {
+            self.remove_worktree(pr);
+        }
+    }
+
+    fn on_removed(&mut self, key: String, result: Result<(), String>) {
+        self.removing.retain(|k| k != &key);
+        if let Err(e) = result {
+            self.notify(format!("Worktree for {key} stays: {}", trunc(&e, 120)), true);
+        }
+    }
+
+    /// The folder for tmux windows: the worktree when it exists, else the clone.
+    fn window_dir(&mut self, pr: &Pr) -> Option<String> {
+        let wt = self.worktree_of(pr);
+        let dir = if wt.exists() { Some(wt) } else { self.clone_of(&pr.repo) };
+        dir.map(|d| d.display().to_string())
+    }
+
     // ---------- tmux and browser ----------
 
     fn open_diff_window(&mut self, key: &str) {
-        let Some(pr) = self.store.prs.get(key) else { return };
-        let Some(path) = self.cfg.repo_path(&pr.repo).map(|p| p.display().to_string()) else { return };
+        let Some(pr) = self.store.prs.get(key).cloned() else { return };
+        let Some(path) = self.window_dir(&pr) else { return };
         if gh::pr_window_open(pr.number) {
             return self.notify(format!("Window rd-{}-* is already open", pr.number), true);
         }
         let with_session = pr.session_started && !self.busy.contains_key(key);
         let name = format!("rd-{}-{}", pr.number, if with_session { "diff" } else { "code" });
-        let nvim = format!("nvim -c {}", gh::shell_quote(&format!("CodeDiff {}...HEAD", self.cfg.base_branch)));
+        let nvim = format!("nvim -c {}", gh::shell_quote(&format!("CodeDiff {}...HEAD", self.base(&pr))));
         let mut result = gh::tmux(&["new-window", "-n", &name, "-c", &path, &nvim]);
         if with_session && result.is_ok() {
             let copilot = interactive_copilot(&pr.session_id);
@@ -600,8 +679,8 @@ impl App {
     }
 
     fn open_session_window(&mut self, key: &str) {
-        let Some(pr) = self.store.prs.get(key) else { return };
-        let Some(path) = self.cfg.repo_path(&pr.repo).map(|p| p.display().to_string()) else { return };
+        let Some(pr) = self.store.prs.get(key).cloned() else { return };
+        let Some(path) = self.window_dir(&pr) else { return };
         let problem = if !gh::in_tmux() {
             Some("Run review-deck inside tmux to open windows".to_string())
         } else if self.busy.contains_key(key) {
@@ -673,6 +752,8 @@ impl App {
             }
             Msg::Polled(result) => self.on_polled(result),
             Msg::Checked { key, action, result } => self.on_checked(key, action, result),
+            Msg::Worktree { key, diff, result } => self.on_worktree(key, diff, result),
+            Msg::Removed { key, result } => self.on_removed(key, result),
             Msg::Done { key, action, head, result } => self.on_done(key, action, head, result),
         }
     }
@@ -815,7 +896,7 @@ impl App {
             KeyCode::Char('w') => self.open_web(&key),
             KeyCode::Char('X') => {
                 let title = format!("Stop tracking {key}?");
-                let body = "Local state, findings, and drafts for this PR are deleted. GitHub is not changed.".into();
+                let body = "Local state, findings, and drafts for this PR are deleted, and its clean worktree is removed. GitHub is not changed.".into();
                 self.modal = Some(Modal::Confirm { title, body, action: Confirm::Untrack(key), scroll: 0 });
             }
             _ => {}
@@ -881,13 +962,13 @@ impl App {
             KeyCode::Char('I') => self.editor = Some(EditorJob::Chat { key: key.to_string() }),
             KeyCode::Char('n') => {
                 if gh::in_tmux() {
-                    self.check(key, Action::Checkout { diff: true });
+                    self.prepare_worktree(key, false, true);
                 } else {
                     self.notify("Run review-deck inside tmux to open windows", true);
                 }
             }
             KeyCode::Char('o') => self.open_session_window(key),
-            KeyCode::Char('c') => self.check(key, Action::Checkout { diff: false }),
+            KeyCode::Char('c') => self.prepare_worktree(key, true, false),
             KeyCode::Char('w') => self.open_web(key),
             _ => {}
         }

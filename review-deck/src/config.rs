@@ -2,7 +2,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -13,6 +13,9 @@ struct RawConfig {
     approve_body: Option<String>,
     editor: String,
     base_branch: Option<String>,
+    code_dir: Option<String>,
+    worktree_root: Option<String>,
+    width: Option<u16>,
 }
 
 pub struct Config {
@@ -22,6 +25,9 @@ pub struct Config {
     pub approve_body: String,
     pub editor: String,
     pub base_branch: String,
+    pub code_dir: PathBuf,
+    pub worktree_root: PathBuf,
+    pub width: u16,
     pub root: PathBuf,
     pub state_dir: PathBuf,
 }
@@ -52,19 +58,25 @@ impl Config {
             Err(_) => RawConfig::default(),
         };
         Ok(Config {
-            repos: raw.repos.into_iter().map(|(name, p)| (name, expand(&p))).collect(),
+            repos: raw.repos.into_iter().map(|(name, p)| (name.to_lowercase(), expand(&p))).collect(),
             poll_minutes: raw.poll_minutes.unwrap_or(30).max(1),
             model: raw.model,
             approve_body: raw.approve_body.unwrap_or_else(|| "LGTM, thanks!".into()),
             editor: raw.editor,
             base_branch: raw.base_branch.unwrap_or_else(|| "origin/master".into()),
+            code_dir: expand(raw.code_dir.as_deref().unwrap_or("~/code")),
+            width: raw.width.unwrap_or(120),
+            worktree_root: expand(raw.worktree_root.as_deref().unwrap_or("~/code/.reviews")),
             root,
             state_dir,
         })
     }
 
-    pub fn repo_path(&self, repo: &str) -> Option<&Path> {
-        self.repos.iter().find(|(name, _)| name == repo).map(|(_, p)| p.as_path())
+    /// Clones for each `owner/repo`: the clones found in `code_dir`, then the `[repos]` overrides.
+    pub fn clones(&self) -> BTreeMap<String, PathBuf> {
+        let mut found = crate::worktree::discover(&self.code_dir);
+        found.extend(self.repos.iter().cloned());
+        found
     }
 
     pub fn editor(&self) -> String {

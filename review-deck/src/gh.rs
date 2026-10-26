@@ -74,14 +74,11 @@ pub struct Found {
     pub is_draft: bool,
 }
 
-pub fn review_requested(repos: &[String]) -> Result<Vec<Found>, String> {
-    let mut args = vec![
+pub fn review_requested() -> Result<Vec<Found>, String> {
+    let args = vec![
         "gh", "search", "prs", "--review-requested=@me", "--state=open", "--limit", "100", "--json",
         "number,title,author,url,isDraft,repository",
     ];
-    for repo in repos {
-        args.extend(["--repo", repo.as_str()]);
-    }
     let data = run_json(&args)?;
     Ok(data
         .as_array()
@@ -104,14 +101,14 @@ pub fn review_requested(repos: &[String]) -> Result<Vec<Found>, String> {
 pub fn pr_info(repo: &str, number: u64) -> Result<PrInfo, String> {
     let n = number.to_string();
     let v = run_json(&[
-        "gh", "pr", "view", &n, "-R", repo, "--json", "title,author,state,isDraft,headRefOid,headRefName",
+        "gh", "pr", "view", &n, "-R", repo, "--json", "title,author,state,isDraft,headRefOid,baseRefName",
     ])?;
     Ok(PrInfo {
         title: s(&v, &["title"]),
         author: s(&v, &["author", "login"]),
         is_draft: v["isDraft"].as_bool().unwrap_or(false),
         head: s(&v, &["headRefOid"]),
-        head_ref: s(&v, &["headRefName"]),
+        base_ref: s(&v, &["baseRefName"]),
         state: s(&v, &["state"]),
     })
 }
@@ -166,20 +163,6 @@ pub fn post_review(repo: &str, number: u64, commit: &str, drafts: &[Draft]) -> R
 
 pub fn approve(repo: &str, number: u64, body: &str) -> Result<String, String> {
     run(&["gh", "pr", "review", &number.to_string(), "-R", repo, "--approve", "--body", body], None, None)
-}
-
-pub fn current_branch(path: &Path) -> Result<String, String> {
-    Ok(run(&["git", "rev-parse", "--abbrev-ref", "HEAD"], Some(path), None)?.trim().to_string())
-}
-
-/// `gh pr checkout` without --force. Refuse when tracked files have changes.
-pub fn checkout(repo: &str, number: u64, path: &Path) -> Result<String, String> {
-    let dirty = run(&["git", "status", "--porcelain", "--untracked-files=no"], Some(path), None)?;
-    if !dirty.trim().is_empty() {
-        return Err(format!("{} has uncommitted changes; commit or stash them first", path.display()));
-    }
-    run(&["gh", "pr", "checkout", &number.to_string(), "-R", repo], Some(path), None)?;
-    current_branch(path)
 }
 
 pub fn in_tmux() -> bool {
