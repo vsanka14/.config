@@ -74,11 +74,12 @@ pub struct Found {
     pub is_draft: bool,
 }
 
-pub fn review_requested() -> Result<Vec<Found>, String> {
-    let args = vec![
-        "gh", "search", "prs", "--review-requested=@me", "--state=open", "--limit", "100", "--json",
-        "number,title,author,url,isDraft,repository",
+/// Open PRs that request your review: only direct requests, or also requests to your teams.
+pub fn review_requested(teams: bool) -> Result<Vec<Found>, String> {
+    let mut args = vec![
+        "gh", "search", "prs", "--state=open", "--limit", "100", "--json", "number,title,author,url,isDraft,repository",
     ];
+    args.extend(if teams { ["--review-requested=@me"].as_slice() } else { ["--", "user-review-requested:@me"].as_slice() });
     let data = run_json(&args)?;
     Ok(data
         .as_array()

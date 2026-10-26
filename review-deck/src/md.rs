@@ -39,15 +39,40 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     spans
 }
 
+/// A diff line: `+` green, `-` red, `@` dim, and the marked line (`▶`) bold on a dark background.
+fn diff_line(raw: &str) -> Line<'static> {
+    let style = match raw.chars().next() {
+        Some('+') => Style::default().fg(Color::Green),
+        Some('-') => Style::default().fg(Color::Red),
+        Some('@') => Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
+        _ => Style::default().fg(Color::Gray),
+    };
+    match raw.split_once('│') {
+        Some((gutter, code)) => {
+            let marked = gutter.contains('▶');
+            let code_style = if marked { style.add_modifier(Modifier::BOLD).bg(Color::Indexed(236)) } else { style };
+            let gutter_style = if marked { Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD) } else { Style::default().fg(Color::DarkGray) };
+            Line::from(vec![Span::styled(gutter.to_string(), gutter_style), Span::styled(format!("│{code}"), code_style)])
+        }
+        None => Line::styled(raw.to_string(), style),
+    }
+}
+
 pub fn render(text: &str) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
-    let mut in_code = false;
+    let (mut in_code, mut in_diff) = (false, false);
     let dim = Style::default().fg(Color::DarkGray);
     for raw in text.lines() {
         let trimmed = raw.trim_start();
         if trimmed.starts_with("```") {
+            let was_diff = in_diff;
             in_code = !in_code;
-            lines.push(Line::styled(raw.to_string(), dim));
+            in_diff = in_code && trimmed == "```diff";
+            if !in_diff && !was_diff {
+                lines.push(Line::styled(raw.to_string(), dim));
+            }
+        } else if in_diff {
+            lines.push(diff_line(raw));
         } else if in_code {
             lines.push(Line::styled(raw.to_string(), Style::default().fg(Color::Cyan)));
         } else if let Some(level) = trimmed.strip_prefix('#').map(|_| trimmed.chars().take_while(|c| *c == '#').count())
@@ -79,5 +104,12 @@ mod tests {
         assert_eq!(lines[0].spans[0].content, "Title");
         let spans: Vec<_> = lines[1].spans.iter().map(|s| s.content.to_string()).collect();
         assert_eq!(spans, vec!["use ", "x", " and ", "y"]);
+    }
+
+    #[test]
+    fn diff_blocks_hide_fences() {
+        let lines = render("```diff\n+  120▶│ a\n-  119 │ b\n```\nafter");
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[0].spans[0].content, "+  120▶");
     }
 }

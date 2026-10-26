@@ -1,12 +1,14 @@
 //! Rendering. Reads the app state and never changes it.
 
-use crate::app::{App, Modal, Pane, View};
+use crate::app::{App, Modal, Pane, Show, View};
 use crate::md;
 use crate::store::{Decision, Pr, Priority, Role, Severity, Status};
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Cell, Clear, HighlightSpacing, Paragraph, Row, Table, TableState, Wrap};
+use ratatui::widgets::{
+    Block, BorderType, Cell, Clear, HighlightSpacing, List, ListItem, ListState, Paragraph, Row, Table, TableState, Wrap,
+};
 use ratatui::Frame;
 use std::time::Duration;
 
@@ -16,7 +18,7 @@ const TOAST_FOR: Duration = Duration::from_secs(8);
 fn status_style(status: Status) -> Style {
     let s = Style::default();
     match status {
-        Status::New => s.fg(Color::Cyan).bold(),
+        Status::New => s.fg(Color::Blue),
         Status::Reviewing => s.fg(Color::Yellow),
         Status::Reviewed | Status::DraftReady => s.fg(Color::Magenta).bold(),
         Status::Updated | Status::Replied => s.fg(Color::Yellow).bold(),
@@ -110,13 +112,17 @@ fn main_view(f: &mut Frame, app: &App, area: Rect) {
         Constraint::Length(1),
     ])
     .areas(area);
-    let attention = app.store.prs.values().filter(|pr| pr.status.needs_you()).count();
-    let mut spans = vec![
-        Span::styled("review-deck", Style::default().fg(Color::Cyan).bold()),
-        Span::styled(format!("  {} PRs", app.store.prs.len()), dim()),
-    ];
+    let keys = app.visible_keys();
+    let attention = app.store.prs.values().filter(|pr| pr.status.needs_you() && pr.status != Status::New).count();
+    let fresh = app.store.prs.values().filter(|pr| pr.status == Status::New).count();
+    let total = app.store.prs.len();
+    let count = if keys.len() == total { format!("  {total} PRs") } else { format!("  {} of {total} PRs", keys.len()) };
+    let mut spans = vec![Span::styled("review-deck", Style::default().fg(Color::Cyan).bold()), Span::styled(count, dim())];
     if attention > 0 {
         spans.push(Span::styled(format!("  ● {attention} need you"), Style::default().fg(Color::Yellow)));
+    }
+    if fresh > 0 {
+        spans.push(Span::styled(format!("  ● {fresh} new"), Style::default().fg(Color::Blue)));
     }
     if app.polling {
         spans.push(Span::styled(format!("  {} polling", SPINNER[app.tick % SPINNER.len()]), Style::default().fg(Color::Yellow)));
@@ -126,53 +132,94 @@ fn main_view(f: &mut Frame, app: &App, area: Rect) {
     if !app.busy.is_empty() {
         spans.push(Span::styled(format!("  {} working", app.busy.len()), Style::default().fg(Color::Yellow)));
     }
+    if app.show != Show::All {
+        spans.push(Span::styled(format!("  showing {}", app.show.label()), Style::default().fg(Color::Cyan)));
+    }
     f.render_widget(Line::from(spans), header);
 
-    let keys = app.store.sorted_keys();
-    let activity_w = keys
-        .iter()
-        .filter_map(|k| app.store.prs.get(k))
-        .map(|pr| app.busy.get(&pr.key).unwrap_or(&pr.note).chars().count())
-        .max()
-        .unwrap_or(0)
-        .min(36) as u16;
     if keys.is_empty() {
-        let text = "No PRs yet. Press r to look for review requests, or a to add a PR.";
+        let text = if total == 0 {
+            "No PRs yet. Press r to look for review requests, or a to add a PR."
+        } else {
+            "No PRs match. Press esc to show all."
+        };
         f.render_widget(Paragraph::new(text).style(dim()), body);
     } else {
-        let rows = keys.iter().filter_map(|k| app.store.prs.get(k)).map(|pr| {
+        let prs: Vec<&Pr> = keys.iter().filter_map(|k| app.store.prs.get(k)).collect();
+        let activity_w = prs
+            .iter()
+            .map(|pr| app.busy.get(&pr.key).unwrap_or(&pr.note).chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(36);
+        let width = body.width.saturating_sub(2) as usize;
+        let (status_w, num_w, author_w) = (16, 7, 14);
+        let fixed = status_w + num_w + author_w + if activity_w > 0 { activity_w + 2 } else { 0 } + 6;
+        let title_w = width.saturating_sub(fixed).max(10);
+        let (mut items, mut selected, mut repo) = (Vec::new(), 0, "");
+        for (i, pr) in prs.iter().enumerate() {
+            if pr.repo != repo {
+                repo = &pr.repo;
+                let n = prs.iter().filter(|p| p.repo == pr.repo).count();
+                if !items.is_empty() {
+                    items.push(ListItem::new(""));
+                }
+                let name = pr.repo.rsplit('/').next().unwrap_or(&pr.repo).to_string();
+                items.push(ListItem::new(Line::from(vec![
+                    Span::styled(name, dim().bold()),
+                    Span::styled(format!("  {n}"), dim()),
+                ])));
+            }
+            if i == app.main_sel {
+                selected = items.len();
+            }
             let busy = app.busy.get(&pr.key);
             let status = match busy {
-                Some(_) => Span::styled(format!("{} working", SPINNER[app.tick % SPINNER.len()]), Style::default().fg(Color::Yellow)),
-                None => Span::styled(format!("● {}", pr.status.label()), status_style(pr.status)),
+                Some(_) => Span::styled(pad(&format!("{} working", SPINNER[app.tick % SPINNER.len()]), status_w), Style::default().fg(Color::Yellow)),
+                None => Span::styled(pad(&format!("● {}", pr.status.label()), status_w), status_style(pr.status)),
             };
-            let mut title = vec![Span::raw(pr.title.clone())];
-            if pr.is_draft {
-                title.push(Span::styled(" draft", dim()));
-            }
+            let draft = if pr.is_draft { " draft" } else { "" };
+            let title = pad(&pr.title, title_w.saturating_sub(draft.len()));
+            let author = pr.author.trim_end_matches("_LinkedIn");
             let activity = busy.cloned().unwrap_or_else(|| pr.note.clone());
-            Row::new(vec![
-                Cell::from(status),
-                Cell::from(Span::styled(format!("#{}", pr.number), dim())),
-                Cell::from(Line::from(title)),
-                Cell::from(Span::styled(pr.author.clone(), dim())),
-                Cell::from(Span::styled(activity, dim())),
-            ])
-        });
-        let table = Table::new(
-            rows,
-            [Constraint::Length(18), Constraint::Length(6), Constraint::Fill(1), Constraint::Length(16), Constraint::Length(activity_w)],
-        )
-        .column_spacing(2)
-        .highlight_symbol("▌ ")
-        .highlight_spacing(HighlightSpacing::Always)
-        .row_highlight_style(SELECTED);
-        let mut state = TableState::default().with_selected(Some(app.main_sel));
-        f.render_stateful_widget(table, body, &mut state);
+            items.push(ListItem::new(Line::from(vec![
+                status,
+                Span::raw("  "),
+                Span::styled(pad(&format!("#{}", pr.number), num_w), dim()),
+                Span::raw("  "),
+                Span::raw(title),
+                Span::styled(draft, dim()),
+                Span::raw("  "),
+                Span::styled(pad(author, author_w), dim()),
+                Span::styled(if activity_w > 0 { format!("  {}", pad(&activity, activity_w)) } else { String::new() }, dim()),
+            ])));
+        }
+        let list = List::new(items)
+            .highlight_symbol("▌ ")
+            .highlight_spacing(HighlightSpacing::Always)
+            .highlight_style(SELECTED);
+        let mut state = ListState::default().with_selected(Some(selected));
+        f.render_stateful_widget(list, body, &mut state);
     }
-    f.render_widget(status_line(app, None, ""), status);
-    let pairs = [("enter", "open"), ("R", "review"), ("r", "poll"), ("a", "add"), ("w", "browser"), ("X", "untrack"), ("?", "help"), ("q", "quit")];
+    if app.filter_input || !app.filter.is_empty() {
+        let cursor = if app.filter_input { "▏" } else { "" };
+        f.render_widget(Line::styled(format!("/ {}{cursor}", app.filter), Style::default().fg(Color::Cyan)), status);
+    } else {
+        f.render_widget(status_line(app, None, ""), status);
+    }
+    let show = format!("show {}", app.show.next_label());
+    let pairs = [("enter", "open"), ("R", "review"), ("/", "filter"), ("f", show.as_str()), ("r", "poll"), ("a", "add"), ("w", "browser"), ("X", "untrack"), ("?", "help"), ("q", "quit")];
     f.render_widget(keys_line(&pairs), help);
+}
+
+/// `text` cut or padded to exactly `width` characters.
+fn pad(text: &str, width: usize) -> String {
+    let n = text.chars().count();
+    if n > width {
+        text.chars().take(width.saturating_sub(1)).collect::<String>() + "…"
+    } else {
+        format!("{text}{}", " ".repeat(width - n))
+    }
 }
 
 fn section(title: &str, count: usize, focused: bool) -> Line<'static> {
@@ -239,7 +286,7 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     } else if pr.findings.is_empty() && pr.drafts.is_empty() {
         &[("R", "review"), ("i", "chat"), ("n", "diff"), ("o", "session"), ("w", "browser"), ("esc", "back"), ("?", "help")]
     } else if app.pane == Pane::Findings {
-        &[("e", "explain"), ("v", "real"), ("x", "drop"), ("d", "draft"), ("i", "chat"), ("tab", "drafts"), ("t", "log"), ("R", "re-review"), ("A", "approve"), ("n", "diff"), ("?", "help")]
+        &[("e", "explain"), ("v", "real"), ("x", "drop"), ("d", "draft"), ("i", "chat"), ("tab", "drafts"), ("t", "log"), ("R", "re-review"), ("A", "approve"), ("n", "diff"), ("f", "file diff"), ("?", "help")]
     } else {
         &[("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("i", "chat"), ("tab", "findings"), ("t", "log"), ("A", "approve"), ("?", "help")]
     };
@@ -322,8 +369,13 @@ fn detail(app: &App, pr: &Pr) -> (String, String) {
     };
     let explanation =
         if x.explanation.is_empty() { "_Press **e** for an explanation with an example._" } else { &x.explanation };
+    let diff = match app.hunk(pr, &x.path, x.line, x.id) {
+        Some(hunk) if !hunk.is_empty() => format!("\n\n{hunk}"),
+        Some(_) => String::new(),
+        None => "\n\n_No diff yet: the PR worktree is not ready._".into(),
+    };
     let text = format!(
-        "## #{} [{}] {}\n\n`{}:{}` · {decision}\n\n{}\n\n---\n\n{explanation}",
+        "## #{} [{}] {}\n\n`{}:{}` · {decision}{diff}\n\n{}\n\n---\n\n{explanation}",
         x.id,
         x.severity.label(),
         x.title,
@@ -364,6 +416,8 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
 
 const HELP: &str = "## Main list
 enter open · R review or re-review · r poll now · a add PR · w browser · X untrack · q quit
+/ filter by title, repo, author, number, or status (enter keeps it, esc clears it)
+f show all → need you → started → new · esc shows all again
 
 ## PR view
 j/k move · tab findings ↔ drafts · J/K or ctrl-d/ctrl-u scroll the right pane · t log · esc back
@@ -380,6 +434,7 @@ A  approve (asks first; only when the agent reviewed the current head)
 ## Chat and tools
 i  chat with the agent in this PR's session · I write the message in $EDITOR · paste starts a message
 n  open nvim CodeDiff in the PR worktree in tmux, with the Copilot session in a split
+f  open CodeDiff for only the file of the selected finding
 o  open this PR's Copilot session in a tmux window · c move the worktree to the PR head · w browser";
 
 fn modal_view(f: &mut Frame, modal: &Modal) {

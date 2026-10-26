@@ -16,6 +16,9 @@ struct RawConfig {
     code_dir: Option<String>,
     worktree_root: Option<String>,
     width: Option<u16>,
+    team_requests: Option<bool>,
+    ignore_authors: Option<Vec<String>>,
+    ignore_repos: Vec<String>,
 }
 
 pub struct Config {
@@ -28,6 +31,8 @@ pub struct Config {
     pub code_dir: PathBuf,
     pub worktree_root: PathBuf,
     pub width: u16,
+    pub team_requests: bool,
+    pub ignore: Ignore,
     pub root: PathBuf,
     pub state_dir: PathBuf,
 }
@@ -41,6 +46,39 @@ pub fn expand(path: &str) -> PathBuf {
         Some(rest) => home().join(rest),
         None => PathBuf::from(path),
     }
+}
+
+/// Review requests to skip: author and `owner/repo` globs, where `*` matches any text. Case is ignored.
+#[derive(Clone, Default)]
+pub struct Ignore {
+    pub authors: Vec<String>,
+    pub repos: Vec<String>,
+}
+
+impl Ignore {
+    pub fn skips(&self, repo: &str, author: &str) -> bool {
+        self.authors.iter().any(|p| glob(p, author)) || self.repos.iter().any(|p| glob(p, repo))
+    }
+}
+
+pub fn glob(pattern: &str, text: &str) -> bool {
+    let (p, t) = (pattern.to_lowercase(), text.to_lowercase());
+    let parts: Vec<&str> = p.split('*').collect();
+    if parts.len() == 1 {
+        return p == t;
+    }
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if !t.starts_with(first) || !t[first.len()..].ends_with(last) || t.len() < first.len() + last.len() {
+        return false;
+    }
+    let mut rest = &t[first.len()..t.len() - last.len()];
+    for part in &parts[1..parts.len() - 1] {
+        match rest.find(part) {
+            Some(i) => rest = &rest[i + part.len()..],
+            None => return false,
+        }
+    }
+    true
 }
 
 impl Config {
@@ -66,6 +104,13 @@ impl Config {
             base_branch: raw.base_branch.unwrap_or_else(|| "origin/master".into()),
             code_dir: expand(raw.code_dir.as_deref().unwrap_or("~/code")),
             width: raw.width.unwrap_or(120),
+            team_requests: raw.team_requests.unwrap_or(false),
+            ignore: Ignore {
+                authors: raw.ignore_authors.unwrap_or_else(|| {
+                    ["svc-*", "app/*", "*[bot]", "*-bot", "*-bot_*"].map(String::from).to_vec()
+                }),
+                repos: raw.ignore_repos,
+            },
             worktree_root: expand(raw.worktree_root.as_deref().unwrap_or("~/code/.reviews")),
             root,
             state_dir,
@@ -88,5 +133,22 @@ impl Config {
 
     pub fn style(&self) -> String {
         fs::read_to_string(self.root.join("style.md")).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn globs() {
+        assert!(glob("svc-*", "svc-gha-ci-bot_LinkedIn"));
+        assert!(glob("*[bot]", "li-dep-eng[bot]"));
+        assert!(glob("app/*", "app/li-dep-eng"));
+        assert!(glob("*-bot_*", "svc-jkeeper-bot_LinkedIn"));
+        assert!(glob("linkedin-context/*", "linkedin-context/core"));
+        assert!(!glob("svc-*", "vsankar_LinkedIn"));
+        assert!(!glob("*-bot", "robot"));
+        assert!(glob("a*a", "aa") && !glob("a*a", "a"));
     }
 }

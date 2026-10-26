@@ -225,6 +225,8 @@ pub struct Pr {
     pub transcript: Vec<Entry>,
     pub added_at: String,
     pub updated_at: String,
+    /// Added by hand, so a poll does not remove it.
+    pub pinned: bool,
 }
 
 pub fn pr_key(repo: &str, number: u64) -> String {
@@ -243,6 +245,15 @@ impl Pr {
             updated_at: now_iso(),
             ..Default::default()
         }
+    }
+
+    /// A review request that you did not start work on.
+    pub fn untouched(&self) -> bool {
+        self.status == Status::New
+            && !self.pinned
+            && !self.session_started
+            && self.findings.is_empty()
+            && self.drafts.is_empty()
     }
 
     pub fn has_open_important(&self) -> bool {
@@ -318,11 +329,25 @@ impl Store {
         self.prs.entry(pr_key(repo, number)).or_insert_with(|| Pr::new(repo, number))
     }
 
-    /// Keys in display order: PRs that need you, then waiting PRs, then finished PRs. Newest first in each group.
+    /// Keys in display order, grouped by repo. In each repo: started PRs that need you, new requests, waiting PRs,
+    /// then finished PRs, newest first. The repo with the most urgent PR comes first.
     pub fn sorted_keys(&self) -> Vec<String> {
+        let rank = |pr: &Pr| match pr.status {
+            s if s.done() => 3,
+            Status::New => 1,
+            s if s.needs_you() => 0,
+            _ => 2,
+        };
         let mut prs: Vec<&Pr> = self.prs.values().collect();
         prs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        prs.sort_by_key(|pr| if pr.status.needs_you() { 0 } else if pr.status.done() { 2 } else { 1 });
+        prs.sort_by_key(|pr| rank(pr));
+        let mut repos: Vec<&str> = Vec::new();
+        for pr in &prs {
+            if !repos.contains(&pr.repo.as_str()) {
+                repos.push(&pr.repo);
+            }
+        }
+        prs.sort_by_key(|pr| repos.iter().position(|r| *r == pr.repo));
         prs.into_iter().map(|pr| pr.key.clone()).collect()
     }
 }

@@ -21,7 +21,8 @@ PR repo. When two clones have the same origin, the folder with the repo name win
 
 ## Flow
 
-1. The app polls GitHub every `poll_minutes` for open PRs that request your review.
+1. The app polls GitHub every `poll_minutes` for open PRs that request your review. By default it gets only direct
+   requests (not team requests) and skips bot authors. See `team_requests`, `ignore_authors`, and `ignore_repos`.
 2. `R` runs the local multi-agent review (the `code-review` plugin, skill `linkedin-code-review-copilot`). The review
    is local only. It posts nothing to GitHub.
 3. `e` explains a finding with an example. You mark it `v` (real) or `x` (not real).
@@ -34,12 +35,18 @@ PR repo. When two clones have the same origin, the folder with the repo name win
 
 Press `?` in the app for the full list.
 
-- Main list: `enter` open, `R` review, `r` poll now, `a` add a PR, `w` browser, `X` untrack, `q` quit.
+- Main list: `enter` open, `R` review, `r` poll now, `a` add a PR, `w` browser, `X` untrack, `q` quit. The list
+  groups PRs by repo.
+- Filter: `/` filters by title, repo, author, number, or status. `f` shows all, need you, started, or new PRs. `esc`
+  shows all again.
 - PR view: `j`/`k` move, `tab` findings or drafts, `J`/`K` scroll, `t` transcript, `esc` back.
 - Drafts: `space` include or exclude, `p` priority, `enter`/`E` edit in `$EDITOR`.
 - Chat: `i` chat in the PR session, `I` write the message in `$EDITOR`.
-- Worktree and tmux: `n` CodeDiff in nvim with the Copilot session in a split, `o` the session only, `c` move the
-  worktree to the latest PR head.
+- Worktree and tmux: `n` CodeDiff in nvim with the Copilot session in a split, `f` CodeDiff for only the file of
+  the selected finding, `o` the session only, `c` move the worktree to the latest PR head.
+
+A finding shows the PR diff near its line, from the worktree. A `▶` marks the line. When the PR does not change that
+line, the finding shows the file around it. Opening a PR with findings makes its worktree.
 
 ## Safety
 
@@ -51,8 +58,9 @@ Press `?` in the app for the full list.
 
 ## Files
 
-- `config.toml`: `width`, `poll_minutes`, `model`, `approve_body`, `editor`, `base_branch`, `code_dir`,
-  `worktree_root`, and `[repos]`. The optional `[repos]` table maps a GitHub repository to a local clone.
+- `config.toml`: `width`, `team_requests`, `ignore_authors`, `ignore_repos`, `poll_minutes`, `model`,
+  `approve_body`, `editor`, `base_branch`, `code_dir`, `worktree_root`, and `[repos]`. The optional `[repos]`
+  table maps a GitHub repository to a local clone.
 - `style.md`: the comment style guide. The draft step sends it to the agent.
 - State: `$XDG_STATE_HOME/review-deck/state.json` (default `~/.local/state/review-deck`).
 - Set `REVIEW_DECK_HOME` to use a different config folder.

@@ -10,7 +10,8 @@ use crate::store::{
     Role, Status, Store,
 };
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use std::collections::{BTreeMap, HashMap};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::thread;
@@ -24,6 +25,49 @@ pub enum Msg {
     Worktree { key: String, diff: bool, result: Result<(PathBuf, String), String> },
     Removed { key: String, result: Result<(), String> },
     Done { key: String, action: Action, head: String, result: Result<String, String> },
+}
+
+/// Which PRs the main list shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Show {
+    #[default]
+    All,
+    NeedYou,
+    Started,
+    New,
+}
+
+impl Show {
+    pub fn label(self) -> &'static str {
+        match self {
+            Show::All => "all",
+            Show::NeedYou => "need you",
+            Show::Started => "started",
+            Show::New => "new",
+        }
+    }
+
+    pub fn next_label(self) -> &'static str {
+        self.next().label()
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Show::All => Show::NeedYou,
+            Show::NeedYou => Show::Started,
+            Show::Started => Show::New,
+            Show::New => Show::All,
+        }
+    }
+
+    fn keeps(self, pr: &Pr) -> bool {
+        match self {
+            Show::All => true,
+            Show::NeedYou => pr.status.needs_you() && pr.status != Status::New,
+            Show::Started => pr.status != Status::New && !pr.status.done(),
+            Show::New => pr.status == Status::New,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,6 +132,13 @@ pub struct App {
     tx: Sender<Msg>,
     pub view: View,
     pub main_sel: usize,
+    pub show: Show,
+    pub filter: String,
+    pub filter_input: bool,
+    /// Diff excerpts for findings, by "key|finding id|path:line".
+    hunks: RefCell<HashMap<String, String>>,
+    /// The file for the next CodeDiff window; `None` shows the full PR.
+    diff_path: Option<String>,
     pub pane: Pane,
     pub f_sel: usize,
     pub d_sel: usize,
@@ -104,6 +155,79 @@ pub struct App {
     pub quit: bool,
     pub bell: bool,
     pub tick: usize,
+}
+
+/// A Lua command that runs the Ex `command` when CodeDiff is loaded. Plugins can load after `-c` runs.
+fn when_loaded(command: &str) -> String {
+    format!(
+        "lua local function go(n) if vim.fn.exists(':CodeDiff') == 2 then vim.cmd([==[{command}]==]) \
+         elseif n > 0 then vim.defer_fn(function() go(n - 1) end, 50) end end go(100)"
+    )
+}
+
+const CONTEXT: u32 = 6;
+
+/// Lines near `line` as a `diff` block: from the hunk that holds it, else from the file (unchanged code).
+/// Each line is `<sign><number> │ <text>`, and the finding's line has `▶` after the number.
+pub fn excerpt(diff: &str, source: &str, line: u32) -> String {
+    let mut rows: Vec<(char, u32, String)> = Vec::new();
+    let (mut old, mut new, mut best) = (0u32, 0u32, (u32::MAX, 0usize, 0usize));
+    let mut hunk_start = 0;
+    for raw in diff.lines() {
+        if let Some(rest) = raw.strip_prefix("@@ ") {
+            let num = |tag: char| -> u32 {
+                rest.split_whitespace()
+                    .find_map(|w| w.strip_prefix(tag))
+                    .and_then(|w| w.split(',').next()?.parse().ok())
+                    .unwrap_or(0)
+            };
+            (old, new) = (num('-'), num('+'));
+            hunk_start = rows.len();
+            continue;
+        }
+        if new == 0 || raw.starts_with("\\") {
+            continue;
+        }
+        let (sign, text) = raw.split_at(raw.len().min(1));
+        let sign = sign.chars().next().unwrap_or(' ');
+        let number = if sign == '-' { old } else { new };
+        if sign != '+' && sign != '-' && sign != ' ' {
+            continue;
+        }
+        let distance = if sign == '-' { u32::MAX - 1 } else { new.abs_diff(line) };
+        if distance < best.0 {
+            best = (distance, rows.len(), hunk_start);
+        }
+        rows.push((sign, number, text.replace('\t', "    ")));
+        match sign {
+            '-' => old += 1,
+            '+' => new += 1,
+            _ => (old, new) = (old + 1, new + 1),
+        }
+    }
+    let mut out = String::new();
+    if best.0 <= CONTEXT * 2 {
+        let at = best.1;
+        let from = at.saturating_sub(CONTEXT as usize).max(best.2);
+        let to = (at + CONTEXT as usize + 1).min(rows.len());
+        for (i, (sign, number, text)) in rows[from..to].iter().enumerate() {
+            let mark = if from + i == at { '▶' } else { ' ' };
+            out.push_str(&format!("{sign}{number:>5}{mark}│ {text}\n"));
+        }
+    } else {
+        let lines: Vec<&str> = source.lines().collect();
+        if line == 0 || line as usize > lines.len() {
+            return String::new();
+        }
+        let from = line.saturating_sub(CONTEXT).max(1);
+        let to = (line + CONTEXT).min(lines.len() as u32);
+        out.push_str("@ unchanged in this PR\n");
+        for n in from..=to {
+            let mark = if n == line { '▶' } else { ' ' };
+            out.push_str(&format!(" {n:>5}{mark}│ {}\n", lines[n as usize - 1].replace('\t', "    ")));
+        }
+    }
+    format!("```diff\n{out}```")
 }
 
 fn trunc(s: &str, max: usize) -> String {
@@ -125,6 +249,11 @@ impl App {
             tx,
             view: View::Main,
             main_sel: 0,
+            show: Show::All,
+            filter: String::new(),
+            filter_input: false,
+            hunks: RefCell::new(HashMap::new()),
+            diff_path: None,
             pane: Pane::Findings,
             f_sel: 0,
             d_sel: 0,
@@ -184,14 +313,30 @@ impl App {
         }
     }
 
+    /// Keys that the main list shows, after `show` and the `/` filter.
+    pub fn visible_keys(&self) -> Vec<String> {
+        let words: Vec<String> = self.filter.to_lowercase().split_whitespace().map(String::from).collect();
+        self.store
+            .sorted_keys()
+            .into_iter()
+            .filter(|k| {
+                let Some(pr) = self.store.prs.get(k) else { return false };
+                let text = format!("{} #{} {} {} {}", pr.title, pr.number, pr.repo, pr.author, pr.status.label())
+                    .to_lowercase();
+                self.show.keeps(pr) && words.iter().all(|w| text.contains(w.as_str()))
+            })
+            .collect()
+    }
+
     fn main_key_at_cursor(&self) -> Option<String> {
-        self.store.sorted_keys().get(self.main_sel).cloned()
+        self.visible_keys().get(self.main_sel).cloned()
     }
 
     /// Keep cursors inside their lists.
     pub fn clamp(&mut self) {
         let fit = |sel: &mut usize, len: usize| *sel = (*sel).min(len.saturating_sub(1));
-        fit(&mut self.main_sel, self.store.prs.len());
+        let visible = self.visible_keys().len();
+        fit(&mut self.main_sel, visible);
         let (nf, nd) = self.current_pr().map(|pr| (pr.findings.len(), pr.drafts.len())).unwrap_or((0, 0));
         fit(&mut self.f_sel, nf);
         fit(&mut self.d_sel, nd);
@@ -227,11 +372,12 @@ impl App {
                 (pr.key.clone(), pr.repo.clone(), pr.number, since)
             })
             .collect();
-        let tx = self.tx.clone();
+        let (tx, teams, ignore) = (self.tx.clone(), self.cfg.team_requests, self.cfg.ignore.clone());
         thread::spawn(move || {
             let result = (|| {
                 let login = gh::me()?;
-                let found = gh::review_requested()?;
+                let mut found = gh::review_requested(teams)?;
+                found.retain(|f| !ignore.skips(&f.repo, &f.author));
                 let mut targets = tracked;
                 for f in &found {
                     let key = pr_key(&f.repo, f.number);
@@ -267,6 +413,18 @@ impl App {
             Err(e) => return self.notify(format!("GitHub poll failed: {}", trunc(&e, 120)), true),
         };
         let mut notices = Vec::new();
+        let requested: HashSet<String> = poll.found.iter().map(|f| pr_key(&f.repo, f.number)).collect();
+        let stale: Vec<Pr> = self
+            .store
+            .prs
+            .values()
+            .filter(|pr| pr.untouched() && !requested.contains(&pr.key) && !self.busy.contains_key(&pr.key))
+            .cloned()
+            .collect();
+        for pr in &stale {
+            self.remove_worktree(pr);
+            self.store.prs.remove(&pr.key);
+        }
         for f in poll.found {
             let prev = self.store.prs.get(&pr_key(&f.repo, f.number)).map(|pr| pr.status);
             let pr = self.store.upsert(&f.repo, f.number);
@@ -328,7 +486,9 @@ impl App {
         let Some((repo, number)) = parsed else {
             return self.notify("Give a PR URL, or a number in the repo of the selected PR", true);
         };
-        self.store.upsert(&repo, number).touch();
+        let pr = self.store.upsert(&repo, number);
+        pr.pinned = true;
+        pr.touch();
         self.save();
         self.notify(format!("Tracking {repo}#{number}"), false);
         self.poll();
@@ -607,6 +767,7 @@ impl App {
         match result {
             Err(e) => self.notify(format!("Worktree: {}", trunc(&e, 150)), true),
             Ok((wt, head)) => {
+                self.hunks.borrow_mut().clear();
                 self.notify(format!("Worktree at {} in {}", short(&head), wt.display()), false);
                 if diff {
                     self.open_diff_window(&key);
@@ -649,6 +810,30 @@ impl App {
         }
     }
 
+    /// The PR diff near a finding's line, from the worktree, as a `diff` code block. Cached until the worktree moves.
+    pub fn hunk(&self, pr: &Pr, path: &str, line: u32, id: u32) -> Option<String> {
+        let cache = format!("{}|{id}|{path}:{line}", pr.key);
+        if let Some(text) = self.hunks.borrow().get(&cache) {
+            return Some(text.clone());
+        }
+        let wt = self.worktree_of(pr);
+        if !wt.exists() || path.is_empty() {
+            return None;
+        }
+        let range = format!("{}...HEAD", self.base(pr));
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&wt)
+            .args(["diff", "--no-color", "--no-ext-diff", "-U3", &range, "--", path])
+            .output()
+            .ok()?;
+        let diff = String::from_utf8_lossy(&out.stdout);
+        let source = std::fs::read_to_string(wt.join(path)).unwrap_or_default();
+        let text = excerpt(&diff, &source, line);
+        self.hunks.borrow_mut().insert(cache, text.clone());
+        Some(text)
+    }
+
     /// The folder for tmux windows: the worktree when it exists, else the clone.
     fn window_dir(&mut self, pr: &Pr) -> Option<String> {
         let wt = self.worktree_of(pr);
@@ -666,7 +851,8 @@ impl App {
         }
         let with_session = pr.session_started && !self.busy.contains_key(key);
         let name = format!("rd-{}-{}", pr.number, if with_session { "diff" } else { "code" });
-        let nvim = format!("nvim -c {}", gh::shell_quote(&format!("CodeDiff {}...HEAD", self.base(&pr))));
+        let scope = self.diff_path.take().map(|p| format!(" -- {p}")).unwrap_or_default();
+        let nvim = format!("nvim -c {}", gh::shell_quote(&when_loaded(&format!("CodeDiff {}...HEAD{scope}", self.base(&pr)))));
         let mut result = gh::tmux(&["new-window", "-n", &name, "-c", &path, &nvim]);
         if with_session && result.is_ok() {
             let copilot = interactive_copilot(&pr.session_id);
@@ -791,6 +977,9 @@ impl App {
         if self.chat_focus {
             return self.chat_key(k, ctrl);
         }
+        if self.filter_input {
+            return self.filter_key(k);
+        }
         match self.view.clone() {
             View::Main => self.main_key(k),
             View::Pr(key) => self.pr_key(&key, k, ctrl),
@@ -867,6 +1056,22 @@ impl App {
         }
     }
 
+    fn filter_key(&mut self, k: KeyEvent) {
+        match k.code {
+            KeyCode::Esc => {
+                self.filter.clear();
+                self.filter_input = false;
+            }
+            KeyCode::Enter | KeyCode::Down | KeyCode::Up => self.filter_input = false,
+            KeyCode::Backspace => {
+                self.filter.pop();
+            }
+            KeyCode::Char(c) => self.filter.push(c),
+            _ => return,
+        }
+        self.main_sel = 0;
+    }
+
     fn main_key(&mut self, k: KeyEvent) {
         let key = self.main_key_at_cursor();
         match k.code {
@@ -881,11 +1086,27 @@ impl App {
             }
             KeyCode::Char('a') => self.modal = Some(Modal::AddPr { text: String::new() }),
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
+            KeyCode::Char('/') => self.filter_input = true,
+            KeyCode::Char('f') => {
+                self.show = self.show.next();
+                self.main_sel = 0;
+            }
+            KeyCode::Esc if !self.filter.is_empty() || self.show != Show::All => {
+                self.filter.clear();
+                self.show = Show::All;
+                self.main_sel = 0;
+            }
             _ => {}
         }
         let Some(key) = key else { return };
         match k.code {
             KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => {
+                let needs_worktree = self.store.prs.get(&key).is_some_and(|pr| {
+                    !pr.findings.is_empty() && !self.worktree_of(pr).exists() && !self.busy.contains_key(&pr.key)
+                });
+                if needs_worktree {
+                    self.prepare_worktree(&key, false, false);
+                }
                 self.view = View::Pr(key);
                 self.pane = Pane::Findings;
                 (self.f_sel, self.d_sel, self.scroll) = (0, 0, 0);
@@ -967,6 +1188,17 @@ impl App {
                     self.notify("Run review-deck inside tmux to open windows", true);
                 }
             }
+            KeyCode::Char('f') => {
+                let path = (self.pane == Pane::Findings).then(|| pr.findings.get(self.f_sel)).flatten();
+                match path.map(|x| x.path.clone()) {
+                    Some(path) if gh::in_tmux() => {
+                        self.diff_path = Some(path);
+                        self.prepare_worktree(key, false, true);
+                    }
+                    Some(_) => self.notify("Run review-deck inside tmux to open windows", true),
+                    None => self.notify("Select a finding first", true),
+                }
+            }
             KeyCode::Char('o') => self.open_session_window(key),
             KeyCode::Char('c') => self.prepare_worktree(key, true, false),
             KeyCode::Char('w') => self.open_web(key),
@@ -1030,4 +1262,28 @@ fn interactive_copilot(session_id: &str) -> String {
         cmd.push_str(&gh::shell_quote(&format!("--deny-tool={rule}")));
     }
     cmd
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DIFF: &str = "diff --git a/x.js b/x.js\n--- a/x.js\n+++ b/x.js\n@@ -10,4 +10,5 @@ fn\n a\n-b\n+c\n+d\n e\n";
+
+    #[test]
+    fn excerpt_marks_the_changed_line() {
+        let text = excerpt(DIFF, "", 12);
+        assert!(text.starts_with("```diff\n"));
+        assert!(text.contains("+   12▶│ d"), "{text}");
+        assert!(text.contains("-   11 │ b"), "{text}");
+    }
+
+    #[test]
+    fn excerpt_falls_back_to_the_file() {
+        let source: String = (1..=50).map(|n| format!("line {n}\n")).collect();
+        let text = excerpt(DIFF, &source, 40);
+        assert!(text.contains("@ unchanged in this PR"));
+        assert!(text.contains("    40▶│ line 40"), "{text}");
+        assert_eq!(excerpt("", "", 3), "");
+    }
 }
