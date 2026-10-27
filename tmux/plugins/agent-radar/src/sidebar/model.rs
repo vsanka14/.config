@@ -45,13 +45,24 @@ pub enum Filter {
 }
 
 impl Filter {
-    pub const fn label(self) -> Option<&'static str> {
+    /// The status a filter shows, for its icon and colour.
+    pub const fn status(self) -> Option<Status> {
         match self {
             Self::All => None,
-            Self::Awaiting => Some("awaiting"),
-            Self::Working => Some("working"),
-            Self::Done => Some("done"),
-            Self::Idle => Some("idle"),
+            Self::Awaiting => Some(Status::Awaiting),
+            Self::Working => Some(Status::Working),
+            Self::Done => Some(Status::Done),
+            Self::Idle => Some(Status::Idle),
+        }
+    }
+
+    pub const fn empty_note(self) -> &'static str {
+        match self {
+            Self::All => " no agents",
+            Self::Awaiting => " no agents are awaiting you",
+            Self::Working => " no agents are working",
+            Self::Done => " no agents are done",
+            Self::Idle => " no agents are idle",
         }
     }
 

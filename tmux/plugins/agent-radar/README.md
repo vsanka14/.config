@@ -62,10 +62,18 @@ descriptor uses the same directory.
 ## Agents panel
 
 `M-a` opens a floating panel (a tmux popup) on the left edge of the client. It does not change your panes or
-layouts. It shows the current session first: its name, its git branch, and its Copilot agents with status, pane,
-and age. One line below sums up the other sessions with status counts (for example `▸ 3 other sessions ●2 ⠋1`).
-Press `o` to show one line for each other session that has agents. Press `o` again to show every session and its
-agents. The level is kept in `@agent-radar-sidebar-expand`. The panel updates live while it is open.
+layouts. It shows the current session first: its number and name in green, and its Copilot agents with status,
+pane, and age. One line below sums up the other sessions with status counts (for example
+`▸ 3 other sessions ●2 ⠋1`). Press `o` to show one line for each other session that has agents. Press `o` again to
+show every session and its agents. The level is kept in `@agent-radar-sidebar-expand`. The panel updates live while
+it is open.
+
+All rows use one grid: the session number is at the left edge, session names and agent icons align in one column,
+and agent titles align in the next column.
+
+A filter (`a`, `w`, `d`, `i`) shows a header with the status and the count. Below it, each session with a matching
+agent shows with its matching agents, the current session first. The rows do not repeat the status word. If no
+agent matches, a short note shows.
 
 Keys (the panel has no mouse support):
 
@@ -78,7 +86,7 @@ Keys (the panel has no mouse support):
 - `a`, `w`, `d`, `i`: show only awaiting, working, done, or idle agents. Press
   the same key again to show all.
 - `/`: search (see below). `r`: rescan. `q`, `Esc`, or `M-a`: close.
-- `?`: zen view on or off. Zen view (the default) hides the branch, the rule, and the key hints. The choice is
+- `?`: zen view on or off. Zen view (the default) hides the git branch, the rule, and the key hints. The choice is
   kept in `@agent-radar-sidebar-zen`.
 
 The panel is 60 columns wide (`@agent-radar-sidebar-width`). Set `@agent-radar-sidebar-key` to change the key.
@@ -95,6 +103,7 @@ no session show after the sessions.
 - `Ctrl-n`/`Ctrl-p`, `Ctrl-j`/`Ctrl-k`, or arrows: move.
 - `Enter`: jump to the session or agent, or make a session for the project folder. The panel closes.
 - `1`–`9` with an empty query: jump to that session. `?` with an empty query: zen view on or off.
+- `Tab`: show all agents of each listed session, or only the matching agents.
 - `Ctrl-x`: kill the selected session.
 - `Esc`: back to the agents (close if the panel opened with `M-s`). `M-a`, `M-s`, or `Ctrl-c`: close.
 

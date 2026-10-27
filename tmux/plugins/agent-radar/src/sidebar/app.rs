@@ -222,6 +222,10 @@ impl App {
         match key.code {
             KeyCode::Down => self.step(1),
             KeyCode::Up => self.step(-1),
+            KeyCode::Tab => {
+                self.state.search_agents = !self.state.search_agents;
+                self.keep_selection();
+            }
             KeyCode::Enter if self.state.selected.is_some() => {
                 self.activate();
                 return Flow::Quit;
