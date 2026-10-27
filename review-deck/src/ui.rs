@@ -558,7 +558,7 @@ A  approve (asks first; only when the agent reviewed the current head)
 ## Chat and tools
 i  chat with the agent in this PR's session · I write the message in $EDITOR · paste starts a message
 n  open nvim CodeDiff in the PR worktree in tmux, with the Copilot session in a split
-f  open CodeDiff for only the file of the selected finding
+f  open CodeDiff for only the file of the selected finding or draft, at its line
 o  open this PR's Copilot session in a tmux window · c move the worktree to the PR head · w browser";
 
 fn modal_view(f: &mut Frame, modal: &Modal) {

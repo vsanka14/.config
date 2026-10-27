@@ -146,8 +146,8 @@ pub struct App {
     hunks: RefCell<HashMap<String, String>>,
     /// Scroll offsets of the sections in the detail text, from the last render.
     pub sections: RefCell<Vec<u16>>,
-    /// The file for the next CodeDiff window; `None` shows the full PR.
-    diff_path: Option<String>,
+    /// The file and line for the next CodeDiff window; `None` shows the full PR.
+    diff_path: Option<(String, u32)>,
     pub pane: Pane,
     pub section: Section,
     pub f_sel: usize,
@@ -172,6 +172,23 @@ fn when_loaded(command: &str) -> String {
     format!(
         "lua local function go(n) if vim.fn.exists(':CodeDiff') == 2 then vim.cmd([==[{command}]==]) \
          elseif n > 0 then vim.defer_fn(function() go(n - 1) end, 50) end end go(100)"
+    )
+}
+
+/// A Lua command that waits for the new side of the CodeDiff view to show `path`, then puts the cursor on `line`.
+fn jump_to(path: &str, line: u32) -> String {
+    format!(
+        "lua local P, L = [==[/{path}]==], {line} \
+         local function ends(w) return w and vim.api.nvim_win_is_valid(w) \
+         and vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(w)):sub(-#P) == P end \
+         local function go(n) \
+         local ok, s = pcall(function() return require('codediff.ui.lifecycle').get_session(vim.api.nvim_get_current_tabpage()) end) \
+         local win = ok and s and s.modified_win or nil \
+         if not ends(win) then win = nil for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do if ends(w) then win = w end end end \
+         local buf = win and vim.api.nvim_win_get_buf(win) \
+         if buf and vim.api.nvim_buf_line_count(buf) >= L then \
+         vim.api.nvim_set_current_win(win) vim.api.nvim_win_set_cursor(win, {{L, 0}}) vim.cmd('normal! zz') \
+         elseif n > 0 then vim.defer_fn(function() go(n - 1) end, 100) end end go(150)"
     )
 }
 
@@ -868,8 +885,12 @@ impl App {
         }
         let with_session = pr.session_started && !self.busy.contains_key(key);
         let name = format!("rd-{}-{}", pr.number, if with_session { "diff" } else { "code" });
-        let scope = self.diff_path.take().map(|p| format!(" -- {p}")).unwrap_or_default();
-        let nvim = format!("nvim -c {}", gh::shell_quote(&when_loaded(&format!("CodeDiff {}...HEAD{scope}", self.base(&pr)))));
+        let target = self.diff_path.take();
+        let scope = target.as_ref().map(|(p, _)| format!(" -- {p}")).unwrap_or_default();
+        let mut nvim = format!("nvim -c {}", gh::shell_quote(&when_loaded(&format!("CodeDiff {}...HEAD{scope}", self.base(&pr)))));
+        if let Some((p, line)) = target.filter(|(_, line)| *line > 0) {
+            nvim = format!("{nvim} -c {}", gh::shell_quote(&jump_to(&p, line)));
+        }
         let mut result = gh::tmux(&["new-window", "-n", &name, "-c", &path, &nvim]);
         if with_session && result.is_ok() {
             let copilot = interactive_copilot(&pr.session_id);
@@ -1237,14 +1258,18 @@ impl App {
                 }
             }
             KeyCode::Char('f') => {
-                let path = (!drafts).then(|| pr.findings.get(self.f_sel)).flatten();
-                match path.map(|x| x.path.clone()) {
-                    Some(path) if gh::in_tmux() => {
-                        self.diff_path = Some(path);
+                let target = if drafts {
+                    pr.drafts.get(self.d_sel).map(|d| (d.path.clone(), d.line))
+                } else {
+                    pr.findings.get(self.f_sel).map(|x| (x.path.clone(), x.line))
+                };
+                match target.filter(|(path, _)| !path.is_empty()) {
+                    Some(target) if gh::in_tmux() => {
+                        self.diff_path = Some(target);
                         self.prepare_worktree(key, false, true);
                     }
                     Some(_) => self.notify("Run review-deck inside tmux to open windows", true),
-                    None => self.notify("Select a finding first", true),
+                    None => self.notify("This item has no file", true),
                 }
             }
             KeyCode::Char('o') => self.open_session_window(key),
@@ -1318,6 +1343,13 @@ mod tests {
     use super::*;
 
     const DIFF: &str = "diff --git a/x.js b/x.js\n--- a/x.js\n+++ b/x.js\n@@ -10,4 +10,5 @@ fn\n a\n-b\n+c\n+d\n e\n";
+
+    #[test]
+    fn jump_to_targets_the_path_and_line() {
+        let lua = jump_to("app/a.js", 120);
+        assert!(lua.starts_with("lua local P, L = [==[/app/a.js]==], 120 "));
+        assert!(lua.contains("nvim_win_set_cursor(win, {L, 0})"));
+    }
 
     #[test]
     fn excerpt_marks_the_changed_line() {

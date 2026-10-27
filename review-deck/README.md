@@ -45,7 +45,8 @@ Press `?` in the app for the full list.
 - Drafts: `space` include or exclude, `p` priority, `enter`/`E` edit in `$EDITOR`.
 - Chat: `i` chat in the PR session, `I` write the message in `$EDITOR`.
 - Worktree and tmux: `n` CodeDiff in nvim with the Copilot session in a split, `f` CodeDiff for only the file of
-  the selected finding, `o` the session only, `c` move the worktree to the latest PR head.
+  the selected finding or draft, with the cursor on its line, `o` the session only, `c` move the worktree to the
+  latest PR head.
 
 A finding shows the PR diff near its line, from the worktree. A `▶` marks the line. When the PR does not change that
 line, the finding shows the file around it. Opening a PR with findings makes its worktree.
