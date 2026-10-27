@@ -1,4 +1,4 @@
---- @since 25.12.29
+--- @since 26.8.15
 
 local WINDOWS = ya.target_family() == "windows"
 
@@ -205,13 +205,21 @@ local function setup(st, opts)
 	end, opts.order)
 end
 
+local function report(job, result)
+	return ya.co(function()
+		for _, file in ipairs(job.files) do
+			coroutine.yield(file, result)
+		end
+	end)
+end
+
 ---@type UnstableFetcher
 local function fetch(_, job)
 	local cwd = job.files[1].url.base or job.files[1].url.parent
 	local repo = root(cwd)
 	if not repo then
 		remove(tostring(cwd))
-		return true
+		return require("noop"):fetch(job)
 	end
 
 	local paths = {}
@@ -225,9 +233,12 @@ local function fetch(_, job)
 		:arg({ "--no-optional-locks", "-c", "core.quotePath=", "status", "--porcelain", "-unormal", "--no-renames", "--ignored=matching" })
 		:arg(paths)
 		:stdout(Command.PIPED)
+		:stderr(Command.PIPED)
 		:output()
 	if not output then
-		return true, Err("Cannot spawn `git` command, error: %s", err)
+		return report(job, { retry = true, error = Err("Cannot spawn `git` command, error: %s", err) })
+	elseif not output.status.success then
+		return report(job, { retry = true, error = Err("`git status` failed: %s", output.stderr) })
 	end
 
 	local changed, excluded = {}, {}
@@ -254,7 +265,7 @@ local function fetch(_, job)
 
 	add(tostring(cwd), repo, changed)
 
-	return false
+	return report(job, { retry = true })
 end
 
 return { setup = setup, fetch = fetch }
