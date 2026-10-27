@@ -77,9 +77,31 @@ Keys (the panel has no mouse support):
   `@agent-radar-sidebar-sort`.
 - `a`, `w`, `d`, `i`: show only awaiting, working, done, or idle agents. Press
   the same key again to show all.
-- `r`: rescan. `q`, `Esc`, or `M-a`: close.
+- `/`: search (see below). `r`: rescan. `q`, `Esc`, or `M-a`: close.
 
-The panel is 46 columns wide (`@agent-radar-sidebar-width`). Set `@agent-radar-sidebar-key` to change the key.
+The panel is 60 columns wide (`@agent-radar-sidebar-width`). Set `@agent-radar-sidebar-key` to change the key.
+
+### Search
+
+`M-s` opens the same panel ready to type. Press `/` in the panel to do the same. The list shows every session in
+creation order (the numbers match `M-1`–`M-9`). Type words to keep only the sessions whose name or agent titles
+contain all of them. Matching agents show below their session. Project folders that have no session show after the
+sessions.
+
+- Type to search. `Ctrl-u`: clear. `Ctrl-w`: delete a word. `Backspace` on an empty query: back to the agents.
+- `Ctrl-n`/`Ctrl-p`, `Ctrl-j`/`Ctrl-k`, or arrows: move.
+- `Enter`: jump to the session or agent, or make a session for the project folder. The panel closes.
+- `1`–`9` with an empty query: jump to that session.
+- `Ctrl-x`: kill the selected session.
+- `Esc`: back to the agents (close if the panel opened with `M-s`). `M-a`, `M-s`, or `Ctrl-c`: close.
+
+Options:
+
+- `@agent-radar-search-key` (default `M-s`; empty to not bind a key).
+- `@agent-radar-projects`: the project folders, separated by spaces (default `~/code/*`). `DIR/*` gives each
+  folder in `DIR`; `DIR` gives that folder. The session name is the folder name with `.` changed to `_`.
+- `@agent-radar-new-session`: the shell command that makes a session. `$1` is the name and `$2` is the folder
+  (default `tmux new-session -ds "$1" -c "$2"`).
 
 ## Copilot hook
 

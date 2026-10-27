@@ -1,6 +1,7 @@
 use super::git;
 use super::model::{self, Filter, Snapshot, Sort, PANE_INFO_FORMAT};
 use super::poke::Listener;
+use super::projects::{self, Project};
 use super::view::{self, Expand, Item, Palette, ViewState};
 use crate::{epoch_now, rows, Config, RowMode, Status, Tmux};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -9,6 +10,10 @@ use std::time::{Duration, Instant};
 const RESCAN: Duration = Duration::from_secs(2);
 const SORT_OPTION: &str = "@agent-radar-sidebar-sort";
 const EXPAND_OPTION: &str = "@agent-radar-sidebar-expand";
+const PROJECTS_OPTION: &str = "@agent-radar-projects";
+const NEW_SESSION_OPTION: &str = "@agent-radar-new-session";
+const DEFAULT_PROJECTS: &str = "~/code/*";
+const DEFAULT_NEW_SESSION: &str = r#"tmux new-session -ds "$1" -c "$2""#;
 
 struct App {
     config: Config,
@@ -17,6 +22,11 @@ struct App {
     snapshot: Snapshot,
     state: ViewState,
     palette: Palette,
+    projects: Vec<Project>,
+    /// Shell command that creates a session: `$1` is the name, `$2` the folder.
+    new_session: String,
+    /// The popup opened in search mode, so leaving search closes it.
+    search_only: bool,
 }
 
 enum Flow {
@@ -45,6 +55,7 @@ impl App {
             self.config.now,
             |path| git::branch(std::path::Path::new(path)),
         );
+        self.snapshot.projects.clone_from(&self.projects);
         self.keep_selection();
         Ok(())
     }
@@ -122,8 +133,131 @@ impl App {
             Some(Item::Session(name)) => {
                 self.tmux.run(&["switch-client", "-t", &format!("={name}")])
             }
+            Some(Item::Project(dir)) => self.open_project(dir),
             Some(Item::Others) | None => Ok(()),
         };
+    }
+
+    fn open_project(&self, dir: &std::path::Path) -> std::io::Result<()> {
+        let Some(project) = self.projects.iter().find(|project| project.dir == dir) else {
+            return Ok(());
+        };
+        let exists = self
+            .tmux
+            .run(&["has-session", "-t", &format!("={}", project.session)])
+            .is_ok();
+        if !exists {
+            std::process::Command::new("sh")
+                .args(["-c", &self.new_session, "sh", &project.session])
+                .arg(&project.dir)
+                .status()?;
+        }
+        self.tmux
+            .run(&["switch-client", "-t", &format!("={}", project.session)])
+    }
+
+    fn set_search(&mut self, search: Option<String>) {
+        self.state.search = search;
+        self.state.scroll = 0;
+        self.state.selected = None;
+        let items = view::items(&self.snapshot, &self.state);
+        self.state.selected = if self
+            .state
+            .search
+            .as_deref()
+            .is_some_and(|q| q.trim().is_empty())
+        {
+            // An empty query starts on the current session, as a switcher does.
+            self.snapshot
+                .current_session()
+                .map(|session| Item::Session(session.name.clone()))
+                .filter(|item| items.contains(item))
+                .or_else(|| items.first().cloned())
+        } else {
+            items.first().cloned()
+        };
+        self.state.reveal = true;
+        if self.state.selected.is_none() {
+            self.keep_selection();
+        }
+    }
+
+    fn search_key(&mut self, key: KeyEvent) -> Flow {
+        let query = self.state.search.clone().unwrap_or_default();
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('c') => return Flow::Quit,
+                KeyCode::Char('n' | 'j') => self.step(1),
+                KeyCode::Char('p' | 'k') => self.step(-1),
+                KeyCode::Char('u') => self.set_search(Some(String::new())),
+                KeyCode::Char('w') => {
+                    let trimmed = query.trim_end();
+                    let cut = trimmed.rfind(' ').map_or(0, |index| index + 1);
+                    self.set_search(Some(trimmed[..cut].to_owned()));
+                }
+                KeyCode::Char('x') => {
+                    if let Some(Item::Session(name)) = &self.state.selected {
+                        let _ = self.tmux.run(&["kill-session", "-t", &format!("={name}")]);
+                        return Flow::Rescan;
+                    }
+                }
+                _ => {}
+            }
+            return Flow::Continue;
+        }
+        if key.modifiers.contains(KeyModifiers::ALT) {
+            return match key.code {
+                KeyCode::Char('a' | 's') => Flow::Quit,
+                _ => Flow::Continue,
+            };
+        }
+        match key.code {
+            KeyCode::Down => self.step(1),
+            KeyCode::Up => self.step(-1),
+            KeyCode::Enter if self.state.selected.is_some() => {
+                self.activate();
+                return Flow::Quit;
+            }
+            KeyCode::Esc if self.search_only => return Flow::Quit,
+            KeyCode::Esc => {
+                self.state.search = None;
+                self.state.scroll = 0;
+                self.state.selected = None;
+                self.keep_selection();
+            }
+            KeyCode::Backspace if query.is_empty() && !self.search_only => {
+                self.state.search = None;
+                self.state.selected = None;
+                self.keep_selection();
+            }
+            KeyCode::Backspace => {
+                let mut query = query;
+                query.pop();
+                self.set_search(Some(query));
+            }
+            // On an empty query, 1–9 and 0 jump to a session, as M-1…M-9 do.
+            KeyCode::Char(digit @ '0'..='9') if query.is_empty() => {
+                return self.jump_to_session(digit)
+            }
+            KeyCode::Char(character) => self.set_search(Some(query + &character.to_string())),
+            _ => {}
+        }
+        Flow::Continue
+    }
+
+    fn jump_to_session(&self, digit: char) -> Flow {
+        let number = digit
+            .to_digit(10)
+            .map_or(0, |n| if n == 0 { 10 } else { n as usize });
+        match self.snapshot.sessions.iter().find(|s| s.number == number) {
+            Some(session) => {
+                let _ = self
+                    .tmux
+                    .run(&["switch-client", "-t", &format!("={}", session.name)]);
+                Flow::Quit
+            }
+            None => Flow::Continue,
+        }
     }
 
     fn set_filter(&mut self, filter: Filter) {
@@ -140,6 +274,9 @@ impl App {
         if key.kind != KeyEventKind::Press {
             return Flow::Continue;
         }
+        if self.state.search.is_some() {
+            return self.search_key(key);
+        }
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             return match key.code {
                 KeyCode::Char('c') => Flow::Quit,
@@ -149,11 +286,12 @@ impl App {
         // The key that opens the popup also closes it.
         if key.modifiers.contains(KeyModifiers::ALT) {
             return match key.code {
-                KeyCode::Char('a') => Flow::Quit,
+                KeyCode::Char('a' | 's') => Flow::Quit,
                 _ => Flow::Continue,
             };
         }
         match key.code {
+            KeyCode::Char('/') => self.set_search(Some(String::new())),
             KeyCode::Char('j') | KeyCode::Down => self.step(1),
             KeyCode::Char('k') | KeyCode::Up => self.step(-1),
             KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),
@@ -189,17 +327,7 @@ impl App {
             KeyCode::Char('i') => self.set_filter(Filter::Idle),
             KeyCode::Char('r') => return Flow::Rescan,
             KeyCode::Char('q') => return Flow::Quit,
-            KeyCode::Char(digit @ '0'..='9') => {
-                let number = digit
-                    .to_digit(10)
-                    .map_or(0, |n| if n == 0 { 10 } else { n as usize });
-                if let Some(session) = self.snapshot.sessions.iter().find(|s| s.number == number) {
-                    let _ = self
-                        .tmux
-                        .run(&["switch-client", "-t", &format!("={}", session.name)]);
-                    return Flow::Quit;
-                }
-            }
+            KeyCode::Char(digit @ '0'..='9') => return self.jump_to_session(digit),
             _ => {}
         }
         Flow::Continue
@@ -229,7 +357,23 @@ pub fn run(config: &Config) -> Result<(), String> {
         .output(&["show-option", "-gqv", EXPAND_OPTION])
         .map(|value| Expand::parse(&value))
         .unwrap_or_default();
+    let option = |name: &str, default: &str| {
+        tmux.output(&["show-option", "-gqv", name])
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| default.to_owned())
+    };
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let projects = projects::discover(&option(PROJECTS_OPTION, DEFAULT_PROJECTS), &home);
+    let new_session = option(NEW_SESSION_OPTION, DEFAULT_NEW_SESSION);
+    let search_only = std::env::var("AGENT_RADAR_SEARCH").is_ok_and(|value| value == "1");
     let mut app = App {
+        projects,
+        new_session,
+        search_only,
         palette: Palette::from_theme(&config.theme),
         config: config.clone(),
         me: target_pane(&tmux),
@@ -243,6 +387,9 @@ pub fn run(config: &Config) -> Result<(), String> {
         },
     };
     app.collect()?;
+    if search_only {
+        app.set_search(Some(String::new()));
+    }
     let listener = Listener::bind(config);
 
     let mut terminal = ratatui::init();

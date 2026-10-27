@@ -34,7 +34,7 @@ t set-option -g @agent-radar-runtime-command \
 
 # The view runs in a popup in real use; a window stands in for the popup here.
 view() {
-  t new-window -d -t main:9 -e "AGENT_RADAR_PANE=$first" \
+  t new-window -d -t main:9 -e "AGENT_RADAR_PANE=$first" -e "AGENT_RADAR_SEARCH=${1:-0}" \
     "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH AGENT_RADAR_STATE_DIR=$temp_dir/state TMUX_AGENT_ENGINE_PS_FILE=$temp_dir/processes $engine sidebar"
   t display-message -p -t main:9 '#{pane_id}'
 }
@@ -75,3 +75,30 @@ wait_for_text "$pane" 'jump'
 t send-keys -t "$pane" Escape
 wait_for_exit 'Escape did not close the view'
 printf 'ok - o expands the other sessions, q and Escape close the view\n'
+
+t send-keys -t "$(view)" /
+wait_for_text "$(t display-message -p -t main:9 '#{pane_id}')" 'esc back'
+pane=$(t display-message -p -t main:9 '#{pane_id}')
+t send-keys -t "$pane" Escape
+wait_for_text "$pane" '/ search'
+t send-keys -t "$pane" q
+wait_for_exit 'q did not close the view after search'
+printf 'ok - / enters search and Escape goes back to the agents\n'
+
+mkdir -p "$temp_dir/code/zeta.proj" "$temp_dir/code/alpha"
+t set-option -g @agent-radar-projects "$temp_dir/code/*"
+pane=$(view 1)
+wait_for_text "$pane" 'sessions, agents, projects'
+t send-keys -t "$pane" -l zeta
+wait_for_text "$pane" 'zeta.proj'
+t capture-pane -p -t "$pane" | grep -Fq alpha && fail 'search showed a project that does not match'
+t send-keys -t "$pane" Enter
+wait_for_exit 'Enter did not close the search panel'
+t has-session -t zeta_proj 2>/dev/null || fail 'Enter on a project did not make its session'
+[ "$(t display-message -p -t zeta_proj '#{pane_current_path}')" -ef "$temp_dir/code/zeta.proj" ] ||
+  fail 'the new session does not start in the project folder'
+pane=$(view 1)
+wait_for_text "$pane" 'sessions, agents, projects'
+t send-keys -t "$pane" Escape
+wait_for_exit 'Escape did not close the search panel'
+printf 'ok - M-s search opens a project as a new session, Escape closes it\n'

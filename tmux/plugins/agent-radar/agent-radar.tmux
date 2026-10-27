@@ -90,10 +90,17 @@ tmux set-hook -g 'session-closed[90]' "$refresh_hook"
 tmux set-hook -g 'session-renamed[90]' "$refresh_hook"
 
 # A floating panel on the left: the current session first, other sessions on demand.
+# The search key opens the same panel ready to type: sessions, agents, and project folders.
 sidebar_key=$(option @agent-radar-sidebar-key 'M-a')
-sidebar_width=$(option @agent-radar-sidebar-width '46')
-tmux bind-key -n "$sidebar_key" display-popup -E -b rounded -x 0 -y 0 -w "$sidebar_width" -h 100% \
-  -S 'fg=#3b4261' -T "#[fg=#7aa2f7,bold] 󰚩 agents " -e 'AGENT_RADAR_PANE=#{pane_id}' "$engine_command sidebar"
+search_key=$(option @agent-radar-search-key 'M-s')
+sidebar_width=$(option @agent-radar-sidebar-width '60')
+panel() {
+  tmux bind-key -n "$1" display-popup -E -b rounded -x 0 -y 0 -w "$sidebar_width" -h 100% \
+    -S 'fg=#3b4261' -T "#[fg=#7aa2f7,bold] 󰚩 agents " -e 'AGENT_RADAR_PANE=#{pane_id}' -e "AGENT_RADAR_SEARCH=$2" \
+    "$engine_command sidebar"
+}
+panel "$sidebar_key" 0
+[ -n "$search_key" ] && panel "$search_key" 1
 
 # Earlier versions kept the sidebar in a pane and moved it with hooks; remove what they left behind.
 for event in session-window-changed client-session-changed client-attached pane-exited after-kill-pane; do

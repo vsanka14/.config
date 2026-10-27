@@ -1,3 +1,4 @@
+use super::projects::Project;
 use crate::{clean_field, clean_title, PaneRow, Status};
 
 /// One `list-panes -a` line per pane; the path is last so it may contain tabs.
@@ -146,6 +147,8 @@ pub struct Snapshot {
     /// Engine priority order: most urgent first, longest waiting first.
     pub agents: Vec<AgentEntry>,
     pub now: i64,
+    /// Project folders for search; the app fills them in.
+    pub projects: Vec<Project>,
 }
 
 impl Snapshot {
@@ -251,6 +254,7 @@ pub fn build(
         sessions,
         agents,
         now,
+        projects: Vec::new(),
     }
 }
 
