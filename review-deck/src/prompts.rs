@@ -1,7 +1,7 @@
 //! Prompts for each step of the review loop.
 
 use crate::gh::Activity;
-use crate::store::{Decision, Draft, Finding, Pr};
+use crate::store::{Decision, Draft, Finding, Lesson, Pr};
 use serde_json::json;
 
 fn rules(base: &str) -> String {
@@ -22,13 +22,38 @@ fn rules(base: &str) -> String {
     )
 }
 
+const OVERVIEW_SCHEMA: &str = r#"{"purpose": "<two or three plain sentences: what the PR changes and why>",
+   "files": [{"path": "app/...", "change": "<what changed in this file, max 12 words>"}],
+   "diagram": "<a text diagram of the main flow that the PR changes, with \n line breaks, max 90 columns and 15 lines>",
+   "risk": "<one or two sentences: the part of the change that needs the closest look>"}"#;
+
 const FINDING_SCHEMA: &str = r#"{"head_sha": "<full PR head SHA you reviewed>",
  "summary": "<one or two sentences>",
+ "overview": OVERVIEW,
  "findings": [
    {"id": 1, "severity": "critical|important|minor", "path": "app/...", "line": 123,
+    "category": "bug|security|performance|rule|requirement|design|test",
+    "confidence": "high|medium|low",
     "title": "<short title, max 10 words>",
     "summary": "<two or three plain sentences: what is wrong and the impact>"}
  ]}"#;
+
+/// Earlier findings that the user marked not real in this repo.
+fn lessons(lessons: &[Lesson]) -> String {
+    if lessons.is_empty() {
+        return String::new();
+    }
+    let list = lessons
+        .iter()
+        .map(|l| format!("- {}: {}", l.title, l.summary.chars().take(240).collect::<String>()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "\n\nIn earlier reviews of this repo, the user marked these findings as NOT real. Do not raise the same
+kind of finding again, unless this PR clearly differs, and then say why in the finding summary:
+{list}"
+    )
+}
 
 const DRAFT_SCHEMA: &str = r#"{"head_sha": "<full PR head SHA the line numbers refer to>",
  "drafts": [
@@ -37,7 +62,7 @@ const DRAFT_SCHEMA: &str = r#"{"head_sha": "<full PR head SHA the line numbers r
     "body": "<GitHub markdown comment body>"}
  ]}"#;
 
-pub fn review(pr: &Pr, base: &str) -> String {
+pub fn review(pr: &Pr, base: &str, past: &[Lesson]) -> String {
     format!(
         "Review PR {url} (\"{title}\" by {author}) locally.
 
@@ -52,7 +77,9 @@ How to review:
 2. Review the full PR, even if a bot already gave LGTM. Skip findings that existing PR comments
    already raise.
 3. Keep only real, high-confidence issues. Drop style nits that a linter catches. Line numbers are
-   new-side lines at the PR head.
+   new-side lines at the PR head. For each finding, give a category and your confidence that it is real.
+4. Also write an overview of the PR for a reviewer who has not read it: its purpose, the changed files,
+   and a text diagram (boxes and arrows) of the main flow that it changes.{lessons}
 
 Reply with a short ranked list (one line per finding, `#id [severity] path:line - title`), then the block:
 ```review-deck-json
@@ -62,6 +89,34 @@ Reply with a short ranked list (one line per finding, `#id [severity] path:line 
         title = pr.title,
         author = pr.author,
         rules = rules(base),
+        lessons = lessons(past),
+        FINDING_SCHEMA = FINDING_SCHEMA.replace("OVERVIEW", OVERVIEW_SCHEMA),
+    )
+}
+
+/// An overview of the PR, plus the category and confidence of each finding that does not have them.
+pub fn overview(pr: &Pr) -> String {
+    let ids = pr.findings.iter().map(|f| format!("#{} {}", f.id, f.title)).collect::<Vec<_>>().join("\n");
+    format!(
+        "Write an overview of PR {url} for me, so I understand it before I read the findings. Use the code
+in the worktree. Do not review it again and do not change the findings.
+
+- purpose: what the PR changes and why, in plain words.
+- files: each changed file with what changed in it.
+- diagram: a text diagram with boxes and arrows (┌ ─ ┐ │ └ ┘ ▶ ▼) of the main flow that the PR
+  changes. Mark new or changed steps with *.
+- risk: the part of the change that needs the closest look.
+
+Also give a category and your confidence that it is real for each finding:
+{ids}
+
+Reply with two or three lines, then the block:
+```review-deck-json
+{{\"overview\": {schema},
+ \"finding_meta\": [{{\"id\": 1, \"category\": \"bug|security|performance|rule|requirement|design|test\", \"confidence\": \"high|medium|low\"}}]}}
+```",
+        url = pr.url,
+        schema = OVERVIEW_SCHEMA,
     )
 }
 
@@ -112,14 +167,31 @@ or new issues in \"findings\"):
 pub fn explain(f: &Finding) -> String {
     format!(
         "Explain finding #{id} (\"{title}\" at {path}:{line}) so I can decide if it is a real issue.
+I read this in a terminal that is 110 columns wide. Use exactly these Markdown headings, in this order:
 
-- Start with the impact in one line.
-- Show the exact code (path:line) that causes it.
-- Give one concrete example. If users can see it, give numbered UI steps. If it is about data or
-  dates, use a small table with real values (old behavior vs new behavior).
-- If there is a fix, show before/after code.
-- If you now think it is not a real issue or it is very unlikely, say so plainly.
-- Be concise. No JSON block in this reply.",
+## In short
+One plain sentence with no jargon: what goes wrong, for whom, and when.
+
+## Picture
+A text diagram in a ```text block, at most 90 columns wide. Use boxes and arrows (┌ ─ ┐ │ └ ┘ ▶ ▼).
+Show the data or control flow from the input to the wrong result. Put the file:line next to the
+step that causes it, and mark that step with ✗. If a comparison is clearer, draw two columns:
+\"Today\" and \"Expected\". Keep it small: at most 15 lines.
+
+## Example
+One concrete case with real values: **Before**, **You do**, **Expected**, **Actual**. If users can
+see it, number the UI steps.
+
+## Code
+The exact code (path:line) that causes it, as a short code block.
+
+## Fix
+Before/after code, if there is a fix.
+
+## Verdict
+One line: real, probably not real, or unlikely, and why.
+
+Be concise. No JSON block in this reply.",
         id = f.id,
         title = f.title,
         path = f.path,
@@ -210,8 +282,12 @@ mod tests {
     fn prompts_carry_rules_and_decisions() {
         let mut pr = Pr::new("o/r", 3);
         pr.findings = vec![Finding { id: 1, decision: Decision::Invalid, ..Default::default() }];
-        assert!(review(&pr, "origin/master").contains("Never post"));
-        assert!(review(&pr, "origin/master").contains("git diff origin/master...HEAD"));
+        let plain = review(&pr, "origin/master", &[]);
+        assert!(plain.contains("Never post") && plain.contains("git diff origin/master...HEAD"));
+        assert!(plain.contains("\"overview\": {\"purpose\"") && !plain.contains("NOT real"));
+        let lesson = Lesson { title: "Old CTA bug".into(), summary: "not an issue".into(), ..Default::default() };
+        assert!(review(&pr, "origin/master", &[lesson]).contains("- Old CTA bug: not an issue"));
+        assert!(overview(&pr).contains("\"finding_meta\""));
         assert!(draft(&pr, "STYLE").contains("-> DROP"));
         assert!(draft(&pr, "STYLE").contains("STYLE"));
         assert!(rereview(&pr, "origin/master", &[]).contains("{\"head_sha\""));

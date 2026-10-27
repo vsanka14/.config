@@ -24,8 +24,11 @@ PR repo. When two clones have the same origin, the folder with the repo name win
 1. The app polls GitHub every `poll_minutes` for open PRs that request your review. By default it gets only direct
    requests (not team requests) and skips bot authors. See `team_requests`, `ignore_authors`, and `ignore_repos`.
 2. `R` runs the local multi-agent review (the `code-review` plugin, skill `linkedin-code-review-copilot`). The review
-   is local only. It posts nothing to GitHub.
-3. `e` explains a finding with an example. You mark it `v` (real) or `x` (not real).
+   is local only. It posts nothing to GitHub. The review also writes an overview (purpose, changed files, and a text
+   diagram of the flow), and gives each finding a category and a confidence.
+3. `e` explains a finding: a one-line summary, a text diagram, an example, the code, a fix, and a verdict. You mark
+   the finding `v` (real) or `x` (not real). A finding that you mark `x` goes to the lessons for that repo. Later
+   reviews of the repo get the lessons, so they do not raise the same kind of finding again.
 4. `d` drafts comments for the `v` findings in your style (`style.md`). Edit a draft with `enter`.
 5. `P` posts the included drafts as one `COMMENT` review. The app asks for `y` first.
 6. The poll finds new commits and replies. `R` then runs an incremental re-review.
@@ -39,8 +42,9 @@ Press `?` in the app for the full list.
   groups PRs by repo.
 - Filter: `/` filters by title, repo, author, number, or status. `f` shows all, need you, started, or new PRs. `esc`
   shows all again.
-- PR view: one finding at a time. The top line shows the steps (1 Findings, 2 Drafts, 3 Post), and the Next line
-  tells you what to do. `1` findings, `2` drafts, `j`/`k` next or previous item, `tab` Problem or Explanation,
+- PR view: one finding at a time. The top line shows the steps (0 Overview, 1 Findings, 2 Drafts, 3 Post), and the
+  Next line tells you what to do. `0` overview (the agent writes one if there is none), `1` findings, `2` drafts,
+  `j`/`k` next or previous item, `tab` Problem or Explanation,
   `J`/`K` scroll, `}`/`{` (or `]`/`[`) next or previous section, `t` log, `esc` back.
 - Drafts: `space` include or exclude, `p` priority, `enter`/`E` edit in `$EDITOR`.
 - Chat: `i` chat in the PR session, `I` write the message in `$EDITOR`.
@@ -65,7 +69,8 @@ line, the finding shows the file around it. Opening a PR with findings makes its
   `approve_body`, `editor`, `base_branch`, `code_dir`, `worktree_root`, and `[repos]`. The optional `[repos]`
   table maps a GitHub repository to a local clone.
 - `style.md`: the comment style guide. The draft step sends it to the agent.
-- State: `$XDG_STATE_HOME/review-deck/state.json` (default `~/.local/state/review-deck`).
+- State: `$XDG_STATE_HOME/review-deck/state.json` (default `~/.local/state/review-deck`). It also holds the
+  lessons (findings you marked not real). Delete an entry in `lessons` to forget it.
 - Set `REVIEW_DECK_HOME` to use a different config folder.
 
 ## Development

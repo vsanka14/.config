@@ -97,6 +97,7 @@ pub enum Modal {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
+    Overview,
     Findings,
     Drafts,
 }
@@ -347,6 +348,11 @@ impl App {
         self.pane == Pane::Drafts && (!pr.drafts.is_empty() || self.busy.contains_key(&pr.key))
     }
 
+    /// The overview shows when you select it and it exists, or while the agent writes it.
+    pub fn overview_mode(&self, pr: &Pr) -> bool {
+        self.pane == Pane::Overview && (!pr.overview.is_empty() || self.busy.contains_key(&pr.key))
+    }
+
     /// Keys that the main list shows, after `show` and the `/` filter.
     pub fn visible_keys(&self) -> Vec<String> {
         let words: Vec<String> = self.filter.to_lowercase().split_whitespace().map(String::from).collect();
@@ -558,7 +564,7 @@ impl App {
         if incremental {
             self.agent_turn(key, Kind::Rereview, PromptSpec::Rereview, "Incremental re-review of the new changes", None);
         } else {
-            let prompt = prompts::review(pr, &self.base(pr));
+            let prompt = prompts::review(pr, &self.base(pr), &self.store.lessons_for(&pr.repo));
             self.agent_turn(key, Kind::Review, PromptSpec::Text(prompt), "Run the full local review", None);
         }
     }
@@ -624,7 +630,7 @@ impl App {
             (format!("#{number}: agent failed"), true)
         } else {
             let data = extract_json(&result.text);
-            if matches!(kind, Kind::Review | Kind::Rereview | Kind::Draft) && data.is_none() {
+            if matches!(kind, Kind::Review | Kind::Rereview | Kind::Draft | Kind::Overview) && data.is_none() {
                 pr.status = prev;
                 pr.note = "the agent reply had no review-deck-json block; ask it to resend".into();
             } else {
@@ -1145,8 +1151,13 @@ impl App {
                 if needs_worktree {
                     self.prepare_worktree(&key, false, false);
                 }
+                let fresh = self.store.prs.get(&key).is_some_and(|pr| {
+                    !pr.overview.is_empty()
+                        && pr.drafts.is_empty()
+                        && pr.findings.iter().all(|f| f.decision == Decision::Undecided)
+                });
                 self.view = View::Pr(key);
-                self.pane = Pane::Findings;
+                self.pane = if fresh { Pane::Overview } else { Pane::Findings };
                 self.section = Section::Problem;
                 (self.f_sel, self.d_sel, self.scroll) = (0, 0, 0);
                 self.transcript = false;
@@ -1167,6 +1178,8 @@ impl App {
         let Some(pr) = self.store.prs.get(key) else { return };
         let (nf, nd) = (pr.findings.len(), pr.drafts.len());
         let drafts = self.drafts_mode(pr);
+        let overview = self.overview_mode(pr);
+        let (has_overview, reviewed) = (!pr.overview.is_empty(), !pr.reviewed_sha.is_empty() || nf > 0);
         let has_explanation = pr.findings.get(self.f_sel).is_some_and(|f| !f.explanation.is_empty());
         let moved = |app: &mut App| {
             app.scroll = 0;
@@ -1174,6 +1187,18 @@ impl App {
         };
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h') | KeyCode::Left => self.view = View::Main,
+            KeyCode::Char('j') | KeyCode::Down if overview => self.scroll = self.scroll.saturating_add(1),
+            KeyCode::Char('k') | KeyCode::Up if overview => self.scroll = self.scroll.saturating_sub(1),
+            KeyCode::Enter if overview => {
+                self.pane = Pane::Findings;
+                moved(self);
+            }
+            KeyCode::Char('0') if has_overview => {
+                self.pane = Pane::Overview;
+                moved(self);
+            }
+            KeyCode::Char('0') if reviewed => self.write_overview(key),
+            KeyCode::Char('0') => self.notify("There is no overview yet. Press R to review the PR.", true),
             KeyCode::Char('j') | KeyCode::Down => {
                 if drafts {
                     self.d_sel = (self.d_sel + 1).min(nd.saturating_sub(1));
@@ -1192,7 +1217,7 @@ impl App {
                 }
                 moved(self);
             }
-            KeyCode::Tab | KeyCode::BackTab if !drafts => {
+            KeyCode::Tab | KeyCode::BackTab if !drafts && !overview => {
                 self.section = match self.section {
                     Section::Problem => Section::Explanation,
                     Section::Explanation => Section::Problem,
@@ -1288,12 +1313,23 @@ impl App {
         self.agent_turn(key, Kind::Explain, PromptSpec::Text(prompts::explain(&f)), &label, Some(f.id));
     }
 
+    fn write_overview(&mut self, key: &str) {
+        let Some(pr) = self.store.prs.get(key) else { return };
+        let prompt = prompts::overview(pr);
+        self.pane = Pane::Overview;
+        self.transcript = false;
+        self.scroll = 0;
+        self.agent_turn(key, Kind::Overview, PromptSpec::Text(prompt), "Write the PR overview", None);
+    }
+
     fn decide(&mut self, key: &str, decision: Decision) {
         let sel = self.f_sel;
         let Some(pr) = self.store.prs.get_mut(key) else { return };
         let Some(f) = pr.findings.get_mut(sel) else { return };
         f.decision = if f.decision == decision { Decision::Undecided } else { decision };
+        let (lesson, invalid, repo) = (f.clone(), f.decision == Decision::Invalid, pr.repo.clone());
         let n = pr.findings.len();
+        self.store.learn(&repo, &lesson, invalid);
         self.f_sel = (sel + 1).min(n.saturating_sub(1));
         self.scroll = 0;
         self.transcript = false;

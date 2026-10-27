@@ -142,7 +142,24 @@ pub struct Finding {
     pub summary: String,
     pub decision: Decision,
     pub explanation: String,
+    /// bug, security, performance, rule, requirement, design, or test.
+    pub category: String,
+    /// high, medium, or low: how sure the agent is that the finding is real.
+    pub confidence: String,
 }
+
+/// A finding that you marked not real. Later reviews of the same repo get these, so they do not raise it again.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Lesson {
+    pub repo: String,
+    pub title: String,
+    pub summary: String,
+    pub at: String,
+}
+
+/// The most lessons to keep for each repo.
+const LESSONS_PER_REPO: usize = 30;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -220,6 +237,8 @@ pub struct Pr {
     pub posted_url: String,
     pub posted: Vec<Draft>,
     pub findings: Vec<Finding>,
+    /// What the PR does, its files, and a flow diagram, as Markdown.
+    pub overview: String,
     pub drafts: Vec<Draft>,
     pub verdict: Option<Verdict>,
     pub transcript: Vec<Entry>,
@@ -280,6 +299,7 @@ pub enum Kind {
     Explain,
     Draft,
     Chat,
+    Overview,
 }
 
 /// Facts about a PR from one GitHub poll.
@@ -296,33 +316,53 @@ pub struct PrInfo {
 #[derive(Serialize, Deserialize, Default)]
 struct StateFile {
     prs: BTreeMap<String, Pr>,
+    #[serde(default)]
+    lessons: Vec<Lesson>,
 }
 
 pub struct Store {
     path: PathBuf,
     pub prs: BTreeMap<String, Pr>,
+    pub lessons: Vec<Lesson>,
 }
 
 impl Store {
     pub fn load(dir: PathBuf) -> Result<Self, String> {
         let path = dir.join("state.json");
-        let prs = match fs::read_to_string(&path) {
+        let file = match fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str::<StateFile>(&text)
-                .map_err(|e| format!("{} is not valid: {e}", path.display()))?
-                .prs,
-            Err(_) => BTreeMap::new(),
+                .map_err(|e| format!("{} is not valid: {e}", path.display()))?,
+            Err(_) => StateFile::default(),
         };
-        Ok(Store { path, prs })
+        Ok(Store { path, prs: file.prs, lessons: file.lessons })
     }
 
     pub fn save(&self) -> Result<(), String> {
         let dir = self.path.parent().unwrap_or(&self.path);
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let tmp = self.path.with_extension("tmp");
-        let file = StateFile { prs: self.prs.clone() };
+        let file = StateFile { prs: self.prs.clone(), lessons: self.lessons.clone() };
         let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
         fs::write(&tmp, text).map_err(|e| e.to_string())?;
         fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
+    }
+
+    /// Remember a finding that you marked not real (`add`), or forget it when you change your mind.
+    pub fn learn(&mut self, repo: &str, f: &Finding, add: bool) {
+        self.lessons.retain(|l| !(l.repo == repo && l.title == f.title));
+        if !add {
+            return;
+        }
+        self.lessons.push(Lesson { repo: repo.into(), title: f.title.clone(), summary: f.summary.clone(), at: now_iso() });
+        let count = self.lessons.iter().filter(|l| l.repo == repo).count();
+        if count > LESSONS_PER_REPO {
+            let oldest = self.lessons.iter().position(|l| l.repo == repo).expect("count > 0");
+            self.lessons.remove(oldest);
+        }
+    }
+
+    pub fn lessons_for(&self, repo: &str) -> Vec<Lesson> {
+        self.lessons.iter().filter(|l| l.repo == repo).cloned().collect()
     }
 
     pub fn upsert(&mut self, repo: &str, number: u64) -> &mut Pr {
@@ -414,8 +454,41 @@ fn norm_finding(raw: &Value, index: u32) -> Finding {
         line: number(raw, "line").unwrap_or(0),
         title: text(raw, "title"),
         summary: text(raw, "summary"),
+        category: text(raw, "category").to_lowercase(),
+        confidence: confidence(&text(raw, "confidence")),
         ..Default::default()
     }
+}
+
+fn confidence(raw: &str) -> String {
+    let raw = raw.to_lowercase();
+    if ["high", "medium", "low"].contains(&raw.as_str()) { raw } else { String::new() }
+}
+
+/// The overview block as Markdown: purpose, changed files, and a flow diagram.
+pub fn render_overview(v: &Value) -> String {
+    let mut out = String::new();
+    let purpose = text(v, "purpose");
+    if !purpose.is_empty() {
+        out.push_str(&format!("## What it does\n{purpose}\n\n"));
+    }
+    let files = list(v, "files");
+    if !files.is_empty() {
+        out.push_str("## Files\n");
+        for f in files {
+            out.push_str(&format!("- `{}`  {}\n", text(f, "path"), text(f, "change")));
+        }
+        out.push('\n');
+    }
+    let diagram = v.get("diagram").and_then(Value::as_str).unwrap_or("").trim_end();
+    if !diagram.trim().is_empty() {
+        out.push_str(&format!("## Flow\n```text\n{diagram}\n```\n\n"));
+    }
+    let risk = text(v, "risk");
+    if !risk.is_empty() {
+        out.push_str(&format!("## Look closely at\n{risk}\n"));
+    }
+    out.trim_end().to_string()
 }
 
 /// Replace the findings, but keep the user's decision and the explanation for the same finding.
@@ -428,6 +501,12 @@ pub fn merge_findings(old: &[Finding], new: &[Value]) -> Vec<Finding> {
             if let Some(prior) = old.iter().find(|p| p.id == f.id && p.path == f.path) {
                 f.decision = prior.decision;
                 f.explanation = prior.explanation.clone();
+                if f.category.is_empty() {
+                    f.category = prior.category.clone();
+                }
+                if f.confidence.is_empty() {
+                    f.confidence = prior.confidence.clone();
+                }
             }
             f
         })
@@ -460,6 +539,25 @@ pub fn apply_agent_json(pr: &mut Pr, data: &Value, kind: Kind) {
         pr.findings = merge_findings(&[], list(data, "findings"));
     } else if data.get("findings").is_some() {
         pr.findings = merge_findings(&pr.findings, list(data, "findings"));
+    }
+    if let Some(overview) = data.get("overview").filter(|v| v.is_object()) {
+        let text = render_overview(overview);
+        if !text.is_empty() {
+            pr.overview = text;
+        }
+    }
+    for meta in list(data, "finding_meta") {
+        let id = number(meta, "id");
+        if let Some(f) = pr.findings.iter_mut().find(|f| Some(f.id) == id) {
+            let category = text(meta, "category").to_lowercase();
+            if !category.is_empty() {
+                f.category = category;
+            }
+            let level = confidence(&text(meta, "confidence"));
+            if !level.is_empty() {
+                f.confidence = level;
+            }
+        }
     }
     let head = text(data, "head_sha");
     if data.get("drafts").is_some() {
@@ -655,5 +753,38 @@ mod tests {
         }
         assert_eq!(pr.transcript.len(), 60);
         assert_eq!(pr.transcript[0].text, "10");
+    }
+
+    #[test]
+    fn overview_and_finding_meta() {
+        let mut pr = Pr::new("o/r", 1);
+        pr.findings = vec![Finding { id: 2, title: "t".into(), ..Default::default() }];
+        let data = json!({
+            "overview": {"purpose": "Adds X.", "files": [{"path": "a.js", "change": "new helper"}], "diagram": "A ▶ B"},
+            "finding_meta": [{"id": 2, "category": "Bug", "confidence": "HIGH"}, {"id": 9, "category": "rule"}]
+        });
+        apply_agent_json(&mut pr, &data, Kind::Overview);
+        assert!(pr.overview.starts_with("## What it does\nAdds X."));
+        assert!(pr.overview.contains("- `a.js`  new helper"));
+        assert!(pr.overview.contains("```text\nA ▶ B\n```"));
+        assert_eq!((pr.findings[0].category.as_str(), pr.findings[0].confidence.as_str()), ("bug", "high"));
+    }
+
+    #[test]
+    fn lessons_add_remove_and_cap() {
+        let mut store = Store { path: PathBuf::from("/tmp/x"), prs: BTreeMap::new(), lessons: Vec::new() };
+        let f = |t: &str| Finding { title: t.into(), ..Default::default() };
+        store.learn("o/r", &f("a"), true);
+        store.learn("o/r", &f("a"), true);
+        store.learn("o/other", &f("b"), true);
+        assert_eq!(store.lessons_for("o/r").len(), 1);
+        store.learn("o/r", &f("a"), false);
+        assert!(store.lessons_for("o/r").is_empty());
+        for i in 0..40 {
+            store.learn("o/r", &f(&i.to_string()), true);
+        }
+        let kept = store.lessons_for("o/r");
+        assert_eq!(kept.len(), LESSONS_PER_REPO);
+        assert_eq!(kept[0].title, "10");
     }
 }

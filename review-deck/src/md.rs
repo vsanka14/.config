@@ -40,14 +40,17 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
 }
 
 /// A diff line: `+` green, `-` red, `@` dim, and the marked line (`▶`) bold on a dark background.
-fn diff_line(raw: &str, width: usize) -> Line<'static> {
-    let cut;
-    let raw = if raw.chars().count() > width && width > 1 {
-        cut = format!("{}…", raw.chars().take(width - 1).collect::<String>());
-        cut.as_str()
+/// `raw` cut to `width` columns, with `…` at the end when it is cut.
+fn cut(raw: &str, width: usize) -> String {
+    if raw.chars().count() > width && width > 1 {
+        format!("{}…", raw.chars().take(width - 1).collect::<String>())
     } else {
-        raw
-    };
+        raw.to_string()
+    }
+}
+
+fn diff_line(raw: &str, width: usize) -> Line<'static> {
+    let raw = &cut(raw, width);
     let style = match raw.chars().next() {
         Some('+') => Style::default().fg(Color::Green),
         Some('-') => Style::default().fg(Color::Red),
@@ -70,7 +73,8 @@ pub fn render(text: &str) -> Vec<Line<'static>> {
 }
 
 /// The lines, and the index of each line that starts a section: a heading, a rule, a diff, or a line that starts
-/// with bold text (for example `**Impact:**`). Diff lines longer than `width` are cut, so they do not wrap.
+/// with bold text (for example `**Impact:**`). Code and diff lines longer than `width` are cut, so diagrams and
+/// gutters do not wrap.
 pub fn render_marked(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<usize>) {
     let mut lines = Vec::new();
     let mut marks: Vec<usize> = Vec::new();
@@ -92,7 +96,7 @@ pub fn render_marked(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<usize
         } else if in_diff {
             lines.push(diff_line(raw, width));
         } else if in_code {
-            lines.push(Line::from(vec![Span::styled("▏ ", dim), Span::styled(raw.to_string(), Style::default().fg(Color::Cyan))]));
+            lines.push(Line::from(vec![Span::styled("▏ ", dim), Span::styled(cut(raw, width.saturating_sub(2)), Style::default().fg(Color::Cyan))]));
         } else if let Some(level) = trimmed.strip_prefix('#').map(|_| trimmed.chars().take_while(|c| *c == '#').count())
         {
             mark(lines.len());
@@ -141,6 +145,12 @@ mod tests {
         let lines = render("```diff\n+  120▶│ a\n-  119 │ b\n```\nafter");
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0].spans[0].content, "+  120▶");
+    }
+
+    #[test]
+    fn long_code_lines_are_cut() {
+        let (lines, _) = render_marked("```text\n┌──────────────┐\n```", 8);
+        assert_eq!(lines[0].width(), 8);
     }
 
     #[test]

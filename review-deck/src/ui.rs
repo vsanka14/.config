@@ -249,8 +249,9 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     f.render_widget(Paragraph::new(Line::from(spans)), title);
 
     let drafts = app.drafts_mode(pr);
-    let log = app.transcript || (pr.findings.is_empty() && pr.drafts.is_empty());
-    f.render_widget(steps_line(pr, drafts, log), steps);
+    let overview = app.overview_mode(pr);
+    let log = app.transcript || (!overview && pr.findings.is_empty() && pr.drafts.is_empty());
+    f.render_widget(steps_line(pr, overview, drafts, log), steps);
     f.render_widget(
         Line::from(vec![Span::styled("Next  ", dim().bold()), Span::styled(next_step(app, pr), Style::default().fg(Color::Yellow))]),
         next,
@@ -258,6 +259,9 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
 
     if log {
         scrolled(f, app, &transcript(pr), body);
+    } else if overview {
+        let text = if pr.overview.is_empty() { "The agent is writing the overview…" } else { &pr.overview };
+        scrolled(f, app, text, body);
     } else if drafts {
         drafts_view(f, app, pr, body);
     } else {
@@ -279,6 +283,8 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
         &[("t", "close log"), ("J/K", "scroll"), ("i", "chat"), ("esc", "back"), ("?", "all keys")]
     } else if log {
         &[("R", "review"), ("i", "chat"), ("A", "approve"), ("w", "browser"), ("esc", "back"), ("?", "all keys")]
+    } else if overview {
+        &[("j/k", "scroll"), ("}/{", "section"), ("enter", "findings"), ("i", "chat"), ("esc", "back"), ("?", "all keys")]
     } else if drafts {
         &[("j/k", "draft"), ("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("1", "findings"), ("J/K", "scroll"), ("esc", "back"), ("?", "all keys")]
     } else {
@@ -288,12 +294,13 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
 }
 
 /// The review steps. The current step is bright; a done step has a check mark.
-fn steps_line(pr: &Pr, drafts: bool, log: bool) -> Line<'static> {
+fn steps_line(pr: &Pr, overview: bool, drafts: bool, log: bool) -> Line<'static> {
     let decided = pr.findings.iter().filter(|x| x.decision != Decision::Undecided).count();
     let included = pr.drafts.iter().filter(|d| d.include).count();
     let posted = matches!(pr.status, Status::Posted | Status::Replied | Status::Updated | Status::Ready | Status::Approved);
     let steps = [
-        (format!("1 Findings  {decided}/{} decided", pr.findings.len()), !drafts && !log, !pr.findings.is_empty() && decided == pr.findings.len()),
+        ("0 Overview".to_string(), overview && !log, !pr.overview.is_empty()),
+        (format!("1 Findings  {decided}/{} decided", pr.findings.len()), !overview && !drafts && !log, !pr.findings.is_empty() && decided == pr.findings.len()),
         (format!("2 Drafts  {included}/{} included", pr.drafts.len()), drafts && !log, posted),
         (format!("3 Post  {}", if posted { pr.status.label() } else { "not yet" }), false, pr.status == Status::Approved),
     ];
@@ -334,6 +341,9 @@ fn next_step(app: &App, pr: &Pr) -> String {
         Status::Ready => return "The re-review found no problems. Press A to approve.".into(),
         Status::Posted => return "Your comments are posted. review-deck tells you about replies and new commits.".into(),
         _ => {}
+    }
+    if app.overview_mode(pr) {
+        return "Read what the PR does. Press enter for the findings.".into();
     }
     if pr.findings.is_empty() && pr.drafts.is_empty() {
         return if pr.transcript.is_empty() {
@@ -381,10 +391,18 @@ fn strip(label: String, marks: Vec<(&'static str, Style)>, current: usize) -> Li
 
 fn finding_card(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     let Some(x) = pr.findings.get(app.f_sel) else { return };
-    let heading = Line::from(vec![
-        Span::styled(format!("{} ", x.severity.label()), severity_style(x.severity).bold()),
-        Span::styled(x.title.clone(), Style::default().bold()),
-    ]);
+    let mut chips = vec![Span::styled(format!("{} ", x.severity.label()), severity_style(x.severity).bold())];
+    if !x.category.is_empty() {
+        chips.push(Span::styled("· ", dim()));
+        chips.push(Span::styled(format!("{} ", x.category), Style::default().fg(Color::Magenta)));
+    }
+    match x.confidence.as_str() {
+        "" => {}
+        "low" => chips.push(Span::styled("· low confidence ", Style::default().fg(Color::Yellow))),
+        level => chips.push(Span::styled(format!("· {level} confidence "), dim())),
+    }
+    chips.push(Span::styled(format!(" {}", x.title), Style::default().bold()));
+    let heading = Line::from(chips);
     let heading_h = (Paragraph::new(heading.clone()).wrap(Wrap { trim: false }).line_count(area.width) as u16).clamp(1, 3);
     let [strip_area, _, head, meta, _, tabs, _, content] = Layout::vertical([
         Constraint::Length(1),
@@ -432,13 +450,23 @@ fn finding_card(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
             Some(_) => "The PR does not show this line.".into(),
             None => "The code shows here when the PR worktree is ready.".into(),
         };
-        format!("{}\n\n{diff}", x.summary)
+        match in_short(&x.explanation) {
+            Some(short) => format!("**In short:** {short}\n\n{}\n\n{diff}", x.summary),
+            None => format!("{}\n\n{diff}", x.summary),
+        }
     } else if x.explanation.is_empty() {
         "No explanation yet. Press **e** and the agent explains this finding with an example.".into()
     } else {
         x.explanation.clone()
     };
     scrolled(f, app, &text, content);
+}
+
+/// The text under the `## In short` heading of an explanation.
+fn in_short(explanation: &str) -> Option<String> {
+    let rest = explanation.split_once("## In short")?.1;
+    let text = rest.split("\n#").next()?.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!text.is_empty()).then_some(text)
 }
 
 fn drafts_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
@@ -542,8 +570,9 @@ enter open · R review or re-review · r poll now · a add PR · w browser · X 
 f show all → need you → started → new · esc shows all again
 
 ## PR view
-The top line shows the steps: 1 Findings › 2 Drafts › 3 Post. The Next line tells you what to do now.
-1 findings · 2 drafts · j/k next or previous finding (or draft) · tab Problem ↔ Explanation
+Steps: 0 Overview › 1 Findings › 2 Drafts › 3 Post. The Next line tells you what to do.
+0 overview (asks the agent if there is none) · 1 findings · 2 drafts · j/k next or previous item
+tab Problem ↔ Explanation · x (not real) also stops later reviews of this repo from raising it
 J/K or ctrl-d/ctrl-u scroll · } { next or previous section · t log · esc back
 
 ## Review loop
@@ -565,7 +594,7 @@ fn modal_view(f: &mut Frame, modal: &Modal) {
     let area = f.area();
     match modal {
         Modal::Help => {
-            let rect = centered(area, 100, 28);
+            let rect = centered(area, 100, 30);
             f.render_widget(Clear, rect);
             let block = Block::bordered().border_type(BorderType::Rounded).title(" Keys ").border_style(dim());
             f.render_widget(Paragraph::new(md::render(HELP)).wrap(Wrap { trim: false }).block(block), rect);
@@ -592,5 +621,17 @@ fn modal_view(f: &mut Frame, modal: &Modal) {
                 .border_style(Style::default().fg(Color::Yellow));
             f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((*scroll, 0)).block(block), rect);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_short_reads_the_first_section() {
+        let text = "## In short\nSaving adds a button\nto shared posts.\n\n## Picture\n```text\na\n```";
+        assert_eq!(in_short(text).as_deref(), Some("Saving adds a button to shared posts."));
+        assert_eq!(in_short("no headings"), None);
     }
 }
