@@ -9,10 +9,14 @@ ENGINE=${AGENT_RADAR_BIN:-$CURRENT_DIR/bin/agent-radar}
   exit 1
 }
 
+# The value of a global option, or the fallback when the option is not set. An empty value stays empty.
 option() {
-  local name=$1 fallback=$2 value
-  value=$(tmux show-option -gqv "$name")
-  printf '%s' "${value:-$fallback}"
+  local name=$1 fallback=$2
+  if [ -n "$(tmux show-option -gq "$name")" ]; then
+    tmux show-option -gqv "$name"
+  else
+    printf '%s' "$fallback"
+  fi
 }
 
 shell_quote() {
@@ -96,6 +100,19 @@ for pair in "cycle-attention-key:M-u:attention" "cycle-next-key:M-n:next" "cycle
   key=$(option "@agent-radar-$name" "$default")
   [ -n "$key" ] && tmux bind-key -n "$key" run-shell -b "$engine_command cycle $direction '#{pane_id}'"
 done
+
+# Global keys that move between sessions in panel order: PREFIX1 to PREFIX9 go to that session number.
+for pair in "session-next-key:M->:next" "session-prev-key:M-<:prev"; do
+  IFS=: read -r name default direction <<<"$pair"
+  key=$(option "@agent-radar-$name" "$default")
+  [ -n "$key" ] && tmux bind-key -n "$key" run-shell -b "$engine_command session $direction '#{pane_id}'"
+done
+jump_prefix=$(option @agent-radar-session-jump-prefix 'M-')
+if [ -n "$jump_prefix" ]; then
+  for number in 1 2 3 4 5 6 7 8 9; do
+    tmux bind-key -n "$jump_prefix$number" run-shell -b "$engine_command session $number '#{pane_id}'"
+  done
+fi
 
 fragment='#{@agent-radar-status-text}'
 status_right=$(tmux show-option -gqv status-right)

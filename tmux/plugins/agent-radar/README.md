@@ -129,9 +129,9 @@ Options:
 - `@agent-radar-new-session`: the shell command that makes a session. `$1` is the name and `$2` is the folder
   (default `tmux new-session -ds "$1" -c "$2"`).
 
-## Agent keys
+## Agent and session keys
 
-These keys move between agents without the panel:
+These keys move between agents and sessions without the panel:
 
 - `M-u`: go to the next agent that needs you. Awaiting agents come first, longest waiting first, then done
   agents. A visit acknowledges a done agent, so repeated presses empty the list.
@@ -140,6 +140,13 @@ These keys move between agents without the panel:
 If no agent is available, tmux shows a short message. Set `@agent-radar-cycle-attention-key`,
 `@agent-radar-cycle-next-key`, or `@agent-radar-cycle-prev-key` to change a key, or to an empty value to not bind it.
 The command is `agent-radar cycle <attention|next|prev> PANE_ID`.
+
+- `M-1` to `M-9`: go to the session with that number in the panel.
+- `M->` and `M-<`: go to the next or previous session, in panel order. They wrap.
+
+Set `@agent-radar-session-jump-prefix` (default `M-`), `@agent-radar-session-next-key`, or
+`@agent-radar-session-prev-key` to change the keys, or to an empty value to not bind them.
+The command is `agent-radar session <next|prev|NUMBER> PANE_ID`.
 
 ## Copilot hook
 
@@ -173,6 +180,7 @@ agent-radar hook [EVENT]                       read a Copilot hook event on stdi
 agent-radar setup install|doctor               install or check the Copilot hook
 agent-radar panel                              open the agents panel; AGENT_RADAR_PANE names the target pane
 agent-radar cycle next|prev|attention PANE_ID  go to another agent
+agent-radar session next|prev|NUMBER PANE_ID   go to another session, in panel order
 ```
 
 External consumers use these commands. They do not scan panes or compute status precedence again.

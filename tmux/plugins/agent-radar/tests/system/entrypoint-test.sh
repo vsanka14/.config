@@ -16,10 +16,15 @@ shift
 
 case "$command" in
   show-option)
+    flags=$1
     while [ $# -gt 1 ]; do shift; done
     name=$1
     key=$(printf '%s' "$name" | tr -c '[:alnum:]_-' '_')
-    [ -f "$state/$key" ] && cat "$state/$key"
+    [ -f "$state/$key" ] || exit 0
+    case "$flags" in
+      *v*) cat "$state/$key" ;;
+      *) printf '%s "%s"\n' "$name" "$(cat "$state/$key")" ;;
+    esac
     exit 0
     ;;
   set-option)
@@ -74,6 +79,27 @@ grep -Eq -- '^-n M-Space display-popup .* -w 60 .*AGENT_RADAR_SEARCH=0 ' "$temp_
     printf 'not ok - the agents panel binding was not configured\n' >&2
     exit 1
   }
+
+for key in M-1 M-9; do
+  grep -Fq -- "-n $key run-shell -b " "$temp_dir/state/bindings" || {
+    printf 'not ok - the %s session key was not configured\n' "$key" >&2
+    exit 1
+  }
+done
+grep -Fq -- "session next '#{pane_id}'" "$temp_dir/state/bindings" &&
+  grep -Fq -- "session prev '#{pane_id}'" "$temp_dir/state/bindings" || {
+  printf 'not ok - the session next and previous keys were not configured\n' >&2
+  exit 1
+}
+
+# An empty key option must not bind the key.
+rm "$temp_dir/state/bindings"
+printf '' >"$temp_dir/state/_agent-radar-session-jump-prefix"
+run_entrypoint
+! grep -Fq -- '-n M-1 ' "$temp_dir/state/bindings" || {
+  printf 'not ok - an empty session jump prefix still bound keys\n' >&2
+  exit 1
+}
 
 for hook in after-select-pane after-select-window client-session-changed pane-focus-in; do
   grep -Fq -- "$hook" "$temp_dir/state/hooks" &&

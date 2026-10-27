@@ -1,4 +1,4 @@
-use agent_radar::boundary::{self, Config, Cycle, RowMode};
+use agent_radar::boundary::{self, Config, Cycle, RowMode, SessionMove};
 use std::env;
 use std::io;
 use std::process::ExitCode;
@@ -14,6 +14,7 @@ enum Command {
     SetupDoctor,
     Panel,
     Cycle(Cycle, String),
+    Session(SessionMove, String),
 }
 
 const USAGE: &str = "usage: agent-radar <command>
@@ -24,7 +25,8 @@ const USAGE: &str = "usage: agent-radar <command>
   hook [EVENT]                       read a Copilot hook event on stdin
   setup install|doctor               install or check the Copilot hook
   panel                              open the agents panel
-  cycle next|prev|attention PANE_ID  go to another agent";
+  cycle next|prev|attention PANE_ID  go to another agent
+  session next|prev|NUMBER PANE_ID   go to another session, in panel order";
 
 fn parse_command(args: &[String]) -> Result<Command, String> {
     match args {
@@ -45,6 +47,10 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
         [command, cycle, pane] if command == "cycle" => match Cycle::parse(cycle) {
             Some(cycle) if boundary::valid_pane_id(pane) => Ok(Command::Cycle(cycle, pane.clone())),
             _ => Err("usage: agent-radar cycle <next|prev|attention> PANE_ID".into()),
+        },
+        [command, to, pane] if command == "session" => match SessionMove::parse(to) {
+            Some(to) if boundary::valid_pane_id(pane) => Ok(Command::Session(to, pane.clone())),
+            _ => Err("usage: agent-radar session <next|prev|NUMBER> PANE_ID".into()),
         },
         _ => Err(USAGE.into()),
     }
@@ -86,6 +92,7 @@ fn dispatch(command: Command, config: &Config) -> Result<(), String> {
         }
         Command::Panel => boundary::panel(config),
         Command::Cycle(cycle, pane) => boundary::cycle(config, cycle, &pane),
+        Command::Session(to, pane) => boundary::session(config, to, &pane),
         Command::SetupDoctor => {
             let (output, ok) = boundary::doctor_default(config)?;
             println!("{output}");
@@ -132,6 +139,11 @@ mod tests {
             Ok(Command::Cycle(Cycle::Attention, "%3".into()))
         );
         assert!(parse_command(&["cycle".into(), "up".into(), "%3".into()]).is_err());
+        assert_eq!(
+            parse_command(&["session".into(), "3".into(), "%1".into()]),
+            Ok(Command::Session(SessionMove::Go(3), "%1".into()))
+        );
+        assert!(parse_command(&["session".into(), "0".into(), "%1".into()]).is_err());
         assert!(parse_command(&["cycle".into(), "next".into(), "3".into()]).is_err());
         assert_eq!(
             parse_command(&["refresh".into(), "--notify".into()]),

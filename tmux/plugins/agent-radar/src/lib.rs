@@ -23,7 +23,7 @@ pub mod boundary {
     pub use crate::config::Config;
     pub use crate::hooks::hook;
     pub use crate::notify::notification_text;
-    pub use crate::panel::{cycle, poke as panel_poke, run as panel, Cycle};
+    pub use crate::panel::{cycle, poke as panel_poke, run as panel, session, Cycle, SessionMove};
     pub use crate::refresh::refresh;
     pub use crate::scan::{rows_text, RowMode};
     pub use crate::setup::{doctor_default, install_default};

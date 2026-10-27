@@ -29,6 +29,7 @@ for test in \
   navigation-test.sh \
   panel-test.sh \
   cycle-test.sh \
+  session-test.sh \
   boundary-test.sh
 do
   printf '\n== %s ==\n' "$test"
