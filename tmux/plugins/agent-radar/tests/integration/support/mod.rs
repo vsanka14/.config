@@ -377,24 +377,14 @@ impl<'a> StatusBar<'a> {
         Self(value)
     }
 
-    pub fn has_icon_color(&self, color: &str) -> bool {
-        self.0
-            .starts_with(&format!("#[fg={color},bg=#24283b,bold] "))
-    }
-
-    pub fn has_pane(&self, target: &str, color: &str, completed: bool) -> bool {
-        let label = if completed {
-            format!("✓{target} ")
-        } else {
-            format!("{target} ")
-        };
-        self.0.contains(&format!("#[fg={color},bold]{label}"))
-            || self.0.contains(&format!("#[fg={color},nobold]{label}"))
+    /// Only the numbered sessions: no icon and no pane cells such as `1.2`.
+    pub fn has_only_sessions(&self) -> bool {
+        !self.0.contains('.')
     }
 
     pub fn has_current_session(&self, label: &str, color: &str) -> bool {
         self.0
-            .contains(&format!("#[fg=#050505,bg={color},bold] {label} #[default]"))
+            .contains(&format!("#[fg={color},bg=#292e42,bold] {label} #[default]"))
     }
 
     pub fn has_session_signal(&self, label: &str, color: &str) -> bool {

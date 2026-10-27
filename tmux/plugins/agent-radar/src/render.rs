@@ -100,18 +100,6 @@ pub(crate) fn age(now: i64, since: i64) -> String {
     }
 }
 
-pub fn pill_cell(status: Status, pane_target: &str, theme: &RadarConfig) -> String {
-    match status {
-        Status::Awaiting => format!("#[fg={},bold]{} ", theme.color_awaiting, pane_target),
-        Status::Working => format!("#[fg={},bold]{} ", theme.color_working, pane_target),
-        Status::Done => format!("#[fg={},bold]✓{} ", theme.color_done, pane_target),
-        Status::Idle => format!("#[fg={},nobold]{} ", theme.color_idle, pane_target),
-        Status::Unknown | Status::Removed => {
-            format!("#[fg={},nobold]{} ", theme.color_muted, pane_target)
-        }
-    }
-}
-
 pub fn badge_color(priority: SessionPriority, is_current: bool, theme: &RadarConfig) -> &str {
     match priority {
         SessionPriority::Awaiting => &theme.color_awaiting,
@@ -150,34 +138,6 @@ pub(crate) fn render_status(
     rows: &[PaneRow],
 ) -> String {
     let priorities = session_priorities(rows);
-    let mut current_rows: Vec<_> = rows.iter().filter(|row| row.session == current).collect();
-    current_rows.sort_by_key(|row| {
-        (
-            row.window_index.parse::<u64>().unwrap_or(u64::MAX),
-            row.pane_index.parse::<u64>().unwrap_or(u64::MAX),
-        )
-    });
-    let pill: String = current_rows
-        .into_iter()
-        .map(|row| {
-            pill_cell(
-                row.status,
-                row.target().split_once(':').map_or("", |value| value.1),
-                theme,
-            )
-        })
-        .collect();
-    let pill = if pill.is_empty() {
-        format!(
-            "#[fg={},bg={},bold]   #[bg={},nobold]",
-            theme.color_dim, theme.color_pill_bg, theme.color_status_bg
-        )
-    } else {
-        format!(
-            "#[fg={},bg={},bold]   {pill}#[bg={},nobold]",
-            theme.color_accent, theme.color_pill_bg, theme.color_status_bg
-        )
-    };
     let radar = if sessions.len() > 1 {
         sessions
             .iter()
@@ -198,8 +158,8 @@ pub(crate) fn render_status(
                 if is_current {
                     format!(
                         "#[fg={},bg={},bold] {} #[default] ",
-                        theme.color_status_bg,
                         badge_color(priority, is_current, theme),
+                        theme.color_pill_bg,
                         label,
                     )
                 } else if signal {
@@ -216,15 +176,11 @@ pub(crate) fn render_status(
     } else {
         String::new()
     };
-    format!(
-        "{}{}#[default]",
-        pill,
-        if radar.is_empty() {
-            radar
-        } else {
-            format!(" {radar}")
-        }
-    )
+    if radar.is_empty() {
+        radar
+    } else {
+        format!("{radar}#[default]")
+    }
 }
 
 pub fn truncate_utf8_bytes(value: &str, limit: usize) -> &str {

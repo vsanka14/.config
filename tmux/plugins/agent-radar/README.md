@@ -47,8 +47,8 @@ set -g @agent-radar-state-dir '/absolute/path/to/agent-radar'
 ```
 
 Colors are configurable through the `@agent-radar-color-*` options defined in
-`agent-radar.tmux`. A current session with no Copilot panes keeps a dim,
-icon-only pill so the status affordance remains stable across session switches.
+`agent-radar.tmux`. The status fragment shows only the numbered sessions, coloured by
+agent status. The current session is a badge on `@agent-radar-color-pill-bg`.
 Completed panes remain `done` in the tmux status bar and popup until their next
 lifecycle event or until the pane is visited. The popup sorts rows by status
 when it opens. Live updates keep that order and add new panes at the end.
@@ -66,7 +66,7 @@ layouts. It shows the current session first: its number and name in green, and i
 pane, and age. One line below sums up the other sessions with status counts (for example
 `▸ 3 other sessions ●2 ⠋1`). Press `o` to show one line for each other session that has agents. Press `o` again to
 show every session and its agents. The level is kept in `@agent-radar-sidebar-expand`. The panel updates live while
-it is open.
+it is open, but the order of agents and sessions does not change; new ones go at the end.
 
 All rows use one grid: the session number is at the left edge, session names and agent icons align in one column,
 and agent titles align in the next column.
@@ -96,14 +96,15 @@ The panel is 60 columns wide (`@agent-radar-sidebar-width`). Set `@agent-radar-s
 `M-s` opens the same panel ready to type, in the centre of the client (80 columns by 60%,
 `@agent-radar-search-width` and `@agent-radar-search-height`). Press `/` in the `M-Space` panel to search there. The
 list shows every session in creation order (the numbers match `M-1`–`M-9`). Type words to keep only the sessions
-whose name or agent titles contain all of them. Matching agents show below their session. Project folders that have
+whose name or agent titles contain all of them. Agents are hidden until you press `Tab`. Project folders that have
 no session show after the sessions.
 
 - Type to search. `Ctrl-u`: clear. `Ctrl-w`: delete a word. `Backspace` on an empty query: back to the agents.
 - `Ctrl-n`/`Ctrl-p`, `Ctrl-j`/`Ctrl-k`, or arrows: move.
 - `Enter`: jump to the session or agent, or make a session for the project folder. The panel closes.
 - `1`–`9` with an empty query: jump to that session. `?` with an empty query: zen view on or off.
-- `Tab`: show all agents of each listed session, or only the matching agents.
+- `Tab`: cycle the agents below each listed session: none (the default), only the matching agents, or all agents.
+  With none, a session still shows when one of its agents matches.
 - `Ctrl-x`: kill the selected session.
 - `Esc`: back to the agents (close if the panel opened with `M-s`). `M-Space`, `M-s`, or `Ctrl-c`: close.
 

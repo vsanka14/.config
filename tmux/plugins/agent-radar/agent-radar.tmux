@@ -42,7 +42,7 @@ set_default @agent-radar-color-idle '#9ece6a'
 set_default @agent-radar-color-accent '#7dcfff'
 set_default @agent-radar-color-muted '#565f89'
 set_default @agent-radar-color-dim '#414868'
-set_default @agent-radar-color-pill-bg '#24283b'
+set_default @agent-radar-color-pill-bg '#292e42'
 set_default @agent-radar-color-status-bg '#050505'
 tmux set-option -gu @agent-radar-use-shell 2>/dev/null || true
 
@@ -58,7 +58,7 @@ engine_env="$engine_env AGENT_RADAR_COLOR_IDLE=$(shell_quote "$(option @agent-ra
 engine_env="$engine_env AGENT_RADAR_COLOR_ACCENT=$(shell_quote "$(option @agent-radar-color-accent '#7dcfff')")"
 engine_env="$engine_env AGENT_RADAR_COLOR_MUTED=$(shell_quote "$(option @agent-radar-color-muted '#565f89')")"
 engine_env="$engine_env AGENT_RADAR_COLOR_DIM=$(shell_quote "$(option @agent-radar-color-dim '#414868')")"
-engine_env="$engine_env AGENT_RADAR_COLOR_PILL_BG=$(shell_quote "$(option @agent-radar-color-pill-bg '#24283b')")"
+engine_env="$engine_env AGENT_RADAR_COLOR_PILL_BG=$(shell_quote "$(option @agent-radar-color-pill-bg '#292e42')")"
 engine_env="$engine_env AGENT_RADAR_COLOR_STATUS_BG=$(shell_quote "$(option @agent-radar-color-status-bg '#050505')")"
 engine_command="$engine_env $(shell_quote "$ENGINE")"
 tmux set-option -gq @agent-radar-runtime-command "$engine_command"

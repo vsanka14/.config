@@ -21,8 +21,8 @@ pub use model::{Flash, FlashKind, PaneRow, PaneState, SessionPriority, Status, S
 pub use notify::{notification_records, notification_text, NotificationRecord};
 pub use refresh::refresh;
 pub use render::{
-    badge_color, clean_field, clean_title, pill_cell, radar_label, status_label,
-    truncate_utf8_bytes, COPILOT_TITLE_SUFFIX,
+    badge_color, clean_field, clean_title, radar_label, status_label, truncate_utf8_bytes,
+    COPILOT_TITLE_SUFFIX,
 };
 pub use scan::{effective_status, rows, rows_text, RowMode};
 pub use setup::{descriptor, doctor, doctor_default, install, install_default};

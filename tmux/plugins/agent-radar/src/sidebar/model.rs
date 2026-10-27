@@ -181,6 +181,37 @@ impl Snapshot {
         agents
     }
 
+    /// Puts the agents in `order` first, in that order; new agents follow in engine order.
+    /// Returns the order to keep for the next snapshot.
+    pub fn keep_agent_order(&mut self, order: &[String]) -> Vec<String> {
+        let rank = |pane: &str| order.iter().position(|id| id == pane).unwrap_or(usize::MAX);
+        self.agents.sort_by_key(|agent| rank(&agent.pane_id));
+        self.agents
+            .iter()
+            .map(|agent| agent.pane_id.clone())
+            .collect()
+    }
+
+    /// The other sessions most-needing-attention first; on later snapshots the sessions
+    /// in `order` keep their place and new ones follow.
+    pub fn keep_session_order(&self, order: &[String]) -> Vec<String> {
+        let mut sessions: Vec<_> = self.sessions.iter().collect();
+        sessions.sort_by_key(|session| {
+            (
+                order
+                    .iter()
+                    .position(|name| *name == session.name)
+                    .unwrap_or(usize::MAX),
+                session.status.map_or(u8::MAX, attention),
+                session.number,
+            )
+        });
+        sessions
+            .into_iter()
+            .map(|session| session.name.clone())
+            .collect()
+    }
+
     pub fn current_session(&self) -> Option<&SessionEntry> {
         self.sessions.iter().find(|session| session.current)
     }
@@ -321,6 +352,31 @@ mod tests {
             Some("%1")
         );
         assert_eq!(snapshot.agents[0].title, "%1 task");
+    }
+
+    #[test]
+    fn open_panel_keeps_agent_and_session_order_when_statuses_change() {
+        let sessions = vec!["api".to_owned(), "web".to_owned(), "notes".to_owned()];
+        let first = vec![
+            row("%3", "web", "1", "1", Status::Awaiting),
+            row("%1", "api", "1", "1", Status::Working),
+        ];
+        let mut snapshot = build(&first, &sessions, &panes(), None, 0, |_| None);
+        let agents = snapshot.keep_agent_order(&[]);
+        let order = snapshot.keep_session_order(&[]);
+        assert_eq!(agents, ["%3", "%1"]);
+        assert_eq!(order, ["web", "api", "notes"]);
+
+        // %1 now needs the user and a new agent %2 appears: the old rows stay put.
+        let second = vec![
+            row("%1", "api", "1", "1", Status::Awaiting),
+            row("%2", "notes", "1", "1", Status::Awaiting),
+            row("%3", "web", "1", "1", Status::Idle),
+        ];
+        let mut snapshot = build(&second, &sessions, &panes(), None, 0, |_| None);
+        assert_eq!(snapshot.keep_agent_order(&agents), ["%3", "%1", "%2"]);
+        assert_eq!(snapshot.keep_session_order(&order), ["web", "api", "notes"]);
+        assert_eq!(snapshot.agents[1].status, Status::Awaiting);
     }
 
     #[test]

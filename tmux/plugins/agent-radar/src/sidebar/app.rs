@@ -27,6 +27,8 @@ struct App {
     new_session: String,
     /// The popup opened in search mode, so leaving search closes it.
     search_only: bool,
+    /// Agent order, fixed while the panel is open so rows do not move under the cursor.
+    agent_order: Vec<String>,
 }
 
 /// Scans tmux and the process table on a background thread, so keys never wait for them.
@@ -114,6 +116,8 @@ enum Flow {
 impl App {
     fn apply(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
+        self.agent_order = self.snapshot.keep_agent_order(&self.agent_order);
+        self.state.session_order = self.snapshot.keep_session_order(&self.state.session_order);
         self.snapshot.projects.clone_from(&self.projects);
         self.keep_selection();
     }
@@ -280,7 +284,7 @@ impl App {
             KeyCode::Down => self.step(1),
             KeyCode::Up => self.step(-1),
             KeyCode::Tab => {
-                self.state.search_agents = !self.state.search_agents;
+                self.state.search_agents = self.state.search_agents.next();
                 self.keep_selection();
             }
             KeyCode::Enter if self.state.selected.is_some() => {
@@ -448,6 +452,7 @@ pub fn run(config: &Config) -> Result<(), String> {
         projects,
         new_session: or(new_session, DEFAULT_NEW_SESSION),
         search_only,
+        agent_order: Vec::new(),
         palette: Palette::from_theme(&config.theme),
         tmux,
         snapshot: Snapshot::default(),

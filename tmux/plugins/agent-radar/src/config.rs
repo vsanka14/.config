@@ -25,7 +25,7 @@ impl Default for RadarConfig {
             color_accent: "#7dcfff".into(),
             color_muted: "#565f89".into(),
             color_dim: "#414868".into(),
-            color_pill_bg: "#24283b".into(),
+            color_pill_bg: "#292e42".into(),
             color_status_bg: "#050505".into(),
         }
     }

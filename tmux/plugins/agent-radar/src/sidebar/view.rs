@@ -147,6 +147,28 @@ impl Expand {
     }
 }
 
+/// Which agents search lists below each session.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SearchAgents {
+    /// No agents. A session still shows when one of its agents matches.
+    #[default]
+    None,
+    /// Only the matching agents.
+    Matching,
+    /// Every agent of each listed session.
+    All,
+}
+
+impl SearchAgents {
+    pub const fn next(self) -> Self {
+        match self {
+            Self::None => Self::Matching,
+            Self::Matching => Self::All,
+            Self::All => Self::None,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct ViewState {
     pub sort: Sort,
@@ -159,12 +181,14 @@ pub struct ViewState {
     pub focused: bool,
     /// Hide the branch, the rule, and the key hints.
     pub zen: bool,
-    /// Search lists every agent of each listed session, not only the matching ones.
-    pub search_agents: bool,
+    /// Which agents search lists below each session.
+    pub search_agents: SearchAgents,
     /// Scroll the selection into view on the next render.
     pub reveal: bool,
     pub scroll: usize,
     pub frame: usize,
+    /// The order of the other sessions, fixed while the panel is open; empty means by attention.
+    pub session_order: Vec<String>,
 }
 
 enum Row<'a> {
@@ -254,6 +278,11 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
         .collect();
     others.sort_by_key(|session| {
         (
+            state
+                .session_order
+                .iter()
+                .position(|name| *name == session.name)
+                .unwrap_or(usize::MAX),
             session.status.map_or(u8::MAX, model::attention),
             session.number,
         )
@@ -316,27 +345,28 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
     rows
 }
 
-/// Search mode: every session in creation order with its matching agents, then project folders without a session.
-fn search_rows<'a>(snapshot: &'a Snapshot, query: &str, all_agents: bool) -> Vec<Row<'a>> {
+/// Search mode: every matching session in creation order, with the agents that `shown` asks for, then project
+/// folders without a session.
+fn search_rows<'a>(snapshot: &'a Snapshot, query: &str, shown: SearchAgents) -> Vec<Row<'a>> {
     let mut rows = Vec::new();
+    let typed = !query.trim().is_empty();
     for session in &snapshot.sessions {
         let agents = || snapshot.agents.iter().filter(|a| a.session == session.name);
-        let hits: Vec<_> = if query.trim().is_empty() {
-            if all_agents {
-                agents().collect()
-            } else {
-                Vec::new()
-            }
-        } else {
-            agents()
-                .filter(|a| all_agents || projects::matches(query, &a.title))
-                .collect()
-        };
-        if hits.is_empty() && !projects::matches(query, &session.name) {
+        let agent_hit = typed && agents().any(|a| projects::matches(query, &a.title));
+        if !agent_hit && !projects::matches(query, &session.name) {
             continue;
         }
         rows.push(Row::Session(session, counts(agents())));
-        rows.extend(hits.into_iter().map(Row::Agent));
+        match shown {
+            SearchAgents::None => {}
+            SearchAgents::Matching if typed => rows.extend(
+                agents()
+                    .filter(|a| projects::matches(query, &a.title))
+                    .map(Row::Agent),
+            ),
+            SearchAgents::Matching => {}
+            SearchAgents::All => rows.extend(agents().map(Row::Agent)),
+        }
     }
     // Folders join the list only after the user types, as in a launcher.
     if !query.trim().is_empty() {
@@ -1106,10 +1136,13 @@ mod tests {
             vec![Item::Session("api".into()), Item::Session("notes".into())]
         );
         state.search = Some("SIDEBAR".into());
+        assert_eq!(items(&snapshot, &state), vec![Item::Session("api".into())]);
+        state.search_agents = SearchAgents::Matching;
         assert_eq!(
             items(&snapshot, &state),
             vec![Item::Session("api".into()), Item::Agent("%1".into())]
         );
+        state.search_agents = SearchAgents::None;
         state.search = Some("app".into());
         assert_eq!(
             items(&snapshot, &state),
