@@ -5,6 +5,7 @@ use super::projects::{self, Project};
 use super::view::{self, Expand, Item, Palette, ViewState};
 use crate::{epoch_now, rows, Config, RowMode, Status, Tmux};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 const RESCAN: Duration = Duration::from_secs(2);
@@ -17,9 +18,7 @@ const DEFAULT_PROJECTS: &str = "~/code/*";
 const DEFAULT_NEW_SESSION: &str = r#"tmux new-session -ds "$1" -c "$2""#;
 
 struct App {
-    config: Config,
     tmux: Tmux,
-    me: Option<String>,
     snapshot: Snapshot,
     state: ViewState,
     palette: Palette,
@@ -30,6 +29,82 @@ struct App {
     search_only: bool,
 }
 
+/// Scans tmux and the process table on a background thread, so keys never wait for them.
+struct Scanner {
+    wake: mpsc::Sender<()>,
+    results: mpsc::Receiver<Result<Snapshot, String>>,
+}
+
+impl Scanner {
+    fn spawn(mut config: Config, tmux: Tmux, me: Option<String>) -> Self {
+        let (wake, wakes) = mpsc::channel();
+        let (send, results) = mpsc::channel();
+        std::thread::spawn(move || loop {
+            if send.send(scan(&mut config, &tmux, me.as_deref())).is_err() {
+                return;
+            }
+            match wakes.recv_timeout(RESCAN) {
+                Ok(()) | Err(RecvTimeoutError::Timeout) => while wakes.try_recv().is_ok() {},
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        });
+        Self { wake, results }
+    }
+
+    fn rescan(&self) {
+        let _ = self.wake.send(());
+    }
+
+    fn first(&self) -> Result<Snapshot, String> {
+        self.results
+            .recv()
+            .map_err(|error| error.to_string())
+            .and_then(|result| result)
+    }
+
+    fn latest(&self) -> Option<Result<Snapshot, String>> {
+        self.results.try_iter().last()
+    }
+}
+
+/// One scan: the agent rows (tmux and ps) run in parallel with the session and pane lists.
+fn scan(config: &mut Config, tmux: &Tmux, me: Option<&str>) -> Result<Snapshot, String> {
+    if !config.now_overridden {
+        config.now = epoch_now();
+    }
+    let config = &*config;
+    let (rows, lists) = std::thread::scope(|scope| {
+        let rows = scope.spawn(|| rows(config, RowMode::Full).map_err(|error| error.to_string()));
+        let lists = tmux.sessions().and_then(|sessions| {
+            let panes = tmux.output(&["list-panes", "-a", "-F", PANE_INFO_FORMAT])?;
+            Ok((sessions, model::parse_pane_info(&panes)))
+        });
+        let rows = rows
+            .join()
+            .unwrap_or_else(|_| Err("the scan thread failed".to_owned()));
+        (rows, lists.map_err(|error| error.to_string()))
+    });
+    let (rows, (sessions, panes)) = (rows?, lists?);
+    Ok(model::build(
+        &rows,
+        &sessions,
+        &panes,
+        me,
+        config.now,
+        |path| git::branch(std::path::Path::new(path)),
+    ))
+}
+
+/// Reads the panel options with one tmux call. An empty value means the default.
+fn read_options<const N: usize>(tmux: &Tmux, names: [&str; N]) -> [String; N] {
+    let format = names.map(|name| format!("#{{{name}}}")).join("\t");
+    let output = tmux
+        .output(&["display-message", "-p", &format])
+        .unwrap_or_default();
+    let mut values = output.trim_end_matches('\n').split('\t');
+    std::array::from_fn(|_| values.next().unwrap_or_default().trim().to_owned())
+}
+
 enum Flow {
     Continue,
     Rescan,
@@ -37,28 +112,10 @@ enum Flow {
 }
 
 impl App {
-    fn collect(&mut self) -> Result<(), String> {
-        if !self.config.now_overridden {
-            self.config.now = epoch_now();
-        }
-        let rows = rows(&self.config, RowMode::Full).map_err(|error| error.to_string())?;
-        let sessions = self.tmux.sessions().map_err(|error| error.to_string())?;
-        let panes = self
-            .tmux
-            .output(&["list-panes", "-a", "-F", PANE_INFO_FORMAT])
-            .map_err(|error| error.to_string())?;
-        let panes = model::parse_pane_info(&panes);
-        self.snapshot = model::build(
-            &rows,
-            &sessions,
-            &panes,
-            self.me.as_deref(),
-            self.config.now,
-            |path| git::branch(std::path::Path::new(path)),
-        );
+    fn apply(&mut self, snapshot: Snapshot) {
+        self.snapshot = snapshot;
         self.snapshot.projects.clone_from(&self.projects);
         self.keep_selection();
-        Ok(())
     }
 
     /// Drops a selection whose item vanished, and seeds one when focus arrives.
@@ -363,46 +420,46 @@ fn target_pane(tmux: &Tmux) -> Option<String> {
 
 pub fn run(config: &Config) -> Result<(), String> {
     let tmux = Tmux::new(config.tmux.clone());
-    let sort = tmux
-        .output(&["show-option", "-gqv", SORT_OPTION])
-        .map(|value| Sort::parse(&value))
-        .unwrap_or_default();
-    let expand = tmux
-        .output(&["show-option", "-gqv", EXPAND_OPTION])
-        .map(|value| Expand::parse(&value))
-        .unwrap_or_default();
-    let option = |name: &str, default: &str| {
-        tmux.output(&["show-option", "-gqv", name])
-            .ok()
-            .map(|value| value.trim().to_owned())
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| default.to_owned())
+    let me = target_pane(&tmux);
+    let scanner = Scanner::spawn(config.clone(), tmux.clone(), me);
+    let [sort, expand, projects, new_session, zen] = read_options(
+        &tmux,
+        [
+            SORT_OPTION,
+            EXPAND_OPTION,
+            PROJECTS_OPTION,
+            NEW_SESSION_OPTION,
+            ZEN_OPTION,
+        ],
+    );
+    let or = |value: String, default: &str| {
+        if value.is_empty() {
+            default.to_owned()
+        } else {
+            value
+        }
     };
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
-    let projects = projects::discover(&option(PROJECTS_OPTION, DEFAULT_PROJECTS), &home);
-    let new_session = option(NEW_SESSION_OPTION, DEFAULT_NEW_SESSION);
-    let zen = option(ZEN_OPTION, "on") != "off";
+    let projects = projects::discover(&or(projects, DEFAULT_PROJECTS), &home);
     let search_only = std::env::var("AGENT_RADAR_SEARCH").is_ok_and(|value| value == "1");
     let mut app = App {
         projects,
-        new_session,
+        new_session: or(new_session, DEFAULT_NEW_SESSION),
         search_only,
         palette: Palette::from_theme(&config.theme),
-        config: config.clone(),
-        me: target_pane(&tmux),
         tmux,
         snapshot: Snapshot::default(),
         state: ViewState {
-            sort,
-            expand,
+            sort: Sort::parse(&sort),
+            expand: Expand::parse(&expand),
             focused: true,
-            zen,
+            zen: zen != "off",
             ..ViewState::default()
         },
     };
-    app.collect()?;
+    app.apply(scanner.first()?);
     if search_only {
         app.set_search(Some(String::new()));
     }
@@ -410,7 +467,6 @@ pub fn run(config: &Config) -> Result<(), String> {
 
     let mut terminal = ratatui::init();
     let started = Instant::now();
-    let mut scanned = Instant::now();
     let result = loop {
         app.state.frame = (started.elapsed().as_millis() / 100) as usize;
         let snapshot = &app.snapshot;
@@ -431,7 +487,7 @@ pub fn run(config: &Config) -> Result<(), String> {
         match event::poll(timeout) {
             Ok(true) => match event::read() {
                 Ok(Event::Key(key)) => flow = app.key(key),
-                Ok(Event::Resize(..)) => flow = Flow::Rescan,
+                Ok(Event::Resize(..)) => {}
                 Ok(_) => {}
                 Err(error) => break Err(error.to_string()),
             },
@@ -442,11 +498,13 @@ pub fn run(config: &Config) -> Result<(), String> {
             break Ok(());
         }
         let woken = listener.as_ref().is_some_and(Listener::take);
-        if matches!(flow, Flow::Rescan) || woken || scanned.elapsed() >= RESCAN {
-            scanned = Instant::now();
-            if let Err(error) = app.collect() {
-                break Err(error);
-            }
+        if matches!(flow, Flow::Rescan) || woken {
+            scanner.rescan();
+        }
+        match scanner.latest() {
+            Some(Ok(snapshot)) => app.apply(snapshot),
+            Some(Err(error)) => break Err(error),
+            None => {}
         }
     };
     ratatui::restore();
