@@ -75,17 +75,6 @@ rows() {
 }
 
 case $1 in
-    # Save each session's M-1…M-9 number in @session-number for the status bar.
-    number)
-        load_sessions
-        args=()
-        for i in "${!sessions[@]}"; do
-            (( i )) && args+=(\;)
-            args+=(set-option -t "=${sessions[i]}:" @session-number "$((i + 1))")
-        done
-        (( ${#args[@]} )) && tmux "${args[@]}" 2>/dev/null
-        exit 0
-        ;;
     go)
         load_sessions
         [[ $2 =~ ^[1-9][0-9]*$ && -n ${sessions[$2 - 1]} ]] && switch_to "${sessions[$2 - 1]}"
