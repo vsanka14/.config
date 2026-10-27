@@ -32,7 +32,6 @@ set_default() {
 
 set_default @agent-radar-status 'on'
 set_default @agent-radar-done-ttl '3'
-set_default @agent-radar-cache-ttl '2'
 set_default @agent-radar-state-dir "${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar"
 set_default @agent-radar-color-awaiting '#f7768e'
 set_default @agent-radar-color-working '#e0af68'
@@ -48,7 +47,6 @@ tmux set-option -gu @agent-radar-use-shell 2>/dev/null || true
 engine_env="env"
 engine_env="$engine_env AGENT_RADAR_STATE_DIR=$(shell_quote "$(option @agent-radar-state-dir "${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar")")"
 engine_env="$engine_env AGENT_RADAR_DONE_TTL=$(shell_quote "$(option @agent-radar-done-ttl 3)")"
-engine_env="$engine_env AGENT_RADAR_CACHE_TTL=$(shell_quote "$(option @agent-radar-cache-ttl 2)")"
 engine_env="$engine_env AGENT_RADAR_ON_CHANGE=$(shell_quote "$(option @agent-radar-on-change '')")"
 engine_env="$engine_env AGENT_RADAR_COLOR_AWAITING=$(shell_quote "$(option @agent-radar-color-awaiting '#f7768e')")"
 engine_env="$engine_env AGENT_RADAR_COLOR_WORKING=$(shell_quote "$(option @agent-radar-color-working '#e0af68')")"
@@ -62,24 +60,14 @@ engine_env="$engine_env AGENT_RADAR_COLOR_STATUS_BG=$(shell_quote "$(option @age
 engine_command="$engine_env $(shell_quote "$ENGINE")"
 tmux set-option -gq @agent-radar-runtime-command "$engine_command"
 
-case "${1:-}" in
-  --refresh)
-    exec /bin/sh -c "$engine_command --refresh --notify"
-    ;;
-  --ack-pane)
-    [ $# -eq 2 ] || exit 1
-    exec /bin/sh -c "$engine_command --ack-pane $(shell_quote "$2")"
-    ;;
-esac
-
-ack_command="#{@agent-radar-runtime-command} --ack-pane #{pane_id}"
+ack_command="#{@agent-radar-runtime-command} ack #{pane_id}"
 ack_hook=$(background_hook "$ack_command" 'pane acknowledgement')
 tmux set-hook -g 'after-select-pane[90]' "$ack_hook"
 tmux set-hook -g 'after-select-window[90]' "$ack_hook"
 tmux set-hook -g 'client-session-changed[90]' "$ack_hook"
 tmux set-hook -g 'pane-focus-in[90]' "$ack_hook"
 
-refresh_command="#{@agent-radar-runtime-command} --refresh --notify"
+refresh_command="#{@agent-radar-runtime-command} refresh --notify"
 refresh_hook=$(background_hook "$refresh_command" 'status refresh')
 tmux set-hook -g 'session-created[90]' "$refresh_hook"
 tmux set-hook -g 'session-closed[90]' "$refresh_hook"
@@ -151,4 +139,4 @@ else
   tmux set-option -g status-right "$status_right"
 fi
 
-tmux run-shell -b "$engine_command --refresh"
+tmux run-shell -b "$engine_command refresh"

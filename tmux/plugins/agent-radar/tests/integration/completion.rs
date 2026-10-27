@@ -9,12 +9,12 @@ fn completion_remains_visible_after_notification_ttl_until_acknowledged() {
         .build();
     scenario.write_done("%8", NOW + 5);
 
-    let before = parse_rows(&scenario.run_text(&["--list"]));
+    let before = parse_rows(&scenario.run_text(&["list"]));
     assert_eq!(before[0].label, "✓ done");
 
-    scenario.run(&["--ack-pane", "%8"]);
+    scenario.run(&["ack", "%8"]);
 
-    let after = parse_rows(&scenario.run_text(&["--list"]));
+    let after = parse_rows(&scenario.run_text(&["list"]));
     assert_eq!(after[0].label, "✓ idle");
 }
 
@@ -26,10 +26,10 @@ fn acknowledging_the_same_completion_twice_is_idempotent() {
         .build();
     scenario.write_done("%8", NOW + 5);
 
-    scenario.run(&["--ack-pane", "%8"]);
+    scenario.run(&["ack", "%8"]);
     let first = std::fs::read_to_string(scenario.state_dir().join(".ack/8"))
         .expect("first acknowledgement");
-    scenario.run(&["--ack-pane", "%8"]);
+    scenario.run(&["ack", "%8"]);
     let second = std::fs::read_to_string(scenario.state_dir().join(".ack/8"))
         .expect("second acknowledgement");
 
@@ -43,7 +43,7 @@ fn a_new_non_completion_event_clears_the_previous_acknowledgement() {
         .copilot_pane("%8", "work", 1, 4, 8000, "Finished Task")
         .build();
     scenario.write_done("%8", NOW + 5);
-    scenario.run(&["--ack-pane", "%8"]);
+    scenario.run(&["ack", "%8"]);
     assert!(scenario.state_dir().join(".ack/8").exists());
 
     scenario.hook(

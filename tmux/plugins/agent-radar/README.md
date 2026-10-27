@@ -6,16 +6,16 @@ tmux, and jumping to them from a floating agents panel.
 ## Architecture
 
 - `agent-radar.tmux` owns the panel bindings and one `status-right` fragment.
-- `bin/agent-radar` is the single installed runtime binary. Normal commands,
-  Copilot hooks, and setup use its top-level, `hook`, and `setup` command modes.
+- `bin/agent-radar` is the single installed runtime binary. Each command is a subcommand, see
+  [Commands](#commands).
 - `src/model.rs` and `src/config.rs` define shared domain values and runtime
   configuration without performing I/O.
-- `src/render.rs`, `src/scan.rs`, `src/status.rs`, and `src/notify.rs` own
-  presentation, pane-state assembly, status access, and notification policy.
+- `src/render.rs`, `src/scan.rs`, and `src/notify.rs` own presentation, pane-state assembly, and
+  notification policy.
 - `src/hooks.rs`, `src/refresh.rs`, and `src/setup.rs` coordinate the Copilot
-  lifecycle, cached status publication, and installation workflows.
+  lifecycle, status publication, and installation workflows.
 - `src/state.rs` and `src/tmux.rs` isolate filesystem, tmux, and process
-  integration. `src/lib.rs` is the small public facade.
+  integration. `src/lib.rs` exports only the `boundary` module, which `src/main.rs` uses.
 - `src/sidebar/` holds the ratatui agents panel: `model.rs` builds a snapshot,
   `view.rs` draws it, `app.rs` runs the keyboard loop, and `poke.rs` wakes open
   panels after each status refresh.
@@ -41,7 +41,6 @@ Supported options include:
 set -g @agent-radar-sidebar-key 'M-Space'
 set -g @agent-radar-status 'on'
 set -g @agent-radar-done-ttl '3' # external notification duration
-set -g @agent-radar-cache-ttl '2'
 set -g @agent-radar-state-dir '/absolute/path/to/agent-radar'
 ```
 
@@ -164,20 +163,20 @@ intentionally compensates with an untracked user extension at
 Extension SDK's session `abort` event and forwards root-turn cancellation to
 `agent-radar hook abort`.
 
-## Public commands
+## Commands
 
-```bash
-bin/agent-radar --list
-bin/agent-radar --tmux-status SESSION
-bin/agent-radar --tmux-status-cached SESSION
-bin/agent-radar --notify-lines
-bin/agent-radar --ack-pane PANE
-bin/agent-radar --refresh --notify
-bin/agent-radar sidebar                 # agents panel; AGENT_RADAR_PANE names the target pane
+```text
+agent-radar list                               print the detected agents (for debugging)
+agent-radar notifications                      print the agents that need attention, for sketchybar
+agent-radar ack PANE_ID                        mark the done agent in PANE_ID as seen (focus hooks)
+agent-radar refresh [--notify]                 set @agent-radar-status for each session (session hooks)
+agent-radar hook [EVENT]                       read a Copilot hook event on stdin
+agent-radar setup install|doctor               install or check the Copilot hook
+agent-radar sidebar                            open the agents panel; AGENT_RADAR_PANE names the target pane
+agent-radar cycle next|prev|attention PANE_ID  go to another agent
 ```
 
-External consumers should use these modes rather than duplicating pane scans or
-status precedence.
+External consumers use these commands. They do not scan panes or compute status precedence again.
 
 ## Tests
 
@@ -203,7 +202,6 @@ rather than calling implementation modules. Shell tests under `tests/system/`
 remain only for the actual tmux entrypoint, live tmux integration of the agents
 panel, and plugin relocation boundaries.
 
-The suite also guards the hot paths: cached status paints must not invoke tmux,
-and full scans must not resolve tmux options at runtime. Normal status paints
-read a session-scoped tmux option directly, so switching sessions does not
-start a process or wait for an asynchronous `#()` result.
+The suite also guards the hot paths: full scans must not resolve tmux options at runtime. Status paints read a
+session-scoped tmux option directly, so switching sessions does not start a process or wait for an asynchronous `#()`
+result.

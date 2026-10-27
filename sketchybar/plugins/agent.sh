@@ -16,7 +16,7 @@
 # idle/working-only agents draw nothing, so the icon only appears when it needs
 # attention.
 # Agent Radar invokes the configured `@agent-radar-on-change` command on real
-# transitions. The notable set + colour are re-derived from its `--notify-lines`
+# transitions. The notable set + colour are re-derived from its `notifications`
 # API (one LINE per session), so this plugin never duplicates pane-scan logic; it
 # only counts the lines the engine already emits.
 #
@@ -58,10 +58,10 @@ if [ -z "${AGENT_ENGINE_BIN:-}" ] &&
 fi
 case "$runtime_command" in
   env\ */agent-radar)
-    out=$(/bin/sh -c "$runtime_command --notify-lines" 2>/dev/null)
+    out=$(/bin/sh -c "$runtime_command notifications" 2>/dev/null)
     ;;
   *)
-    out=$("$ENGINE" --notify-lines 2>/dev/null)
+    out=$("$ENGINE" notifications 2>/dev/null)
     ;;
 esac
 if [ -z "$out" ]; then

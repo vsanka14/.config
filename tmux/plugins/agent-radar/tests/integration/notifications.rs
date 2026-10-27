@@ -13,7 +13,7 @@ fn notification_output_prioritizes_awaiting_and_reports_done_sessions() {
     scenario.write_state("%1", "awaiting");
     scenario.write_done("%2", NOW + 5);
 
-    let output = scenario.run_text(&["--notify-lines"]);
+    let output = scenario.run_text(&["notifications"]);
 
     assert_eq!(
         output,
@@ -30,7 +30,7 @@ fn expired_completion_is_hidden_from_external_notifications() {
         .build();
     scenario.write_done("%1", NOW + 5);
 
-    let output = scenario.run_text(&["--notify-lines"]);
+    let output = scenario.run_text(&["notifications"]);
 
     assert_eq!(output, "COLOR\t#7dcfff");
 }
@@ -42,7 +42,7 @@ fn no_agents_produces_no_external_notification_output() {
         .ordinary_pane("%1", "work", 1, 1, 1000, "Shell")
         .build();
 
-    assert_eq!(scenario.run_text(&["--notify-lines"]), "");
+    assert_eq!(scenario.run_text(&["notifications"]), "");
 }
 
 #[test]

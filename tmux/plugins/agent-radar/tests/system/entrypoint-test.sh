@@ -86,7 +86,7 @@ count=$(grep -oF '#{@agent-radar-status}' "$status_file" | wc -l | tr -d ' ')
   printf 'not ok - direct status fragment was injected %s times\n' "$count" >&2
   exit 1
 }
-grep -Fq -- '--refresh' "$temp_dir/state/run-shell" || {
+grep -Fq -- ' refresh' "$temp_dir/state/run-shell" || {
   printf 'not ok - initial status publication was not scheduled\n' >&2
   exit 1
 }
@@ -112,7 +112,7 @@ grep -Eq -- '^-n M-Space display-popup .* -w 60 .*AGENT_RADAR_SEARCH=0 ' "$temp_
 
 for hook in after-select-pane after-select-window client-session-changed pane-focus-in; do
   grep -Fq -- "$hook" "$temp_dir/state/hooks" &&
-    grep -Fq -- '@agent-radar-runtime-command\}\ --ack-pane\ #\{pane_id\}' "$temp_dir/state/hooks" &&
+    grep -Fq -- '@agent-radar-runtime-command\}\ ack\ #\{pane_id\}' "$temp_dir/state/hooks" &&
     grep -Fq -- 'Agent\\\ Radar:\\\ pane\\\ acknowledgement\\\ failed' "$temp_dir/state/hooks" || {
       printf 'not ok - %s acknowledgement hook was not configured\n' "$hook" >&2
       exit 1
@@ -121,7 +121,7 @@ done
 
 for hook in session-created session-closed session-renamed; do
   grep -F -- "$hook" "$temp_dir/state/hooks" |
-    grep -Fq -- '@agent-radar-runtime-command\}\ --refresh\ --notify' &&
+    grep -Fq -- '@agent-radar-runtime-command\}\ refresh\ --notify' &&
     grep -F -- "$hook" "$temp_dir/state/hooks" |
     grep -Fq -- 'Agent\\\ Radar:\\\ status\\\ refresh\\\ failed' || {
       printf 'not ok - %s refresh hook was not configured\n' "$hook" >&2

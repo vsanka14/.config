@@ -1,10 +1,8 @@
 use crate::state;
-use crate::{render_status, rows_excluding, session_key, Config, RowMode, Tmux};
+use crate::{render_status, rows_excluding, Config, RowMode, Tmux};
 use std::collections::BTreeSet;
 use std::env;
-use std::fs;
 use std::io;
-use std::path::Path;
 use std::process::{Command, Stdio};
 
 pub fn refresh(config: &Config, notify: bool) -> io::Result<()> {
@@ -16,7 +14,7 @@ pub(crate) fn refresh_excluding(
     notify: bool,
     excluded_pane: Option<&str>,
 ) -> io::Result<()> {
-    let directory = config.status_dir();
+    let directory = config.refresh_dir();
     state::secure_dir(&directory)?;
     let pending = directory.join(".pending");
     let notify_pending = directory.join(".notify-pending");
@@ -35,14 +33,13 @@ pub(crate) fn refresh_excluding(
     if !lock.held() {
         return Ok(());
     }
-    state::remove_file(config.cache_file());
     let mut should_notify = false;
     let mut excluded_panes = BTreeSet::new();
     while pending.exists() || notify_pending.exists() || state::has_excluded_panes(&directory)? {
         state::take_marker(&pending)?;
         should_notify |= state::take_marker(&notify_pending)?;
         excluded_panes.extend(state::take_excluded_panes(&directory)?);
-        refresh_status_files(config, &directory, &excluded_panes)?;
+        publish(config, &excluded_panes)?;
     }
     drop(lock);
     if should_notify {
@@ -57,20 +54,13 @@ pub(crate) fn refresh_excluding(
     Ok(())
 }
 
-fn refresh_status_files(
-    config: &Config,
-    directory: &Path,
-    excluded_panes: &BTreeSet<String>,
-) -> io::Result<()> {
+/// Sets the session option `@agent-radar-status` to the rendered status text of each session.
+fn publish(config: &Config, excluded_panes: &BTreeSet<String>) -> io::Result<()> {
     let tmux = Tmux::new(config.tmux.clone());
     let sessions = tmux.sessions()?;
-    let fresh_rows = rows_excluding(config, RowMode::Lean, excluded_panes)?;
+    let rows = rows_excluding(config, RowMode::Lean, excluded_panes)?;
     for session in &sessions {
-        let rendered = render_status(&config.theme, session, &sessions, &fresh_rows);
-        state::atomic_write(
-            &directory.join(format!("{}.txt", session_key(session))),
-            rendered.as_bytes(),
-        )?;
+        let rendered = render_status(&config.theme, session, &sessions, &rows);
         let _ = tmux.run(&[
             "set-option",
             "-q",
@@ -79,19 +69,6 @@ fn refresh_status_files(
             "@agent-radar-status",
             &rendered,
         ]);
-    }
-    let keep: BTreeSet<_> = sessions
-        .iter()
-        .map(|session| format!("{}.txt", session_key(session)))
-        .collect();
-    for path in state::status_files(directory)? {
-        if !path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| keep.contains(name))
-        {
-            fs::remove_file(path)?;
-        }
     }
     Ok(())
 }

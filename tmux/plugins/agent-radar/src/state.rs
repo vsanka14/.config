@@ -152,7 +152,6 @@ pub fn acknowledge(config: &Config, pane: &str) -> io::Result<bool> {
         return Ok(false);
     }
     atomic_write(&path, format!("{token}\n").as_bytes())?;
-    remove_file(config.cache_file());
     Ok(true)
 }
 
@@ -165,20 +164,6 @@ pub(crate) fn remove_pane(config: &Config, pane: &str) {
 
 pub(crate) fn remove_file(path: impl AsRef<Path>) {
     let _ = fs::remove_file(path);
-}
-
-pub(crate) fn read_file(path: &Path) -> io::Result<String> {
-    if !path.is_file() || is_symlink(path) {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "file unavailable"));
-    }
-    fs::read_to_string(path)
-}
-
-pub(crate) fn cache_is_fresh(config: &Config, path: &Path) -> bool {
-    fs::metadata(path).ok().is_some_and(|metadata| {
-        let age = config.now - metadata.mtime();
-        !config.now_overridden && config.cache_ttl > 0 && (0..=config.cache_ttl).contains(&age)
-    })
 }
 
 pub(crate) struct DirectoryLock {
@@ -267,14 +252,6 @@ pub(crate) fn has_excluded_panes(directory: &Path) -> io::Result<bool> {
                 .to_str()
                 .is_some_and(|name| name.starts_with(".exclude-"))
         }))
-}
-
-pub(crate) fn status_files(directory: &Path) -> io::Result<Vec<PathBuf>> {
-    Ok(fs::read_dir(directory)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "txt"))
-        .collect())
 }
 
 pub(crate) fn prune(config: &Config, live_panes: &BTreeSet<String>) -> io::Result<()> {

@@ -37,10 +37,8 @@ pub struct Config {
     pub tmux: String,
     pub now: i64,
     pub now_overridden: bool,
-    pub cache_ttl: i64,
     pub done_ttl: i64,
     pub status_lock_stale: i64,
-    pub cache_lock_stale: i64,
     pub process_snapshot: Option<PathBuf>,
     pub theme: RadarConfig,
 }
@@ -73,26 +71,18 @@ impl Config {
                 .unwrap_or_else(|_| "tmux".into()),
             now: env_i64("TMUX_AGENT_ENGINE_NOW").unwrap_or_else(epoch_now),
             now_overridden,
-            cache_ttl: env_i64("AGENT_RADAR_CACHE_TTL")
-                .or_else(|| env_i64("TMUX_AGENT_ENGINE_CACHE_TTL"))
-                .unwrap_or(2),
             done_ttl: env_i64("AGENT_RADAR_DONE_TTL")
                 .or_else(|| env_i64("TMUX_AGENT_STATUS_DONE_TTL"))
                 .unwrap_or(3),
             status_lock_stale: env_i64("TMUX_AGENT_ENGINE_STATUS_LOCK_STALE").unwrap_or(30),
-            cache_lock_stale: env_i64("TMUX_AGENT_ENGINE_CACHE_LOCK_STALE").unwrap_or(30),
             process_snapshot: env_path("TMUX_AGENT_ENGINE_PS_FILE"),
             theme,
         }
     }
 
-    pub fn cache_file(&self) -> PathBuf {
-        env_path("TMUX_AGENT_ENGINE_CACHE_FILE")
-            .unwrap_or_else(|| self.state_dir.join(".tmux-status.cache"))
-    }
-
-    pub fn status_dir(&self) -> PathBuf {
-        env_path("TMUX_AGENT_ENGINE_STATUS_DIR").unwrap_or_else(|| self.state_dir.join(".status"))
+    /// Holds the refresh lock and the markers for refresh work that is pending.
+    pub fn refresh_dir(&self) -> PathBuf {
+        self.state_dir.join(".refresh")
     }
 }
 

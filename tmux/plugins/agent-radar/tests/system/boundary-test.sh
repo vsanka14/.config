@@ -82,7 +82,7 @@ render=$(
     TMUX_AGENT_ENGINE_PS_FILE="$fixture_dir/processes" \
     TMUX_AGENT_ENGINE_STATE_DIR="$state_dir" \
     TMUX_AGENT_ENGINE_NOW=2000000000 \
-    "$copy_dir/bin/agent-radar" --tmux-status alpha
+    "$copy_dir/bin/agent-radar" list
 )
 
 if [ -z "$render" ]; then

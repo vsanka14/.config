@@ -6,10 +6,8 @@ use std::process::ExitCode;
 #[derive(Debug, Eq, PartialEq)]
 enum Command {
     List,
-    TmuxStatus(String),
-    TmuxStatusCached(String),
-    NotifyLines,
-    AcknowledgePane(String),
+    Notifications,
+    Ack(String),
     Refresh { notify: bool },
     Hook(Option<String>),
     SetupInstall,
@@ -18,17 +16,25 @@ enum Command {
     Cycle(Cycle, String),
 }
 
+const USAGE: &str = "usage: agent-radar <command>
+  list                               print the detected agents
+  notifications                      print the agents that need attention, one per line
+  ack PANE_ID                        mark the done agent in PANE_ID as seen
+  refresh [--notify]                 render the status bar text again
+  hook [EVENT]                       read a Copilot hook event on stdin
+  setup install|doctor               install or check the Copilot hook
+  sidebar                            open the agents panel
+  cycle next|prev|attention PANE_ID  go to another agent";
+
 fn parse_command(args: &[String]) -> Result<Command, String> {
     match args {
-        [command] if command == "--list" => Ok(Command::List),
-        [command, session] if command == "--tmux-status" => Ok(Command::TmuxStatus(session.clone())),
-        [command, session] if command == "--tmux-status-cached" => {
-            Ok(Command::TmuxStatusCached(session.clone()))
+        [command] if command == "list" => Ok(Command::List),
+        [command] if command == "notifications" => Ok(Command::Notifications),
+        [command, pane] if command == "ack" && boundary::valid_pane_id(pane) => {
+            Ok(Command::Ack(pane.clone()))
         }
-        [command] if command == "--notify-lines" => Ok(Command::NotifyLines),
-        [command, pane] if command == "--ack-pane" => Ok(Command::AcknowledgePane(pane.clone())),
-        [command] if command == "--refresh" => Ok(Command::Refresh { notify: false }),
-        [command, notify] if command == "--refresh" && notify == "--notify" => {
+        [command] if command == "refresh" => Ok(Command::Refresh { notify: false }),
+        [command, notify] if command == "refresh" && notify == "--notify" => {
             Ok(Command::Refresh { notify: true })
         }
         [command] if command == "hook" => Ok(Command::Hook(None)),
@@ -40,7 +46,7 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
             Some(cycle) if boundary::valid_pane_id(pane) => Ok(Command::Cycle(cycle, pane.clone())),
             _ => Err("usage: agent-radar cycle <next|prev|attention> PANE_ID".into()),
         },
-        _ => Err("usage: agent-radar <--list|--tmux-status SESSION|--tmux-status-cached SESSION|--notify-lines|--ack-pane PANE_ID|--refresh [--notify]|hook EVENT|setup <install|doctor>|sidebar|cycle <next|prev|attention> PANE_ID>".into()),
+        _ => Err(USAGE.into()),
     }
 }
 
@@ -54,14 +60,10 @@ fn dispatch(command: Command, config: &Config) -> Result<(), String> {
             )
             .map_err(|error| error.to_string())?,
         ),
-        Command::TmuxStatus(session) => print_value(boundary::status(config, &session)),
-        Command::TmuxStatusCached(session) => {
-            print_value(boundary::cached_status(config, &session))
-        }
-        Command::NotifyLines => {
+        Command::Notifications => {
             print_line(boundary::notification_text(config).map_err(|error| error.to_string())?)
         }
-        Command::AcknowledgePane(pane) => {
+        Command::Ack(pane) => {
             if boundary::acknowledge(config, &pane).map_err(|error| error.to_string())? {
                 boundary::refresh(config, true).map_err(|error| error.to_string())?;
             } else {
@@ -93,11 +95,6 @@ fn dispatch(command: Command, config: &Config) -> Result<(), String> {
     }
 }
 
-fn print_value(value: io::Result<String>) -> Result<(), String> {
-    print!("{}", value.map_err(|error| error.to_string())?);
-    Ok(())
-}
-
 fn print_line(value: String) -> Result<(), String> {
     if !value.is_empty() {
         println!("{value}");
@@ -124,7 +121,9 @@ mod tests {
     fn accepts_the_complete_contract_command_shape() {
         assert!(parse_command(&[]).is_err());
         assert!(parse_command(&["preview".into(), "%1".into()]).is_err());
-        assert!(parse_command(&["--list".into(), "--order".into(), "f".into()]).is_err());
+        assert!(parse_command(&["--refresh".into()]).is_err());
+        assert!(parse_command(&["list".into(), "--order".into(), "f".into()]).is_err());
+        assert!(parse_command(&["ack".into(), "3".into()]).is_err());
         assert_eq!(parse_command(&["sidebar".into()]), Ok(Command::Sidebar));
         assert!(parse_command(&["sidebar".into(), "toggle".into()]).is_err());
         assert!(parse_command(&["sidebar".into(), "open".into()]).is_err());
@@ -135,7 +134,7 @@ mod tests {
         assert!(parse_command(&["cycle".into(), "up".into(), "%3".into()]).is_err());
         assert!(parse_command(&["cycle".into(), "next".into(), "3".into()]).is_err());
         assert_eq!(
-            parse_command(&["--refresh".into(), "--notify".into()]),
+            parse_command(&["refresh".into(), "--notify".into()]),
             Ok(Command::Refresh { notify: true })
         );
         assert_eq!(parse_command(&["hook".into()]), Ok(Command::Hook(None)));

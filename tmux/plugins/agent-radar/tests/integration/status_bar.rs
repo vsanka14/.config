@@ -15,7 +15,7 @@ fn refresh_publishes_each_session_from_its_own_point_of_view() {
     scenario.write_done("%2", NOW + 5);
     scenario.write_state("%3", "working");
 
-    scenario.run(&["--refresh"]);
+    scenario.run(&["refresh"]);
 
     let api_value = scenario.session_option("api");
     let api = StatusBar::new(&api_value);
@@ -45,7 +45,7 @@ fn refresh_publishes_each_session_from_its_own_point_of_view() {
 fn a_lone_session_without_agents_shows_nothing() {
     let scenario = Scenario::new("status-empty").session("quiet", 100).build();
 
-    let status = scenario.run_text(&["--tmux-status", "quiet"]);
+    scenario.run(&["refresh"]);
 
-    assert_eq!(status.trim(), "");
+    assert_eq!(scenario.session_option("quiet").trim(), "");
 }
