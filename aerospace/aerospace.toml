@@ -13,7 +13,7 @@ on-focus-changed = ['move-mouse window-lazy-center']
 
 # Notify sketchybar on workspace change
 exec-on-workspace-change = ['/bin/bash', '-c',
-  'sketchybar --trigger aerospace_workspace_change FOCUSED_WORKSPACE=$AEROSPACE_FOCUSED_WORKSPACE'
+  'sketchybar --trigger aerospace_workspace_change FOCUSED_WORKSPACE=$AEROSPACE_FOCUSED_WORKSPACE PREV_WORKSPACE=$AEROSPACE_PREV_WORKSPACE'
 ]
 
 # Default layout - accordion means windows stack (like tabs), not tile side-by-side
@@ -25,8 +25,8 @@ default-root-container-orientation = 'horizontal'
 inner.horizontal = 8
 inner.vertical = 8
 outer.left = [{ monitor."DELL S2725QC" = 144 }, 96]
-outer.bottom = [{ monitor."DELL S2725QC" = 144 }, 96]
-outer.top = [{ monitor."DELL S2725QC" = 144 }, 96]
+outer.bottom = [{ monitor."DELL S2725QC" = 144 }, 64]
+outer.top = [{ monitor."DELL S2725QC" = 144 }, 64]
 outer.right = [{ monitor."DELL S2725QC" = 144 }, 96]
 
 # ============================================
