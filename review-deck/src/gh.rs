@@ -196,11 +196,14 @@ pub fn activity_since(
     Ok(items)
 }
 
-/// Post the drafts as one COMMENT review. Return the review URL.
+/// Post the drafts as one review. `event` is `COMMENT` or `APPROVE`, like the GitHub "Submit review" choices.
+/// Return the review URL.
 pub fn post_review(
     repo: &str,
     number: u64,
     commit: &str,
+    event: &str,
+    body: &str,
     drafts: &[Draft],
 ) -> Result<String, String> {
     let comments: Vec<Value> = drafts
@@ -214,8 +217,11 @@ pub fn post_review(
             c
         })
         .collect();
-    let payload =
-        json!({"commit_id": commit, "event": "COMMENT", "comments": comments}).to_string();
+    let mut payload = json!({"commit_id": commit, "event": event, "comments": comments});
+    if !body.is_empty() {
+        payload["body"] = json!(body);
+    }
+    let payload = payload.to_string();
     let path = format!("repos/{repo}/pulls/{number}/reviews");
     let out = run(
         &["gh", "api", &path, "--method", "POST", "--input", "-"],
@@ -359,24 +365,6 @@ pub fn resolve(thread_id: &str, resolve: bool) -> Result<(), String> {
         None,
     )
     .map(|_| ())
-}
-
-pub fn approve(repo: &str, number: u64, body: &str) -> Result<String, String> {
-    run(
-        &[
-            "gh",
-            "pr",
-            "review",
-            &number.to_string(),
-            "-R",
-            repo,
-            "--approve",
-            "--body",
-            body,
-        ],
-        None,
-        None,
-    )
 }
 
 pub fn in_tmux() -> bool {

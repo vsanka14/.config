@@ -29,15 +29,19 @@ PR repo. When two clones have the same origin, the folder with the repo name win
    diagram of the flow), and gives each finding a category and a confidence.
 3. Each finding is one card: the title, the place, a short summary, and the code. `e` opens the full explanation
    in the card: a one-line summary, a text diagram, an example, the code, a fix, and a verdict. You mark the finding
-   `v` (real) or `x` (not real). A finding that you mark `x` goes to the lessons for that repo. Later reviews of the repo get the lessons, so they do not raise the same kind of finding again.
+   `v` (real) or `x` (not real). A finding that you mark `x` goes to the lessons for that repo. Later reviews of
+   the repo get the lessons, so they do not raise the same kind of finding again.
 4. `d` drafts comments for the `v` findings in your style (`style.md`). Each comment shows in the card of its
    finding. Edit it there with `enter`.
 5. After the last finding, `j` goes to the Submit card (or press `s`). It shows your decisions and all comments.
-   `P` posts the included comments as one `COMMENT` review. The app asks for `y` first.
+   Like "Submit review" on GitHub, `P` posts the included comments as one `COMMENT` review, and `A` posts them
+   as one `APPROVE` review. The app asks for `y` first.
 6. The poll finds new commits and replies. `R` then runs an incremental re-review. `3` shows the threads on the PR.
    A thread needs you when it is open, you are in it, and a person other than you wrote last. `d` drafts a reply
    in your style, `enter` edits it, `P` posts it, and `s` resolves the thread. Each post or resolve asks for `y`.
-7. `A` approves the PR. The app asks for `y` first, and only when the agent reviewed the current head.
+7. `A` approves the PR, with the included comments that are not posted yet. The app asks for `y` first, and only
+   when the agent reviewed the current head.
+   In the confirmation, `e` edits the approval text in `$EDITOR` for this PR. The default text is `approve_body`.
 
 ## Keys
 

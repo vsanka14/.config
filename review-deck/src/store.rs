@@ -357,6 +357,8 @@ pub struct Pr {
     pub pinned: bool,
     /// Review threads and the PR conversation, from the last fetch.
     pub threads: Vec<Thread>,
+    /// The approval text for this PR. Empty means `approve_body` from the config.
+    pub approve_body: String,
 }
 
 pub fn pr_key(repo: &str, number: u64) -> String {

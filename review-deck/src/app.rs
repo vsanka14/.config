@@ -140,6 +140,7 @@ pub enum EditorJob {
     Draft { key: String, index: usize },
     Chat { key: String },
     Reply { key: String, id: String },
+    Approve { key: String },
 }
 
 enum PromptSpec {
@@ -983,7 +984,34 @@ impl App {
                         true,
                     );
                 }
-                let mut body = format!("Body: {}", self.cfg.approve_body);
+                let drafts: Vec<_> = pr.drafts.iter().filter(|d| d.include).collect();
+                if !drafts.is_empty() && !pr.draft_sha.is_empty() && head != pr.draft_sha {
+                    let text = format!(
+                        "The PR head moved ({} → {}). Press d to re-draft so the line numbers match.",
+                        short(&pr.draft_sha),
+                        short(&head)
+                    );
+                    return self.notify(text, true);
+                }
+                let mut body = format!("Body: {}", self.approve_body(pr));
+                if !drafts.is_empty() {
+                    body.push_str(&format!("\n\nWith {} inline comment(s):\n\n", drafts.len()));
+                    body.push_str(
+                        &drafts
+                            .iter()
+                            .map(|d| {
+                                format!(
+                                    "[{}] {}:{}\n{}",
+                                    d.priority.label(),
+                                    d.path,
+                                    d.line,
+                                    d.body
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n\n────────\n\n"),
+                    );
+                }
                 if let Some(v) = &pr.verdict {
                     body.push_str(&format!("\n\nVerdict: {}", v.summary));
                 }
@@ -1006,7 +1034,14 @@ impl App {
                         pr.status.label()
                     ));
                 }
-                let title = format!("Approve #{} at {}?", pr.number, short(&head));
+                let title = match drafts.len() {
+                    0 => format!("Approve #{} at {}?", pr.number, short(&head)),
+                    n => format!(
+                        "Approve #{} at {} with {n} comment(s), as one review?",
+                        pr.number,
+                        short(&head)
+                    ),
+                };
                 self.modal = Some(Modal::Confirm {
                     title,
                     body,
@@ -1040,13 +1075,13 @@ impl App {
         };
         let (repo, number) = (pr.repo.clone(), pr.number);
         let drafts: Vec<_> = pr.drafts.iter().filter(|d| d.include).cloned().collect();
-        let body = self.cfg.approve_body.clone();
+        let body = self.approve_body(pr);
         self.notify("Working on GitHub…", false);
         let tx = self.tx.clone();
         thread::spawn(move || {
             let result = match act {
-                Action::Post => gh::post_review(&repo, number, &head, &drafts),
-                Action::Approve => gh::approve(&repo, number, &body),
+                Action::Post => gh::post_review(&repo, number, &head, "COMMENT", "", &drafts),
+                Action::Approve => gh::post_review(&repo, number, &head, "APPROVE", &body, &drafts),
             };
             let _ = tx.send(Msg::Done {
                 key,
@@ -1081,9 +1116,20 @@ impl App {
             pr.add_transcript(Role::You, &format!("{text}: {out}"));
             text
         } else {
+            let count = pr.drafts.iter().filter(|d| d.include).count();
+            if count > 0 {
+                mark_posted(pr, &out);
+            }
             pr.status = Status::Approved;
             pr.note = format!("approved {}", short(&head));
-            let text = format!("Approved #{} at {}", pr.number, short(&head));
+            let text = match count {
+                0 => format!("Approved #{} at {}", pr.number, short(&head)),
+                n => format!(
+                    "Approved #{} at {} with {n} comment(s)",
+                    pr.number,
+                    short(&head)
+                ),
+            };
             pr.add_transcript(Role::You, &text);
             text
         };
@@ -1485,6 +1531,15 @@ impl App {
         }
     }
 
+    /// The approval text: the text you wrote for this PR, else the config default.
+    fn approve_body(&self, pr: &Pr) -> String {
+        if pr.approve_body.trim().is_empty() {
+            self.cfg.approve_body.clone()
+        } else {
+            pr.approve_body.clone()
+        }
+    }
+
     // ---------- editor ----------
 
     pub fn editor_text(&self, job: &EditorJob) -> String {
@@ -1497,6 +1552,12 @@ impl App {
                 .map(|d| d.body.clone())
                 .unwrap_or_default(),
             EditorJob::Chat { .. } => self.chat.clone(),
+            EditorJob::Approve { key } => self
+                .store
+                .prs
+                .get(key)
+                .map(|pr| self.approve_body(pr))
+                .unwrap_or_default(),
             EditorJob::Reply { key, id } => self
                 .store
                 .prs
@@ -1530,6 +1591,13 @@ impl App {
                 {
                     t.reply = text;
                     self.save();
+                }
+            }
+            EditorJob::Approve { key } => {
+                if let Some(pr) = self.store.prs.get_mut(&key) {
+                    pr.approve_body = text;
+                    self.save();
+                    self.check(&key, Action::Approve);
                 }
             }
             EditorJob::Chat { key } => {
@@ -1664,6 +1732,17 @@ impl App {
                 }
                 KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc | KeyCode::Char('q') => {
                     self.modal = None
+                }
+                KeyCode::Char('e') => {
+                    if let Some(Modal::Confirm {
+                        action: Confirm::Approve { key, .. },
+                        ..
+                    }) = &self.modal
+                    {
+                        let key = key.clone();
+                        self.modal = None;
+                        self.editor = Some(EditorJob::Approve { key });
+                    }
                 }
                 KeyCode::Char('j') | KeyCode::Down => *scroll = scroll.saturating_add(1),
                 KeyCode::Char('k') | KeyCode::Up => *scroll = scroll.saturating_sub(1),

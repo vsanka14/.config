@@ -1,6 +1,6 @@
 //! Rendering. Reads the app state and never changes it. Colors come from the Tokyo Night palette in `theme`.
 
-use crate::app::{App, MainRow, Modal, Pane, Section, View};
+use crate::app::{App, Confirm, MainRow, Modal, Pane, Section, View};
 use crate::md;
 use crate::store::{Decision, Group, Pr, Priority, Role, Severity, Status, Thread};
 use crate::theme::{
@@ -440,7 +440,7 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
             ("j/k", "comment"),
             ("enter", "edit"),
             ("space", "include"),
-            ("P", "post"),
+            ("P", "comment"),
             ("A", "approve"),
             ("esc", "back"),
             ("?", "keys"),
@@ -566,7 +566,7 @@ fn next_step(app: &App, pr: &Pr) -> String {
         } else if pr.drafts.is_empty() {
             "Nothing to post. Press A to approve.".into()
         } else {
-            "Check each comment (enter edits, space includes it), then press P to post.".into()
+            "Check each comment (enter edits, space includes it). Then P posts them, or A approves with them.".into()
         };
     }
     if undecided > 0 {
@@ -773,7 +773,7 @@ fn submit_card(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
         return;
     };
     let state = if d.include {
-        Span::styled("included, P posts it", fg(GREEN))
+        Span::styled("included, P or A posts it", fg(GREEN))
     } else {
         Span::styled("not included, space includes it", fg(YELLOW))
     };
@@ -1067,8 +1067,8 @@ const FINDING_KEYS: &[KeyGroup] = &[
         "GitHub (asks first)",
         &[
             ("R", "review again"),
-            ("P", "post the included comments"),
-            ("A", "approve"),
+            ("P", "submit as Comment: post the included comments"),
+            ("A", "submit as Approve: approve with the included comments"),
         ],
     ),
 ];
@@ -1113,8 +1113,8 @@ const SUBMIT_KEYS: &[KeyGroup] = &[
     (
         "GitHub (asks first)",
         &[
-            ("P", "post the included comments as one review"),
-            ("A", "approve"),
+            ("P", "submit as Comment: post the included comments"),
+            ("A", "submit as Approve: approve with the included comments"),
         ],
     ),
 ];
@@ -1158,7 +1158,7 @@ const THREAD_KEYS: &[KeyGroup] = &[
         &[
             ("P", "post the reply"),
             ("s", "resolve the thread, or reopen it"),
-            ("A", "approve"),
+            ("A", "approve (e in the question edits the text)"),
         ],
     ),
 ];
@@ -1203,7 +1203,10 @@ const LOG_KEYS: &[KeyGroup] = &[
     ),
     (
         "GitHub (asks first)",
-        &[("A", "approve"), ("w", "open the PR in the browser")],
+        &[
+            ("A", "approve (e in the question edits the text)"),
+            ("w", "open the PR in the browser"),
+        ],
     ),
 ];
 
@@ -1283,19 +1286,21 @@ fn modal_view(f: &mut Frame, modal: &Modal) {
             title,
             body,
             scroll,
-            ..
+            action,
         } => {
             let lines = md::render(body);
+            let hint = if matches!(action, Confirm::Approve { .. }) {
+                " y yes · e edit the text · n/esc no · j/k scroll "
+            } else {
+                " y yes · n/esc no · j/k scroll "
+            };
             let height = (lines.len() as u16 + 4).clamp(6, area.height.saturating_mul(4) / 5);
             let rect = centered(area, 110, height);
             f.render_widget(Clear, rect);
             let block = Block::bordered()
                 .border_type(BorderType::Rounded)
                 .title(Span::styled(format!(" {title} "), Style::default().bold()))
-                .title_bottom(Line::styled(
-                    " y yes · n/esc no · j/k scroll ",
-                    Style::default().fg(YELLOW),
-                ))
+                .title_bottom(Line::styled(hint, Style::default().fg(YELLOW)))
                 .border_style(Style::default().fg(YELLOW));
             f.render_widget(
                 Paragraph::new(lines)
