@@ -94,13 +94,18 @@ tmux set-hook -g 'session-renamed[90]' "$refresh_hook"
 sidebar_key=$(option @agent-radar-sidebar-key 'M-a')
 search_key=$(option @agent-radar-search-key 'M-s')
 sidebar_width=$(option @agent-radar-sidebar-width '60')
+search_width=$(option @agent-radar-search-width '80')
+search_height=$(option @agent-radar-search-height '60%')
+# panel KEY SEARCH TITLE POSITION...
 panel() {
-  tmux bind-key -n "$1" display-popup -E -b rounded -x 0 -y 0 -w "$sidebar_width" -h 100% \
-    -S 'fg=#3b4261' -T "#[fg=#7aa2f7,bold] 󰚩 agents " -e 'AGENT_RADAR_PANE=#{pane_id}' -e "AGENT_RADAR_SEARCH=$2" \
+  local key=$1 search=$2 title=$3
+  shift 3
+  tmux bind-key -n "$key" display-popup -E -b rounded "$@" \
+    -S 'fg=#3b4261' -T "#[fg=#7aa2f7,bold] $title " -e 'AGENT_RADAR_PANE=#{pane_id}' -e "AGENT_RADAR_SEARCH=$search" \
     "$engine_command sidebar"
 }
-panel "$sidebar_key" 0
-[ -n "$search_key" ] && panel "$search_key" 1
+panel "$sidebar_key" 0 '󰚩 agents' -x 0 -y 0 -w "$sidebar_width" -h 100%
+[ -n "$search_key" ] && panel "$search_key" 1 '󰍉 search' -w "$search_width" -h "$search_height"
 
 # Earlier versions kept the sidebar in a pane and moved it with hooks; remove what they left behind.
 for event in session-window-changed client-session-changed client-attached pane-exited after-kill-pane; do

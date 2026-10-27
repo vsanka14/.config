@@ -61,9 +61,12 @@ t new-session -d -s other
 pane=$(view)
 wait_for_text "$pane" 'main'
 wait_for_text "$pane" '1 other session'
+t capture-pane -p -t "$pane" | grep -Fq jump && fail 'zen view, the default, must hide the key hints'
+t send-keys -t "$pane" '?'
 wait_for_text "$pane" 'jump'
+[ "$(t show-option -gqv @agent-radar-sidebar-zen)" = off ] || fail '? did not keep the zen choice'
 [ "$(t list-panes -a | wc -l | tr -d ' ')" = 4 ] || fail 'the view must not add panes to the user windows'
-printf 'ok - the view shows the current session first and sums up the others\n'
+printf 'ok - the view shows the current session first, in zen view until ? is pressed\n'
 
 t send-keys -t "$pane" o
 wait_for_text "$pane" 'other'

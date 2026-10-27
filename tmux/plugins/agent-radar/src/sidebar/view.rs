@@ -154,6 +154,8 @@ pub struct ViewState {
     pub search: Option<String>,
     /// The sidebar pane has keyboard focus.
     pub focused: bool,
+    /// Hide the branch, the rule, and the key hints.
+    pub zen: bool,
     /// Scroll the selection into view on the next render.
     pub reveal: bool,
     pub scroll: usize,
@@ -345,16 +347,10 @@ fn status_icon(status: Status, frame: usize) -> String {
     }
 }
 
-/// Awaiting icons pulse about once a second so they catch the eye.
-fn icon_style(status: Status, frame: usize, palette: &Palette) -> Style {
-    let style = Style::default()
+fn icon_style(status: Status, palette: &Palette) -> Style {
+    Style::default()
         .fg(palette.status(status))
-        .add_modifier(Modifier::BOLD);
-    if status == Status::Awaiting && (frame / 5) % 2 == 1 {
-        style.add_modifier(Modifier::DIM)
-    } else {
-        style
-    }
+        .add_modifier(Modifier::BOLD)
 }
 
 pub fn render(
@@ -388,25 +384,33 @@ pub fn render(
     };
 
     let current = snapshot.current_session();
+    let zen = state.zen;
     let rule_y = if let Some(query) = &state.search {
         render_prompt(buf, area, query, palette);
         area.y + 1
     } else {
-        render_header(buf, area, current, state.filter, palette);
-        area.y + 2
+        render_header(buf, area, current, state.filter, zen, palette);
+        if zen {
+            area.y + 1
+        } else {
+            area.y + 2
+        }
     };
-    put(
-        buf,
-        area.x,
-        rule_y,
-        area.width,
-        &"─".repeat(area.width as usize),
-        Style::default().fg(palette.rule),
-    );
+    if !zen {
+        put(
+            buf,
+            area.x,
+            rule_y,
+            area.width,
+            &"─".repeat(area.width as usize),
+            Style::default().fg(palette.rule),
+        );
+    }
 
     let footer_y = area.bottom() - 1;
     let top = rule_y + 1;
-    let bottom = if focused { footer_y - 1 } else { area.bottom() };
+    let hints = focused && !zen;
+    let bottom = if hints { footer_y - 1 } else { area.bottom() };
     let body = Rect::new(area.x, top, area.width, bottom.saturating_sub(top));
     let rows = rows(snapshot, state);
     let heights: Vec<u16> = rows.iter().map(Row::height).collect();
@@ -545,21 +549,21 @@ pub fn render(
     );
     state.reveal = false;
 
-    if focused {
+    if hints {
         let more = if state.expand == Expand::Agents {
             "less"
         } else {
             "more"
         };
         let hints: &[(&str, &str)] = if state.search.is_some() {
-            &[("↵", "open"), ("^x", "kill"), ("esc", "back")]
+            &[("↵", "open"), ("^x", "kill"), ("esc", "back"), ("?", "zen")]
         } else {
             &[
                 ("↵", "jump"),
                 ("/", "search"),
                 ("o", more),
                 ("a/w/d/i", "filter"),
-                ("q", "close"),
+                ("?", "zen"),
             ]
         };
         let mut x = area.x + 1;
@@ -595,6 +599,7 @@ fn render_header(
     area: Rect,
     current: Option<&SessionEntry>,
     filter: Filter,
+    zen: bool,
     palette: &Palette,
 ) {
     let title = current.map_or("agents", |session| session.name.as_str());
@@ -621,6 +626,9 @@ fn render_header(
                 .fg(palette.accent)
                 .add_modifier(Modifier::BOLD),
         );
+    }
+    if zen {
+        return;
     }
     let branch = current.and_then(|session| session.branch.as_deref());
     put(
@@ -710,7 +718,7 @@ fn render_counts(
             continue;
         }
         let text = format!("{} {count}", status_icon(*status, frame));
-        let style = icon_style(*status, frame, palette).remove_modifier(Modifier::BOLD);
+        let style = icon_style(*status, palette).remove_modifier(Modifier::BOLD);
         x = put(buf, x, rect.y, rect.right().saturating_sub(x), &text, style) + 1;
     }
 }
@@ -804,7 +812,7 @@ fn render_agent(
         rect.y,
         2,
         &status_icon(agent.status, frame),
-        icon_style(agent.status, frame, palette),
+        icon_style(agent.status, palette),
     );
     let title_color = if agent.focused {
         palette.text
@@ -1088,5 +1096,26 @@ mod tests {
         assert_eq!(buf[(5, row as u16)].bg, palette.selection_bg);
         assert!(text[15].starts_with(" ↵ jump  / search  o more"));
         assert!(["│", "┃"].contains(&buf[(29, row as u16)].symbol()));
+    }
+
+    #[test]
+    fn zen_hides_the_branch_the_rule_and_the_hints() {
+        let snapshot = snapshot();
+        let area = Rect::new(0, 0, 40, 12);
+        let mut buf = Buffer::empty(area);
+        let mut state = ViewState {
+            focused: true,
+            zen: true,
+            ..ViewState::default()
+        };
+        let palette = Palette::from_theme(&RadarConfig::default());
+
+        render(area, &mut buf, &snapshot, &mut state, &palette);
+        let text = lines(&buf).join("\n");
+
+        assert!(!text.contains('─'));
+        assert!(!text.contains("jump"));
+        assert!(lines(&buf)[1].trim().is_empty());
+        assert!(!lines(&buf)[2].trim().is_empty());
     }
 }

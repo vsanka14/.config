@@ -78,20 +78,23 @@ Keys (the panel has no mouse support):
 - `a`, `w`, `d`, `i`: show only awaiting, working, done, or idle agents. Press
   the same key again to show all.
 - `/`: search (see below). `r`: rescan. `q`, `Esc`, or `M-a`: close.
+- `?`: zen view on or off. Zen view (the default) hides the branch, the rule, and the key hints. The choice is
+  kept in `@agent-radar-sidebar-zen`.
 
 The panel is 60 columns wide (`@agent-radar-sidebar-width`). Set `@agent-radar-sidebar-key` to change the key.
 
 ### Search
 
-`M-s` opens the same panel ready to type. Press `/` in the panel to do the same. The list shows every session in
-creation order (the numbers match `M-1`–`M-9`). Type words to keep only the sessions whose name or agent titles
-contain all of them. Matching agents show below their session. Project folders that have no session show after the
-sessions.
+`M-s` opens the same panel ready to type, in the centre of the client (80 columns by 60%,
+`@agent-radar-search-width` and `@agent-radar-search-height`). Press `/` in the `M-a` panel to search there. The
+list shows every session in creation order (the numbers match `M-1`–`M-9`). Type words to keep only the sessions
+whose name or agent titles contain all of them. Matching agents show below their session. Project folders that have
+no session show after the sessions.
 
 - Type to search. `Ctrl-u`: clear. `Ctrl-w`: delete a word. `Backspace` on an empty query: back to the agents.
 - `Ctrl-n`/`Ctrl-p`, `Ctrl-j`/`Ctrl-k`, or arrows: move.
 - `Enter`: jump to the session or agent, or make a session for the project folder. The panel closes.
-- `1`–`9` with an empty query: jump to that session.
+- `1`–`9` with an empty query: jump to that session. `?` with an empty query: zen view on or off.
 - `Ctrl-x`: kill the selected session.
 - `Esc`: back to the agents (close if the panel opened with `M-s`). `M-a`, `M-s`, or `Ctrl-c`: close.
 

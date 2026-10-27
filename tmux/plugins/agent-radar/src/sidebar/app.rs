@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 const RESCAN: Duration = Duration::from_secs(2);
 const SORT_OPTION: &str = "@agent-radar-sidebar-sort";
 const EXPAND_OPTION: &str = "@agent-radar-sidebar-expand";
+const ZEN_OPTION: &str = "@agent-radar-sidebar-zen";
 const PROJECTS_OPTION: &str = "@agent-radar-projects";
 const NEW_SESSION_OPTION: &str = "@agent-radar-new-session";
 const DEFAULT_PROJECTS: &str = "~/code/*";
@@ -113,6 +114,13 @@ impl App {
         let _ = self
             .tmux
             .run(&["set-option", "-g", EXPAND_OPTION, expand.label()]);
+    }
+
+    fn toggle_zen(&mut self) {
+        self.state.zen = !self.state.zen;
+        self.state.reveal = true;
+        let value = if self.state.zen { "on" } else { "off" };
+        let _ = self.tmux.run(&["set-option", "-g", ZEN_OPTION, value]);
     }
 
     fn activate(&self) {
@@ -235,6 +243,7 @@ impl App {
                 query.pop();
                 self.set_search(Some(query));
             }
+            KeyCode::Char('?') if query.is_empty() => self.toggle_zen(),
             // On an empty query, 1–9 and 0 jump to a session, as M-1…M-9 do.
             KeyCode::Char(digit @ '0'..='9') if query.is_empty() => {
                 return self.jump_to_session(digit)
@@ -292,6 +301,7 @@ impl App {
         }
         match key.code {
             KeyCode::Char('/') => self.set_search(Some(String::new())),
+            KeyCode::Char('?') => self.toggle_zen(),
             KeyCode::Char('j') | KeyCode::Down => self.step(1),
             KeyCode::Char('k') | KeyCode::Up => self.step(-1),
             KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),
@@ -369,6 +379,7 @@ pub fn run(config: &Config) -> Result<(), String> {
         .unwrap_or_default();
     let projects = projects::discover(&option(PROJECTS_OPTION, DEFAULT_PROJECTS), &home);
     let new_session = option(NEW_SESSION_OPTION, DEFAULT_NEW_SESSION);
+    let zen = option(ZEN_OPTION, "on") != "off";
     let search_only = std::env::var("AGENT_RADAR_SEARCH").is_ok_and(|value| value == "1");
     let mut app = App {
         projects,
@@ -383,6 +394,7 @@ pub fn run(config: &Config) -> Result<(), String> {
             sort,
             expand,
             focused: true,
+            zen,
             ..ViewState::default()
         },
     };
