@@ -38,22 +38,20 @@ pub struct Config {
     pub now: i64,
     pub now_overridden: bool,
     pub done_ttl: i64,
-    pub status_lock_stale: i64,
+    pub lock_stale: i64,
     pub process_snapshot: Option<PathBuf>,
     pub theme: RadarConfig,
 }
 
 impl Config {
     pub fn from_env() -> Self {
-        let state_dir = env_path("AGENT_RADAR_STATE_DIR")
-            .or_else(|| env_path("TMUX_AGENT_ENGINE_STATE_DIR"))
-            .unwrap_or_else(|| {
-                PathBuf::from(env::var("XDG_STATE_HOME").unwrap_or_else(|_| {
-                    format!("{}/.local/state", env::var("HOME").unwrap_or_default())
-                }))
-                .join("agent-radar")
-            });
-        let now_overridden = env::var_os("TMUX_AGENT_ENGINE_NOW").is_some();
+        let state_dir = env_path("AGENT_RADAR_STATE_DIR").unwrap_or_else(|| {
+            PathBuf::from(env::var("XDG_STATE_HOME").unwrap_or_else(|_| {
+                format!("{}/.local/state", env::var("HOME").unwrap_or_default())
+            }))
+            .join("agent-radar")
+        });
+        let now_overridden = env::var_os("AGENT_RADAR_NOW").is_some();
         let mut theme = RadarConfig::default();
         set_color(&mut theme.color_awaiting, "AGENT_RADAR_COLOR_AWAITING");
         set_color(&mut theme.color_working, "AGENT_RADAR_COLOR_WORKING");
@@ -66,16 +64,12 @@ impl Config {
         set_color(&mut theme.color_status_bg, "AGENT_RADAR_COLOR_STATUS_BG");
         Self {
             state_dir,
-            tmux: env::var("AGENT_RADAR_TMUX_BIN")
-                .or_else(|_| env::var("TMUX_AGENT_ENGINE_TMUX_BIN"))
-                .unwrap_or_else(|_| "tmux".into()),
-            now: env_i64("TMUX_AGENT_ENGINE_NOW").unwrap_or_else(epoch_now),
+            tmux: env::var("AGENT_RADAR_TMUX_BIN").unwrap_or_else(|_| "tmux".into()),
+            now: env_i64("AGENT_RADAR_NOW").unwrap_or_else(epoch_now),
             now_overridden,
-            done_ttl: env_i64("AGENT_RADAR_DONE_TTL")
-                .or_else(|| env_i64("TMUX_AGENT_STATUS_DONE_TTL"))
-                .unwrap_or(3),
-            status_lock_stale: env_i64("TMUX_AGENT_ENGINE_STATUS_LOCK_STALE").unwrap_or(30),
-            process_snapshot: env_path("TMUX_AGENT_ENGINE_PS_FILE"),
+            done_ttl: env_i64("AGENT_RADAR_DONE_TTL").unwrap_or(3),
+            lock_stale: env_i64("AGENT_RADAR_LOCK_STALE").unwrap_or(30),
+            process_snapshot: env_path("AGENT_RADAR_PS_FILE"),
             theme,
         }
     }

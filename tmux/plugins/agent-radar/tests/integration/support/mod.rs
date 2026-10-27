@@ -215,10 +215,10 @@ impl Scenario {
         command
             .env("FIXTURE_DIR", self.root())
             .env("AGENT_RADAR_STATE_DIR", self.state_dir())
-            .env("TMUX_AGENT_ENGINE_STATE_DIR", self.state_dir())
-            .env("TMUX_AGENT_ENGINE_TMUX_BIN", self.root().join("fake-tmux"))
-            .env("TMUX_AGENT_ENGINE_PS_FILE", self.root().join("processes"))
-            .env("TMUX_AGENT_ENGINE_NOW", self.now.to_string())
+            .env("AGENT_RADAR_STATE_DIR", self.state_dir())
+            .env("AGENT_RADAR_TMUX_BIN", self.root().join("fake-tmux"))
+            .env("AGENT_RADAR_PS_FILE", self.root().join("processes"))
+            .env("AGENT_RADAR_NOW", self.now.to_string())
             .env("NO_COLOR", "1");
         for (name, value) in &self.extra_env {
             command.env(name, value);
@@ -250,7 +250,7 @@ impl Scenario {
         command
             .args(["hook", event])
             .env("TMUX_PANE", pane)
-            .env("TMUX_AGENT_STATUS_REFRESH", "0")
+            .env("AGENT_RADAR_REFRESH", "0")
             .stdin(Stdio::piped());
         let mut child = command.spawn().expect("spawn hook");
         child

@@ -10,7 +10,7 @@ mod setup;
 mod state;
 mod tmux;
 
-pub(crate) use config::{env_path, epoch_now, Config, RadarConfig};
+pub(crate) use config::{epoch_now, Config, RadarConfig};
 pub(crate) use model::{Flash, FlashKind, PaneRow, PaneState, SessionPriority, Status};
 pub(crate) use refresh::refresh;
 pub(crate) use render::{clean_field, clean_title, render_status, truncate_utf8_bytes};

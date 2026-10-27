@@ -156,8 +156,7 @@ pub fn hook(config: &Config, event_name: Option<&str>, stdin: &mut dyn Read) -> 
         .ok()
         .filter(|pane| valid_pane_id(pane))
         .or_else(|| {
-            let start = env_i64("TMUX_AGENT_STATUS_PROCESS_PID")
-                .unwrap_or(std::process::id() as i64) as u32;
+            let start = env_i64("AGENT_RADAR_HOOK_PID").unwrap_or(std::process::id() as i64) as u32;
             crate::tmux::resolve_hook_pane(config, start).ok().flatten()
         })
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no valid tmux pane"))?;
@@ -182,7 +181,7 @@ pub fn hook(config: &Config, event_name: Option<&str>, stdin: &mut dyn Read) -> 
     };
     if transition.status == Status::Removed {
         state::remove_pane(config, &pane);
-        if env::var("TMUX_AGENT_STATUS_REFRESH").ok().as_deref() != Some("0") {
+        if env::var("AGENT_RADAR_REFRESH").ok().as_deref() != Some("0") {
             let _ = crate::refresh::refresh_excluding(config, true, Some(&pane));
         }
         return Ok(());
@@ -223,7 +222,7 @@ pub fn hook(config: &Config, event_name: Option<&str>, stdin: &mut dyn Read) -> 
     if state.flash.is_none() {
         state::remove_file(config.state_dir.join(".ack").join(&pane[1..]));
     }
-    if env::var("TMUX_AGENT_STATUS_REFRESH").ok().as_deref() != Some("0") {
+    if env::var("AGENT_RADAR_REFRESH").ok().as_deref() != Some("0") {
         let _ = refresh(config, true);
     }
     Ok(())

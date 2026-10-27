@@ -145,8 +145,8 @@ fn hook_resolves_the_tmux_pane_from_process_ancestry() {
     command
         .args(["hook", "sessionStart"])
         .env_remove("TMUX_PANE")
-        .env("TMUX_AGENT_STATUS_PROCESS_PID", "900")
-        .env("TMUX_AGENT_STATUS_REFRESH", "0")
+        .env("AGENT_RADAR_HOOK_PID", "900")
+        .env("AGENT_RADAR_REFRESH", "0")
         .stdin(Stdio::piped());
     let mut child = command.spawn().expect("spawn ancestry hook");
     child

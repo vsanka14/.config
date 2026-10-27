@@ -42,7 +42,6 @@ set_default @agent-radar-color-muted '#565f89'
 set_default @agent-radar-color-dim '#414868'
 set_default @agent-radar-color-pill-bg '#292e42'
 set_default @agent-radar-color-status-bg '#050505'
-tmux set-option -gu @agent-radar-use-shell 2>/dev/null || true
 
 engine_env="env"
 engine_env="$engine_env AGENT_RADAR_STATE_DIR=$(shell_quote "$(option @agent-radar-state-dir "${XDG_STATE_HOME:-$HOME/.local/state}/agent-radar")")"
@@ -73,19 +72,6 @@ tmux set-hook -g 'session-created[90]' "$refresh_hook"
 tmux set-hook -g 'session-closed[90]' "$refresh_hook"
 tmux set-hook -g 'session-renamed[90]' "$refresh_hook"
 
-# Earlier versions bound an fzf popup to M-c or @agent-radar-popup-key; remove what they left behind.
-# Only a key that still runs agent-radar is unbound, so a key the user bound to something else stays.
-unbind_radar_key() {
-  # tmux 3.8 prints nothing for `list-keys -T root KEY`, so filter the whole table.
-  case "$(tmux list-keys -T root 2>/dev/null | awk -v key="$1" '$4 == key' || true)" in
-    *agent-radar*) tmux unbind-key -n "$1" ;;
-  esac
-}
-unbind_radar_key M-c
-old_popup_key=$(tmux show-option -gqv @agent-radar-popup-key)
-[ -z "$old_popup_key" ] || unbind_radar_key "$old_popup_key"
-tmux set-option -gqu @agent-radar-popup-key
-
 # A floating panel on the left: the current session first, other sessions on demand.
 # The search key opens the same panel ready to type: sessions, agents, and project folders.
 panel_key=$(option @agent-radar-panel-key 'M-Space')
@@ -109,15 +95,6 @@ for pair in "cycle-attention-key:M-u:attention" "cycle-next-key:M-n:next" "cycle
   IFS=: read -r name default direction <<<"$pair"
   key=$(option "@agent-radar-$name" "$default")
   [ -n "$key" ] && tmux bind-key -n "$key" run-shell -b "$engine_command cycle $direction '#{pane_id}'"
-done
-
-# Earlier versions kept the sidebar in a pane and moved it with hooks; remove what they left behind.
-for event in session-window-changed client-session-changed client-attached pane-exited after-kill-pane; do
-  tmux set-hook -gu "$event[91]"
-done
-tmux set-option -gqu @agent-radar-sidebar
-for pane in $(tmux list-panes -a -F '#{?#{@agent-radar-sidebar-pane},#{pane_id},}'); do
-  tmux kill-pane -t "$pane"
 done
 
 fragment='#{@agent-radar-status-text}'

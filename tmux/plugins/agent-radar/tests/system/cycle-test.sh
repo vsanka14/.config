@@ -47,7 +47,7 @@ done
 here() { t list-clients -F '#{pane_id}'; }
 cycle() {
   env -u TMUX -u TMUX_PANE PATH="$temp_dir/bin:$PATH" REAL_TMUX="$real_tmux" TEST_SERVER="$server" \
-    TMUX_AGENT_ENGINE_PS_FILE="$temp_dir/processes" AGENT_RADAR_STATE_DIR="$temp_dir/state" \
+    AGENT_RADAR_PS_FILE="$temp_dir/processes" AGENT_RADAR_STATE_DIR="$temp_dir/state" \
     "$engine" cycle "$1" "$(here)"
 }
 

@@ -32,17 +32,6 @@ case "$command" in
   bind-key)
     printf '%s\n' "$*" >>"$state/bindings"
     ;;
-  list-keys)
-    # Like tmux 3.8: a key argument prints nothing, so callers must filter the whole table.
-    [ "$1" = -T ] && [ "$2" = root ] || exit 1
-    [ $# -eq 2 ] || exit 0
-    sed 's/^-n /bind-key    -T root /' "$state/bindings" 2>/dev/null || true
-    ;;
-  unbind-key)
-    printf '%s\n' "$*" >>"$state/unbound"
-    grep -vF -- "-n $2 " "$state/bindings" >"$state/bindings.new" || true
-    mv "$state/bindings.new" "$state/bindings"
-    ;;
   set-hook)
     printf '%s\n' "$*" >>"$state/hooks"
     ;;
@@ -55,25 +44,15 @@ case "$command" in
 esac
 EOF
 chmod +x "$temp_dir/tmux"
-mkdir -p "$temp_dir/state" "$temp_dir/foreign"
+mkdir -p "$temp_dir/state"
 
 run_entrypoint() {
-  FAKE_TMUX_STATE="$temp_dir/${1:-state}" PATH="$temp_dir:$PATH" \
-    bash "$plugin_dir/agent-radar.tmux"
+  FAKE_TMUX_STATE="$temp_dir/state" PATH="$temp_dir:$PATH" bash "$plugin_dir/agent-radar.tmux"
 }
 
-# Bindings that an earlier version left behind: the fzf popup on M-c and on a custom key.
-printf '%s\n' \
-  "-n M-c display-popup -E /old/bin/agent-radar" \
-  "-n M-y display-popup -E /old/bin/agent-radar" >"$temp_dir/state/bindings"
-printf 'M-y' >"$temp_dir/state/_agent-radar-popup-key"
-# Keys that the user bound to something else.
-printf '%s\n' "-n M-c new-window" "-n M-y split-window" >"$temp_dir/foreign/bindings"
-printf 'M-y' >"$temp_dir/foreign/_agent-radar-popup-key"
-
+# A second run must not add the status fragment again.
 run_entrypoint
 run_entrypoint
-run_entrypoint foreign
 
 status_file=$temp_dir/state/status-right
 [ -f "$status_file" ] || {
@@ -91,20 +70,6 @@ grep -Fq -- ' refresh' "$temp_dir/state/run-shell" || {
   exit 1
 }
 
-if grep -Eq -- '-n (M-c|M-y) ' "$temp_dir/state/bindings"; then
-  printf 'not ok - the retired popup binding remains\n' >&2
-  exit 1
-fi
-[ ! -s "$temp_dir/state/_agent-radar-popup-key" ] || {
-  printf 'not ok - @agent-radar-popup-key remains\n' >&2
-  exit 1
-}
-grep -Fxq -- '-n M-c new-window' "$temp_dir/foreign/bindings" &&
-  grep -Fxq -- '-n M-y split-window' "$temp_dir/foreign/bindings" &&
-  [ ! -e "$temp_dir/foreign/unbound" ] || {
-    printf 'not ok - a key bound to something else was unbound\n' >&2
-    exit 1
-  }
 grep -Eq -- '^-n M-Space display-popup .* -w 60 .*AGENT_RADAR_SEARCH=0 ' "$temp_dir/state/bindings" || {
     printf 'not ok - the agents panel binding was not configured\n' >&2
     exit 1
@@ -128,11 +93,5 @@ for hook in session-created session-closed session-renamed; do
       exit 1
     }
 done
-
-if grep -Eq 'RECONCILE|STALE_SECONDS|STATUS_TTL|AWAITING_IDLE_GRACE' \
-  "$temp_dir/state/_agent-radar-runtime-command"; then
-  printf 'not ok - removed reconciliation settings remain in the runtime\n' >&2
-  exit 1
-fi
 
 printf 'ok - agent radar tmux entrypoint\n'

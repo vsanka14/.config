@@ -51,14 +51,8 @@ fn shell_quote(value: &str) -> String {
     }
 }
 
-pub fn install(
-    config: &Config,
-    descriptor_path: &Path,
-    executable: &Path,
-    legacy: &Path,
-) -> io::Result<()> {
+pub fn install(config: &Config, descriptor_path: &Path, executable: &Path) -> io::Result<()> {
     state::secure_dir(&config.state_dir)?;
-    state::migrate(config, legacy)?;
     let parent = descriptor_path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "descriptor has no parent"))?;
@@ -67,9 +61,7 @@ pub fn install(
         descriptor_path,
         &serde_json::to_vec_pretty(&descriptor(config, executable))
             .expect("descriptor serialization"),
-    )?;
-    state::clean_popup_registry(&config.state_dir);
-    state::clean_legacy(legacy, &config.state_dir)
+    )
 }
 
 pub fn doctor(config: &Config, descriptor_path: &Path, executable: &Path) -> (String, bool) {
@@ -124,7 +116,6 @@ pub fn install_default(config: &Config) -> Result<PathBuf, String> {
         &configured_setup_config(config),
         &descriptor,
         &executable_path()?,
-        &legacy_state_dir(),
     )
     .map_err(|error| error.to_string())?;
     Ok(descriptor)
@@ -162,16 +153,8 @@ fn executable_path() -> Result<PathBuf, String> {
     env::current_exe().map_err(|error| error.to_string())
 }
 
-fn legacy_state_dir() -> PathBuf {
-    env::var_os("AGENT_RADAR_LEGACY_STATE_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| copilot_root().join("agent-status"))
-}
-
 fn configured_setup_config(config: &Config) -> Config {
-    if env::var_os("AGENT_RADAR_STATE_DIR").is_some()
-        || env::var_os("TMUX_AGENT_ENGINE_STATE_DIR").is_some()
-    {
+    if env::var_os("AGENT_RADAR_STATE_DIR").is_some() {
         return config.clone();
     }
     let mut configured = config.clone();

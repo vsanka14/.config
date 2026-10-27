@@ -199,16 +199,12 @@ pub(crate) fn snapshot(config: &Config) -> io::Result<Vec<Process>> {
 }
 
 pub(crate) fn resolve_hook_pane(config: &Config, start: u32) -> io::Result<Option<String>> {
-    let processes = match crate::env_path("TMUX_AGENT_STATUS_PS_FILE") {
-        Some(path) => parse_process_snapshot(&fs::read_to_string(path)?),
-        None => snapshot(config)?,
-    };
+    let processes = snapshot(config)?;
     let tree = ProcessTree::new(&processes);
     let Some(copilot) = tree.nearest_named(start, "copilot") else {
         return Ok(None);
     };
-    let tmux = std::env::var("TMUX_AGENT_STATUS_TMUX_BIN").unwrap_or_else(|_| config.tmux.clone());
-    Ok(tree.first_root(copilot, &Tmux::new(tmux).pane_roots()?))
+    Ok(tree.first_root(copilot, &Tmux::new(config.tmux.clone()).pane_roots()?))
 }
 
 #[cfg(test)]

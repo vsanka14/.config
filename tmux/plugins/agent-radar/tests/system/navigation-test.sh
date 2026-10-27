@@ -66,7 +66,7 @@ jump_with_search() {
   local session=$1 pane
   tmux -L "$server" new-window -d -t "$session:9" \
     "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH \
-AGENT_RADAR_STATE_DIR=$temp_dir/state TMUX_AGENT_ENGINE_PS_FILE=$temp_dir/processes $engine panel"
+AGENT_RADAR_STATE_DIR=$temp_dir/state AGENT_RADAR_PS_FILE=$temp_dir/processes $engine panel"
   pane=$(tmux -L "$server" display-message -p -t "$session:9" '#{pane_id}')
   wait_until 'the agents panel did not draw' shows "$pane" 'session'
   tmux -L "$server" send-keys -t "$pane" /

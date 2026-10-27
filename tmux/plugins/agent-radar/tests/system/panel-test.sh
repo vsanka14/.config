@@ -30,12 +30,12 @@ t move-window -s main:0 -t main:1
 first=$(t display-message -p -t main:1 '#{pane_id}')
 second=$(t split-window -d -t main:1 -P -F '#{pane_id}')
 t set-option -g @agent-radar-runtime-command \
-  "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH AGENT_RADAR_STATE_DIR=$temp_dir/state TMUX_AGENT_ENGINE_PS_FILE=$temp_dir/processes $engine"
+  "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH AGENT_RADAR_STATE_DIR=$temp_dir/state AGENT_RADAR_PS_FILE=$temp_dir/processes $engine"
 
 # The view runs in a popup in real use; a window stands in for the popup here.
 view() {
   t new-window -d -t main:9 -e "AGENT_RADAR_PANE=$first" -e "AGENT_RADAR_SEARCH=${1:-0}" \
-    "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH AGENT_RADAR_STATE_DIR=$temp_dir/state TMUX_AGENT_ENGINE_PS_FILE=$temp_dir/processes $engine panel"
+    "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH AGENT_RADAR_STATE_DIR=$temp_dir/state AGENT_RADAR_PS_FILE=$temp_dir/processes $engine panel"
   t display-message -p -t main:9 '#{pane_id}'
 }
 

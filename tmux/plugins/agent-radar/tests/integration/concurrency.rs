@@ -7,7 +7,7 @@ fn contended_refresh_leaves_work_for_the_next_lock_owner() {
         .session("work", 100)
         .session("notes", 200)
         .copilot_pane("%1", "work", 1, 1, 1000, "Agent")
-        .env("TMUX_AGENT_ENGINE_STATUS_LOCK_STALE", "999999999")
+        .env("AGENT_RADAR_LOCK_STALE", "999999999")
         .build();
     scenario.write_state("%1", "working");
     let refresh_dir = scenario.state_dir().join(".refresh");

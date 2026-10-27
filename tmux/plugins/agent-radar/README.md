@@ -150,9 +150,7 @@ tmux/plugins/agent-radar/bin/agent-radar setup install
 tmux/plugins/agent-radar/bin/agent-radar setup doctor
 ```
 
-Setup generates the descriptor with the plugin's resolved absolute path,
-migrates valid legacy pane state, and cleans only old Agent Radar state/cache
-artifacts.
+Setup creates the state directory and writes the descriptor with the absolute path of the plugin.
 
 Copilot lifecycle events are the sole status source. Agent Radar uses public
 tool and notification hooks for dialogs that need attention, completion hooks
@@ -178,6 +176,25 @@ agent-radar cycle next|prev|attention PANE_ID  go to another agent
 ```
 
 External consumers use these commands. They do not scan panes or compute status precedence again.
+
+## Environment variables
+
+All variables start with `AGENT_RADAR_`. The runtime does not read tmux options. `agent-radar.tmux` reads the options
+one time and puts these variables in `@agent-radar-runtime-command`:
+
+- `AGENT_RADAR_STATE_DIR`, `AGENT_RADAR_DONE_TTL`, and `AGENT_RADAR_ON_CHANGE`.
+- `AGENT_RADAR_COLOR_*`, one for each `@agent-radar-color-*` option.
+
+The panel gets `AGENT_RADAR_PANE` (the pane that opened it) and `AGENT_RADAR_SEARCH` (`1` opens the search). Other
+variables:
+
+- `AGENT_RADAR_BIN`: the binary that `agent-radar.tmux`, `setup`, and SketchyBar use.
+- `AGENT_RADAR_COPILOT_DESCRIPTOR` and `AGENT_RADAR_COPILOT_HOOK_DIR`: where `setup` writes the hook descriptor.
+- `AGENT_RADAR_HOOK_DEBUG`: `hook` reports errors instead of exiting with success.
+- `AGENT_RADAR_NOTIFY=0`: `refresh --notify` does not run `AGENT_RADAR_ON_CHANGE`.
+
+For tests only: `AGENT_RADAR_TMUX_BIN`, `AGENT_RADAR_PS_FILE`, `AGENT_RADAR_NOW`, `AGENT_RADAR_LOCK_STALE`,
+`AGENT_RADAR_HOOK_PID`, and `AGENT_RADAR_REFRESH=0` (`hook` does not refresh).
 
 ## Tests
 

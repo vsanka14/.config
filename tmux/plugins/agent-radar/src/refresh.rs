@@ -28,7 +28,7 @@ pub(crate) fn refresh_excluding(
     let lock = state::DirectoryLock::acquire(
         directory.join(".refresh.lock"),
         config.now,
-        config.status_lock_stale,
+        config.lock_stale,
     )?;
     if !lock.held() {
         return Ok(());

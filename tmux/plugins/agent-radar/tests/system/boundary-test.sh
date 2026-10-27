@@ -78,10 +78,10 @@ jq -n '{pane_id:"%2",session_id:"test",status:"working",event:"test",updated_at:
 
 render=$(
   FIXTURE_DIR="$fixture_dir" \
-    TMUX_AGENT_ENGINE_TMUX_BIN="$fixture_dir/fake-tmux" \
-    TMUX_AGENT_ENGINE_PS_FILE="$fixture_dir/processes" \
-    TMUX_AGENT_ENGINE_STATE_DIR="$state_dir" \
-    TMUX_AGENT_ENGINE_NOW=2000000000 \
+    AGENT_RADAR_TMUX_BIN="$fixture_dir/fake-tmux" \
+    AGENT_RADAR_PS_FILE="$fixture_dir/processes" \
+    AGENT_RADAR_STATE_DIR="$state_dir" \
+    AGENT_RADAR_NOW=2000000000 \
     "$copy_dir/bin/agent-radar" list
 )
 
