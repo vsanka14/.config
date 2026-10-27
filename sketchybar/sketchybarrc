@@ -217,7 +217,7 @@ sketchybar --add bracket clock_container "${STATUS_MEMBERS[@]}" \
 # `agent_notify` pushes hook-driven transitions, but some changes reach the
 # engine without an on-change push (done-flash TTL expiry, process exit/pane
 # close, coalesced refreshes). A short `update_freq` re-derives from
-# `--notify-lines` so this item self-heals on roughly the same 2-5s cadence as
+# `notifications` so this item self-heals on roughly the same 2-5s cadence as
 # the tmux status pill instead of lingering until the next incidental push.
 # The label is a count-based summary ("⏸ N awaiting  ✓ M done"), so the plugin
 # self-limits width via counts rather than listing names; `label.max_chars`

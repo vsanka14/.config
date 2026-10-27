@@ -1,11 +1,12 @@
 # Agent Radar
 
-Local tmux plugin for detecting Copilot CLI panes, showing their status in
-tmux, and jumping to them from a floating agents panel.
+Local tmux plugin that finds Copilot CLI panes, shows their status in tmux, and moves you to them from a floating
+agents panel or with global keys.
 
 ## Architecture
 
-- `agent-radar.tmux` owns the panel bindings and one `status-right` fragment.
+- `agent-radar.tmux` reads the options one time, and sets the key bindings, the tmux hooks, and one `status-right`
+  fragment.
 - `bin/agent-radar` is the single installed runtime binary. Each command is a subcommand, see
   [Commands](#commands).
 - `src/model.rs` and `src/config.rs` define shared domain values and runtime
@@ -16,9 +17,11 @@ tmux, and jumping to them from a floating agents panel.
   lifecycle, status publication, and installation workflows.
 - `src/state.rs` and `src/tmux.rs` isolate filesystem, tmux, and process
   integration. `src/lib.rs` exports only the `boundary` module, which `src/main.rs` uses.
-- `src/panel/` holds the ratatui agents panel: `model.rs` builds a snapshot,
-  `view.rs` draws it, `app.rs` runs the keyboard loop, and `poke.rs` wakes open
-  panels after each status refresh.
+- `src/panel/` holds the ratatui agents panel and the global keys:
+  - `model.rs` builds a snapshot, `view.rs` draws it, and `app.rs` runs the keyboard loop.
+  - `fuzzy.rs` matches the agent search, `projects.rs` finds the project folders, and `git.rs` reads branches.
+  - `poke.rs` wakes the open panels after each status refresh.
+  - `cycle.rs` and `session.rs` run the agent keys and the session keys.
 - The previous shell implementation is preserved on the
   `vsankar/agent-radar-shell-legacy` branch.
 - Runtime state defaults to
@@ -44,18 +47,18 @@ set -g @agent-radar-done-ttl '3' # external notification duration
 set -g @agent-radar-state-dir '/absolute/path/to/agent-radar'
 ```
 
-Colors are configurable through the `@agent-radar-color-*` options defined in
-`agent-radar.tmux`. The status fragment is `#{@agent-radar-status-text}`. `refresh` sets this session option. It shows
-only the numbered sessions, coloured by
-agent status. The current session is a badge on `@agent-radar-color-pill-bg`.
-Completed panes remain `done` in the tmux status bar and the agents panel until their next
-lifecycle event or until the pane is visited.
-Pane/window/session selection and
-pane focus acknowledge the completion automatically. `@agent-radar-done-ttl`
-only controls how long external notification consumers such as SketchyBar
-expose an unacknowledged completion.
-Re-run setup after changing `@agent-radar-state-dir` so the Copilot hook
-descriptor uses the same directory.
+The `@agent-radar-color-*` options in `agent-radar.tmux` set the colors.
+
+The status fragment is `#{@agent-radar-status-text}`. `refresh` sets this session option. It shows only the numbered
+sessions, colored by agent status. The current session is a badge on `@agent-radar-color-pill-bg`.
+
+A completed pane stays `done` in the status bar and the agents panel until its next lifecycle event, or until you
+go to the pane. When you select the pane, window, or session, or when the pane gets focus, the plugin acknowledges
+the completion. `@agent-radar-done-ttl` only sets how long external consumers, such as SketchyBar, show a completion
+that is not acknowledged.
+
+After you change `@agent-radar-state-dir`, run setup again, so that the Copilot hook descriptor uses the same
+directory.
 
 ## Agents panel
 
@@ -88,9 +91,6 @@ Keys (the panel has no mouse support):
   kept in `@agent-radar-panel-zen`.
 
 The panel is 60 columns wide (`@agent-radar-panel-width`). Set `@agent-radar-panel-key` to change the key.
-
-Earlier versions opened an fzf popup with `M-c`. That popup is removed. When the plugin loads, it unbinds `M-c` and
-`@agent-radar-popup-key`, but only if they still run agent-radar.
 
 ### Agent search
 
@@ -159,15 +159,12 @@ tmux/plugins/agent-radar/bin/agent-radar setup doctor
 
 Setup creates the state directory and writes the descriptor with the absolute path of the plugin.
 
-Copilot lifecycle events are the sole status source. Agent Radar uses public
-tool and notification hooks for dialogs that need attention, completion hooks
-to clear them, and session hooks to add or remove panes.
+Copilot lifecycle events are the only status source. Agent Radar uses the public tool and notification hooks for
+dialogs that need attention, the completion hooks to clear them, and the session hooks to add or remove panes.
 
-Copilot does not expose turn cancellation as a public hook. This setup
-intentionally compensates with an untracked user extension at
-`~/.copilot/extensions/agent-radar/extension.mjs`; it subscribes to the
-Extension SDK's session `abort` event and forwards root-turn cancellation to
-`agent-radar hook abort`.
+Copilot does not have a public hook for turn cancellation. To fill this gap, an untracked user extension at
+`~/.copilot/extensions/agent-radar/extension.mjs` subscribes to the session `abort` event of the Extension SDK. It
+sends the cancellation of a root turn to `agent-radar hook abort`.
 
 ## Commands
 
@@ -206,28 +203,30 @@ For tests only: `AGENT_RADAR_TMUX_BIN`, `AGENT_RADAR_PS_FILE`, `AGENT_RADAR_NOW`
 
 ## Tests
 
-Run the complete development validation workflow from the required tmux pane:
+Run the full development check in a tmux window:
 
 ```bash
 cd tmux/plugins/agent-radar
 ./scripts/dev-check
 ```
 
-The workflow formats, tests, builds, and runs every acceptance test against the
-newly built `target/release/agent-radar`. It does not change the live plugin.
-After validation passes, install the candidate separately:
+The check formats, tests, and builds the code. Then it runs every acceptance test against the new
+`target/release/agent-radar`. It does not change the live plugin. When the check passes, install the new binary:
 
 ```bash
 install -m 755 target/release/agent-radar bin/agent-radar
 ```
 
-Behavior tests under `tests/integration/` launch the compiled CLI against
-reusable fake tmux, process, session, and pane fixtures. They assert public
-commands, hook input, generated descriptors, and session-scoped status output
-rather than calling implementation modules. Shell tests under `tests/system/`
-remain only for the actual tmux entrypoint, live tmux integration of the agents
-panel, and plugin relocation boundaries.
+The behavior tests in `tests/integration/` run the compiled CLI against fake tmux, process, session, and pane
+fixtures. They check the public commands, the hook input, the descriptors, and the session status output. They do not
+call internal modules.
 
-The suite also guards the hot paths: full scans must not resolve tmux options at runtime. Status paints read a
-session-scoped tmux option directly, so switching sessions does not start a process or wait for an asynchronous `#()`
-result.
+The shell tests in `tests/system/` check only the real tmux parts:
+
+- `entrypoint-test.sh`: the options, key bindings, hooks, and status fragment of `agent-radar.tmux`.
+- `navigation-test.sh` and `panel-test.sh`: the agents panel and the search on a real tmux server.
+- `cycle-test.sh` and `session-test.sh`: the agent keys and the session keys on a real tmux server.
+- `boundary-test.sh`: the plugin does not depend on its location or on other parts of this repository.
+
+The tests also guard the hot paths: a full scan must not read tmux options at runtime. The status bar reads a session
+option directly, so a session switch does not start a process or wait for an asynchronous `#()` result.

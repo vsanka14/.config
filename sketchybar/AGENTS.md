@@ -31,10 +31,10 @@ consumer:
   itself does not know about SketchyBar.
 - **Source of truth**: `plugins/agent.sh` re-derives the icon colour and the
   notable session counts from
-  `../tmux/plugins/agent-radar/bin/agent-radar --notify-lines` (which
+  `../tmux/plugins/agent-radar/bin/agent-radar notifications` (which
   reuses the tmux pill/radar scan and priority folding, emitting one `LINE` per
   session). Do **not** reimplement the pane scan in the plugin — extend
-  `--notify-lines` instead so the bar and tmux stay in lockstep.
+  `notifications` instead so the bar and tmux stay in lockstep.
 - **Label**: a compact, count-based summary of the notable sessions rather than a
   list of names, so it never overflows the bar regardless of how many agents are
   tracked: `⏸ N awaiting` (awaiting only), `✓ M done` (done only), or
@@ -50,7 +50,7 @@ consumer:
     `effective_status` drops the completion once `flash.kind=done` passes its
     done TTL. Nothing re-fires the on-change command at that expiry, so the
     `agent` item relies on its short `update_freq` poll (re-deriving from
-    `--notify-lines`) to clear the label promptly, matching the tmux pill's own
+    `notifications`) to clear the label promptly, matching the tmux pill's own
     poll cadence;
   - an awaiting-permission agent shows a **blocking** red label with a red-tinted
     item background, and it persists until the agent leaves the awaiting state.
@@ -59,7 +59,7 @@ consumer:
   background tint. Idle/working-only agents are not notable, so the item is
   hidden for them.
 
-If the `agent_notify` contract changes, update Agent Radar's `--notify-lines`
+If the `agent_notify` contract changes, update Agent Radar's `notifications`
 API, the `@agent-radar-on-change` setting, and `plugins/agent.sh`.
 
 ## Event and Animation Architecture
@@ -189,7 +189,7 @@ For the agent notification feature:
 ```bash
 bash -n tmux/plugins/agent-radar/bin/* sketchybar/plugins/agent.sh
 bash tmux/plugins/agent-radar/tests/engine-test.sh
-tmux/plugins/agent-radar/bin/agent-radar --notify-lines
+tmux/plugins/agent-radar/bin/agent-radar notifications
 sketchybar --reload
 sketchybar --trigger agent_notify
 sketchybar --query agent                      # drawing reflects tracked agents
