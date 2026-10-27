@@ -71,8 +71,10 @@ pub fn draw(f: &mut Frame, app: &App) {
             }
         }
     }
-    if let Some(modal) = &app.modal {
-        modal_view(f, modal);
+    match &app.modal {
+        Some(Modal::Help) => help_view(f, app),
+        Some(modal) => modal_view(f, modal),
+        None => {}
     }
 }
 
@@ -280,15 +282,15 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     let pairs: &[(&str, &str)] = if app.chat_focus {
         &[("enter", "send"), ("esc", "leave"), ("ctrl-e", "$EDITOR"), ("ctrl-u", "clear"), ("ctrl-w", "word")]
     } else if app.transcript {
-        &[("t", "close log"), ("J/K", "section"), ("i", "chat"), ("esc", "back"), ("?", "all keys")]
+        &[("t", "close log"), ("J/K", "section"), ("i", "chat"), ("esc", "back"), ("?", "keys")]
     } else if log {
-        &[("R", "review"), ("i", "chat"), ("A", "approve"), ("w", "browser"), ("esc", "back"), ("?", "all keys")]
+        &[("R", "review"), ("i", "chat"), ("A", "approve"), ("w", "browser"), ("esc", "back"), ("?", "keys")]
     } else if overview {
-        &[("j/k", "scroll"), ("J/K", "section"), ("enter", "findings"), ("i", "chat"), ("esc", "back"), ("?", "all keys")]
+        &[("j/k", "scroll"), ("J/K", "section"), ("enter", "findings"), ("i", "chat"), ("esc", "back"), ("?", "keys")]
     } else if drafts {
-        &[("j/k", "draft"), ("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("1", "findings"), ("J/K", "section"), ("esc", "back"), ("?", "all keys")]
+        &[("j/k", "draft"), ("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("1", "findings"), ("J/K", "section"), ("esc", "back"), ("?", "keys")]
     } else {
-        &[("j/k", "finding"), ("tab", "problem/explanation"), ("v", "real"), ("x", "not real"), ("e", "explain"), ("d", "draft"), ("2", "drafts"), ("J/K", "section"), ("esc", "back"), ("?", "all keys")]
+        &[("j/k", "finding"), ("tab", "explanation"), ("v", "real"), ("x", "not real"), ("e", "explain"), ("d", "draft"), ("2", "drafts"), ("J/K", "section"), ("esc", "back"), ("?", "keys")]
     };
     f.render_widget(keys_line(pairs), help);
 }
@@ -566,41 +568,81 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
     cell
 }
 
-const HELP: &str = "## Main list
-enter open · R review or re-review · r poll now · a add PR · w browser · X untrack · q quit
-/ filter by title, repo, author, number, or status (enter keeps it, esc clears it)
-f show all → need you → started → new · esc shows all again
 
-## PR view
-Steps: 0 Overview › 1 Findings › 2 Drafts › 3 Post. The Next line tells you what to do.
-0 overview (asks the agent if there is none) · 1 findings · 2 drafts · j/k next or previous item
-tab Problem ↔ Explanation · x (not real) also stops later reviews of this repo from raising it
-J/K next or previous section · mouse wheel, ctrl-d/ctrl-u, PgDn/PgUp scroll · t log · esc back
+type Group = (&'static str, &'static [(&'static str, &'static str)]);
 
-## Review loop
-R  run the local review (incremental re-review after you post)
-e  explain the finding with an example (enter does the same the first time)
-v  mark the finding as real (post) · x mark it as not real (drop)
-d  draft comments for the findings you marked v, in your style (style.md)
-enter/E  edit a draft in $EDITOR · space include or exclude · p change the priority
-P  post the included drafts as one COMMENT review (asks first)
-A  approve (asks first; only when the agent reviewed the current head)
+const LIST_KEYS: &[Group] = &[
+    ("Move", &[("j / k", "next or previous PR"), ("g / G", "first or last PR"), ("enter", "open the PR")]),
+    ("Filter", &[("/", "filter by title, repo, author, number, or status"), ("f", "show all → need you → started → new"), ("esc", "show all again")]),
+    ("Act", &[("R", "run the local review"), ("r", "check GitHub now"), ("a", "add a PR by URL or number"), ("w", "open the PR in the browser"), ("X", "stop tracking the PR")]),
+    ("App", &[("q", "quit")]),
+];
 
-## Chat and tools
-i  chat with the agent in this PR's session · I write the message in $EDITOR · paste starts a message
-n  open nvim CodeDiff in the PR worktree in tmux, with the Copilot session in a split
-f  open CodeDiff for only the file of the selected finding or draft, at its line
-o  open this PR's Copilot session in a tmux window · c move the worktree to the PR head · w browser";
+const FINDING_KEYS: &[Group] = &[
+    ("Move", &[("j / k", "next or previous finding"), ("tab", "Problem ↔ Explanation"), ("J / K", "next or previous section"), ("wheel", "scroll"), ("0 / 1 / 2", "overview, findings, drafts"), ("esc", "back to the list")]),
+    ("Decide", &[("e", "the agent explains the finding with an example"), ("v", "real: it becomes a draft comment"), ("x", "not real: dropped, and later reviews skip this kind"), ("d", "draft comments for the real findings")]),
+    ("Read the code", &[("f", "this file in nvim, at the line"), ("n", "the full diff in nvim, with the agent session"), ("w", "the PR in the browser")]),
+    ("Agent", &[("i", "ask the agent a question"), ("I", "write the question in $EDITOR"), ("t", "show the agent log"), ("o", "open the agent session in tmux")]),
+    ("GitHub (asks first)", &[("R", "review again"), ("A", "approve")]),
+];
+
+const DRAFT_KEYS: &[Group] = &[
+    ("Move", &[("j / k", "next or previous draft"), ("J / K", "next or previous section"), ("wheel", "scroll"), ("0 / 1", "overview, findings"), ("esc", "back to the list")]),
+    ("Edit", &[("enter", "edit the draft in $EDITOR"), ("space", "include or exclude it"), ("p", "change its priority")]),
+    ("Read the code", &[("f", "this file in nvim, at the line"), ("n", "the full diff in nvim")]),
+    ("Agent", &[("i", "ask the agent to change the drafts"), ("t", "show the agent log")]),
+    ("GitHub (asks first)", &[("P", "post the included drafts as one review"), ("A", "approve")]),
+];
+
+const OVERVIEW_KEYS: &[Group] = &[
+    ("Move", &[("j / k", "scroll"), ("J / K", "next or previous section"), ("enter / 1", "go to the findings"), ("2", "go to the drafts"), ("esc", "back to the list")]),
+    ("Agent", &[("i", "ask the agent a question"), ("t", "show the agent log")]),
+];
+
+const LOG_KEYS: &[Group] = &[
+    ("Move", &[("J / K", "next or previous section"), ("wheel", "scroll"), ("t", "close the log"), ("esc", "back to the list")]),
+    ("Agent", &[("R", "run the local review"), ("i", "ask the agent a question"), ("I", "write the question in $EDITOR")]),
+    ("GitHub (asks first)", &[("A", "approve"), ("w", "open the PR in the browser")]),
+];
+
+/// The keys for the screen that is under the help, one key on each line.
+fn help_view(f: &mut Frame, app: &App) {
+    let (name, groups) = match app.current_pr() {
+        None => ("PR list", LIST_KEYS),
+        Some(pr) if app.transcript || (!app.overview_mode(pr) && pr.findings.is_empty() && pr.drafts.is_empty()) => {
+            ("Agent log", LOG_KEYS)
+        }
+        Some(pr) if app.overview_mode(pr) => ("Overview", OVERVIEW_KEYS),
+        Some(pr) if app.drafts_mode(pr) => ("Drafts", DRAFT_KEYS),
+        Some(_) => ("Findings", FINDING_KEYS),
+    };
+    let mut lines = vec![
+        Line::from(vec![Span::styled("Keys  ", Style::default().bold()), Span::styled(name, Style::default().fg(Color::Cyan).bold())]),
+        Line::raw(""),
+    ];
+    for (title, keys) in groups {
+        lines.push(Line::styled(*title, Style::default().fg(Color::Magenta).bold()));
+        for (key, what) in *keys {
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {key:<12}"), Style::default().fg(Color::Cyan)),
+                Span::raw(*what),
+            ]));
+        }
+        lines.push(Line::raw(""));
+    }
+    lines.push(Line::styled("Press any key to close.", dim()));
+    let area = zen(f.area(), app.cfg.width);
+    let height = lines.len() as u16;
+    let [body] = Layout::vertical([Constraint::Length(height.min(area.height))]).flex(Flex::Center).areas(area);
+    let [body] = Layout::horizontal([Constraint::Length(70.min(body.width))]).flex(Flex::Center).areas(body);
+    f.render_widget(Clear, f.area());
+    f.render_widget(Paragraph::new(lines), body);
+}
 
 fn modal_view(f: &mut Frame, modal: &Modal) {
     let area = f.area();
     match modal {
-        Modal::Help => {
-            let rect = centered(area, 100, 30);
-            f.render_widget(Clear, rect);
-            let block = Block::bordered().border_type(BorderType::Rounded).title(" Keys ").border_style(dim());
-            f.render_widget(Paragraph::new(md::render(HELP)).wrap(Wrap { trim: false }).block(block), rect);
-        }
+        Modal::Help => {}
         Modal::AddPr { text } => {
             let rect = centered(area, 90, 5);
             f.render_widget(Clear, rect);

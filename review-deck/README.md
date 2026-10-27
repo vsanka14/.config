@@ -36,7 +36,7 @@ PR repo. When two clones have the same origin, the folder with the repo name win
 
 ## Keys
 
-Press `?` in the app for the full list.
+Press `?` in the app for the keys of the current screen.
 
 - Main list: `enter` open, `R` review, `r` poll now, `a` add a PR, `w` browser, `X` untrack, `q` quit. The list
   groups PRs by repo.
