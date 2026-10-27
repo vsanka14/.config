@@ -1,7 +1,7 @@
 //! Prompts for each step of the review loop.
 
 use crate::gh::Activity;
-use crate::store::{Decision, Draft, Finding, Lesson, Pr};
+use crate::store::{Decision, Draft, Finding, Lesson, Pr, Thread};
 use serde_json::json;
 
 fn rules(base: &str) -> String {
@@ -298,4 +298,50 @@ mod tests {
         let later = chat(&pr, "origin/master", "hi");
         assert!(later.contains("pull/3") && later.contains("Current drafts") && !later.contains("Hard rules"));
     }
+}
+
+/// Draft your next reply in one thread, in your voice.
+pub fn reply(pr: &Pr, thread: &Thread, style: &str) -> String {
+    let place = if thread.conversation() {
+        "the top-level conversation of the PR".to_string()
+    } else {
+        format!("the review thread on `{}` line {}{}", thread.path, thread.line, if thread.outdated { " (outdated)" } else { "" })
+    };
+    let talk = thread
+        .comments
+        .iter()
+        .map(|c| format!("@{} ({}):\n{}", c.user, c.at.get(..10).unwrap_or(""), c.body))
+        .collect::<Vec<_>>()
+        .join("\n\n---\n\n");
+    let mine = if thread.reply.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\n\nMy current draft (improve it, keep my intent):\n{}", thread.reply)
+    };
+    format!(
+        "Draft my next reply in {place} of PR {url} (author: {author}). I am the reviewer.
+
+The thread so far:
+<thread>
+{talk}
+</thread>{mine}
+
+Read the code at the PR head in the worktree to check what the author says. If the author fixed the issue,
+say so briefly and thank them. If the answer is good but the code is not changed, accept it or ask one
+specific question. If the issue is still there, say exactly what is still wrong. Keep it short: one to
+three sentences, no headings. Do not post anything.
+
+Follow this comment style guide exactly:
+<style>
+{style}
+</style>
+
+Reply with one line that says what you think of the author's answer, then the block:
+```review-deck-json
+{{\"reply\": {{\"thread\": \"{id}\", \"body\": \"<the reply text, Markdown>\"}}}}
+```",
+        url = pr.url,
+        author = pr.author,
+        id = thread.id,
+    )
 }

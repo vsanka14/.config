@@ -2,7 +2,7 @@
 
 use crate::app::{App, Modal, Section, Show, View};
 use crate::md;
-use crate::store::{Decision, Pr, Priority, Role, Severity, Status};
+use crate::store::{Decision, Pr, Priority, Role, Severity, Status, Thread};
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -29,16 +29,50 @@ fn status_style(status: Status) -> Style {
     }
 }
 
-fn severity_style(sev: Severity) -> Style {
-    match sev {
-        Severity::Critical => Style::default().fg(Color::Red).bold(),
-        Severity::Important => Style::default().fg(Color::Yellow),
-        Severity::Minor => Style::default().fg(Color::DarkGray),
+fn dim() -> Style {
+    Style::default().fg(Color::DarkGray)
+}
+
+/// A soft background for key caps and the selected row.
+const CAP_BG: Color = Color::Indexed(237);
+
+/// Short text on a colored background.
+fn badge(text: &str, color: Color) -> Span<'static> {
+    Span::styled(format!(" {text} "), Style::default().bg(color).fg(Color::Black).bold())
+}
+
+/// A key in a key cap.
+fn cap(key: &str) -> Span<'static> {
+    Span::styled(format!(" {key} "), Style::default().bg(CAP_BG).fg(Color::Cyan).bold())
+}
+
+/// A thin full-width rule.
+fn rule(width: u16) -> Line<'static> {
+    Line::styled("─".repeat(width as usize), Style::default().fg(Color::Indexed(238)))
+}
+
+fn status_color(status: Status) -> Color {
+    match status {
+        Status::New => Color::Blue,
+        Status::Reviewing | Status::Updated | Status::Replied => Color::Yellow,
+        Status::Reviewed | Status::DraftReady => Color::Magenta,
+        Status::Ready | Status::Approved => Color::Green,
+        Status::Posted | Status::Merged => Color::Gray,
+        Status::Closed => Color::Red,
     }
 }
 
-fn dim() -> Style {
-    Style::default().fg(Color::DarkGray)
+/// The mark and color of a thread: needs you, waits for the other person, or resolved.
+fn thread_mark(t: &Thread) -> (&'static str, Style) {
+    if t.resolved {
+        ("✓", Style::default().fg(Color::Green))
+    } else if t.needs_you() {
+        ("●", Style::default().fg(Color::Yellow).bold())
+    } else if t.involved {
+        ("○", Style::default().fg(Color::Blue))
+    } else {
+        ("·", dim())
+    }
 }
 
 fn file_line(path: &str, line: u32) -> String {
@@ -95,9 +129,9 @@ fn keys_line(pairs: &[(&str, &str)]) -> Line<'static> {
     let mut spans = vec![];
     for (i, (k, what)) in pairs.iter().enumerate() {
         if i > 0 {
-            spans.push(Span::styled("  ", dim()));
+            spans.push(Span::raw("  "));
         }
-        spans.push(Span::styled(k.to_string(), Style::default().fg(Color::Cyan)));
+        spans.push(cap(k));
         spans.push(Span::styled(format!(" {what}"), dim()));
     }
     Line::from(spans)
@@ -167,9 +201,11 @@ fn main_view(f: &mut Frame, app: &App, area: Rect) {
                     items.push(ListItem::new(""));
                 }
                 let name = pr.repo.rsplit('/').next().unwrap_or(&pr.repo).to_string();
+                let fill = width.saturating_sub(name.chars().count() + n.to_string().len() + 4);
                 items.push(ListItem::new(Line::from(vec![
-                    Span::styled(name, dim().bold()),
-                    Span::styled(format!("  {n}"), dim()),
+                    Span::styled(name, Style::default().fg(Color::Gray).bold()),
+                    Span::styled(format!(" {n} "), dim()),
+                    Span::styled("─".repeat(fill), Style::default().fg(Color::Indexed(238))),
                 ])));
             }
             if i == app.main_sel {
@@ -199,7 +235,7 @@ fn main_view(f: &mut Frame, app: &App, area: Rect) {
         let list = List::new(items)
             .highlight_symbol("▌ ")
             .highlight_spacing(HighlightSpacing::Always)
-            .highlight_style(SELECTED);
+            .highlight_style(SELECTED.bg(CAP_BG));
         let mut state = ListState::default().with_selected(Some(selected));
         f.render_stateful_widget(list, body, &mut state);
     }
@@ -226,7 +262,7 @@ fn pad(text: &str, width: usize) -> String {
 
 fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     let chat_height = if app.chat_focus { 2 } else { 1 };
-    let [title, _, steps, next, _, body, _, status, help] = Layout::vertical([
+    let [title, _, steps, next, line, body, _, status, help] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
@@ -247,13 +283,16 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     if pr.is_draft {
         spans.push(Span::styled("  draft", dim()));
     }
-    spans.push(Span::styled(format!("  ● {}", pr.status.label()), status_style(pr.status)));
+    spans.push(Span::raw("  "));
+    spans.push(badge(pr.status.label(), status_color(pr.status)));
     f.render_widget(Paragraph::new(Line::from(spans)), title);
 
     let drafts = app.drafts_mode(pr);
     let overview = app.overview_mode(pr);
-    let log = app.transcript || (!overview && pr.findings.is_empty() && pr.drafts.is_empty());
-    f.render_widget(steps_line(pr, overview, drafts, log), steps);
+    let threads = app.threads_mode(pr);
+    let log = app.transcript || (!overview && !threads && pr.findings.is_empty() && pr.drafts.is_empty());
+    f.render_widget(steps_line(pr, overview, drafts, threads, log), steps);
+    f.render_widget(rule(line.width), line);
     f.render_widget(
         Line::from(vec![Span::styled("Next  ", dim().bold()), Span::styled(next_step(app, pr), Style::default().fg(Color::Yellow))]),
         next,
@@ -264,6 +303,8 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     } else if overview {
         let text = if pr.overview.is_empty() { "The agent is writing the overview…" } else { &pr.overview };
         scrolled(f, app, text, body);
+    } else if threads {
+        threads_view(f, app, pr, body);
     } else if drafts {
         drafts_view(f, app, pr, body);
     } else {
@@ -287,41 +328,54 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
         &[("R", "review"), ("i", "chat"), ("A", "approve"), ("w", "browser"), ("esc", "back"), ("?", "keys")]
     } else if overview {
         &[("j/k", "scroll"), ("J/K", "section"), ("enter", "findings"), ("i", "chat"), ("esc", "back"), ("?", "keys")]
+    } else if threads {
+        &[("j/k", "thread"), ("d", "agent reply"), ("enter", "edit reply"), ("P", "post"), ("s", "resolve"), ("f", "file"), ("r", "refresh"), ("esc", "back"), ("?", "keys")]
     } else if drafts {
-        &[("j/k", "draft"), ("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("1", "findings"), ("J/K", "section"), ("esc", "back"), ("?", "keys")]
+        &[("j/k", "draft"), ("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("1", "findings"), ("esc", "back"), ("?", "keys")]
     } else {
-        &[("j/k", "finding"), ("tab", "explanation"), ("v", "real"), ("x", "not real"), ("e", "explain"), ("d", "draft"), ("2", "drafts"), ("J/K", "section"), ("esc", "back"), ("?", "keys")]
+        &[("j/k", "finding"), ("tab", "explanation"), ("v", "real"), ("x", "not real"), ("e", "explain"), ("d", "draft"), ("2", "drafts"), ("esc", "back"), ("?", "keys")]
     };
     f.render_widget(keys_line(pairs), help);
 }
 
-/// The review steps. The current step is bright; a done step has a check mark.
-fn steps_line(pr: &Pr, overview: bool, drafts: bool, log: bool) -> Line<'static> {
+/// The review steps. The current step is a pill; a done step has a check mark.
+fn steps_line(pr: &Pr, overview: bool, drafts: bool, threads: bool, log: bool) -> Line<'static> {
     let decided = pr.findings.iter().filter(|x| x.decision != Decision::Undecided).count();
     let included = pr.drafts.iter().filter(|d| d.include).count();
-    let posted = matches!(pr.status, Status::Posted | Status::Replied | Status::Updated | Status::Ready | Status::Approved);
+    let posted = !pr.posted_at.is_empty() || matches!(pr.status, Status::Ready | Status::Approved);
+    let need = pr.threads.iter().filter(|t| t.needs_you()).count();
+    let open = pr.threads.iter().filter(|t| !t.resolved).count();
+    let thread_note = match (need, open) {
+        (0, 0) if pr.threads.is_empty() => String::new(),
+        (0, 0) => "  all resolved".into(),
+        (0, _) => format!("  {open} open"),
+        _ => format!("  {need} need you"),
+    };
     let steps = [
         ("0 Overview".to_string(), overview && !log, !pr.overview.is_empty()),
-        (format!("1 Findings  {decided}/{} decided", pr.findings.len()), !overview && !drafts && !log, !pr.findings.is_empty() && decided == pr.findings.len()),
-        (format!("2 Drafts  {included}/{} included", pr.drafts.len()), drafts && !log, posted),
-        (format!("3 Post  {}", if posted { pr.status.label() } else { "not yet" }), false, pr.status == Status::Approved),
+        (format!("1 Findings  {decided}/{}", pr.findings.len()), !overview && !drafts && !threads && !log, !pr.findings.is_empty() && decided == pr.findings.len()),
+        (format!("2 Drafts  {included}/{}", pr.drafts.len()), drafts && !log, posted),
+        (format!("3 Threads{thread_note}"), threads && !log, posted && open == 0 && !pr.threads.is_empty()),
     ];
     let mut spans = Vec::new();
     for (i, (text, current, done)) in steps.into_iter().enumerate() {
         if i > 0 {
-            spans.push(Span::styled("   ›   ", dim()));
+            spans.push(Span::styled("  ›  ", dim()));
         }
-        let style = if current {
-            Style::default().fg(Color::Cyan).bold().underlined()
+        let text = if done { format!("✓ {text}") } else { text };
+        spans.push(if current {
+            badge(&text, Color::Cyan)
         } else if done {
-            Style::default().fg(Color::Green)
+            Span::styled(format!(" {text} "), Style::default().fg(Color::Green))
+        } else if i == 3 && need > 0 {
+            Span::styled(format!(" {text} "), Style::default().fg(Color::Yellow))
         } else {
-            dim()
-        };
-        spans.push(Span::styled(if done { format!("✓ {text}") } else { text }, style));
+            Span::styled(format!(" {text} "), dim())
+        });
     }
     if log {
-        spans.push(Span::styled("   ·   Log", Style::default().fg(Color::Cyan).bold()));
+        spans.push(Span::styled("  ·  ", dim()));
+        spans.push(badge("Log", Color::Cyan));
     }
     Line::from(spans)
 }
@@ -334,12 +388,25 @@ fn next_step(app: &App, pr: &Pr) -> String {
     if app.transcript {
         return "Read the log. Press t to close it.".into();
     }
+    if app.threads_mode(pr) {
+        let need = pr.threads.iter().filter(|t| t.needs_you()).count();
+        return if app.fetching.contains(&pr.key) && pr.threads.is_empty() {
+            "Wait while review-deck gets the threads from GitHub.".into()
+        } else if need > 0 {
+            format!("{need} thread(s) need you. Press d for an agent reply or enter to write one, then P to post it.")
+        } else if pr.threads.iter().any(|t| !t.resolved) {
+            "No thread needs you now. The others must answer. Press A to approve when the PR is good.".into()
+        } else {
+            "No open threads. Press A to approve when the PR is good.".into()
+        };
+    }
     let undecided = pr.findings.iter().filter(|x| x.decision == Decision::Undecided).count();
     let real = pr.findings.iter().filter(|x| x.decision == Decision::Valid).count();
     match pr.status {
         Status::Merged | Status::Closed => return "Nothing to do. The PR is closed.".into(),
         Status::Approved => return "Nothing to do. You approved this PR.".into(),
-        Status::Updated | Status::Replied => return "The PR changed. Press R to review the new commits.".into(),
+        Status::Replied => return "Someone answered your comments. Press 3 to read the threads.".into(),
+        Status::Updated => return "The PR changed. Press R to review the new commits.".into(),
         Status::Ready => return "The re-review found no problems. Press A to approve.".into(),
         Status::Posted => return "Your comments are posted. review-deck tells you about replies and new commits.".into(),
         _ => {}
@@ -393,10 +460,14 @@ fn strip(label: String, marks: Vec<(&'static str, Style)>, current: usize) -> Li
 
 fn finding_card(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     let Some(x) = pr.findings.get(app.f_sel) else { return };
-    let mut chips = vec![Span::styled(format!("{} ", x.severity.label()), severity_style(x.severity).bold())];
+    let sev = match x.severity {
+        Severity::Critical => Color::Red,
+        Severity::Important => Color::Yellow,
+        Severity::Minor => Color::Gray,
+    };
+    let mut chips = vec![badge(x.severity.label(), sev)];
     if !x.category.is_empty() {
-        chips.push(Span::styled("· ", dim()));
-        chips.push(Span::styled(format!("{} ", x.category), Style::default().fg(Color::Magenta)));
+        chips.push(Span::styled(format!(" {} ", x.category), Style::default().fg(Color::Magenta)));
     }
     match x.confidence.as_str() {
         "" => {}
@@ -527,6 +598,95 @@ fn drafts_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     scrolled(f, app, &d.body, content);
 }
 
+fn threads_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
+    let n = pr.threads.len();
+    let list_h = (n as u16).min(area.height / 3).max(1);
+    let [strip_area, _, list, _, meta, _, content] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(list_h),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    if n == 0 {
+        let text = if app.fetching.contains(&pr.key) {
+            "Getting the threads from GitHub…"
+        } else {
+            "No comments from people on this PR yet. Bot comments are not shown. Press r to check again."
+        };
+        f.render_widget(Paragraph::new(text).style(dim()).wrap(Wrap { trim: false }), strip_area.union(list));
+        return;
+    }
+    let marks = pr.threads.iter().map(thread_mark).collect();
+    f.render_widget(strip(format!("Thread {} of {n}", app.t_sel + 1), marks, app.t_sel), strip_area);
+    let me = crate::gh::me_cached().unwrap_or_default();
+    let who = |user: &str| if user == me { "you".to_string() } else { user.trim_end_matches("_LinkedIn").to_string() };
+    let rows = pr.threads.iter().map(|t| {
+        let (mark, style) = thread_mark(t);
+        let place = if t.conversation() { "conversation".to_string() } else { file_line(&t.path, t.line) };
+        let last = t.comments.last().cloned().unwrap_or_default();
+        let draft = if t.reply.is_empty() { Span::raw("") } else { Span::styled("✎ reply", Style::default().fg(Color::Cyan)) };
+        Row::new(vec![
+            Cell::from(Span::styled(mark, style)),
+            Cell::from(Span::styled(place, Style::default().fg(Color::Yellow))),
+            Cell::from(Span::styled(who(&last.user), dim())),
+            Cell::from(first_line(&last.body)),
+            Cell::from(draft),
+        ])
+    });
+    let widths = [Constraint::Length(1), Constraint::Length(28), Constraint::Length(14), Constraint::Fill(1), Constraint::Length(7)];
+    let table = Table::new(rows, widths)
+        .highlight_symbol("▌")
+        .highlight_spacing(HighlightSpacing::Always)
+        .row_highlight_style(SELECTED.bg(CAP_BG));
+    let mut state = TableState::default().with_selected(Some(app.t_sel));
+    f.render_stateful_widget(table, list, &mut state);
+
+    let Some(t) = pr.threads.get(app.t_sel) else { return };
+    let state = if t.resolved {
+        badge("resolved", Color::Green)
+    } else if t.needs_you() {
+        badge("needs you", Color::Yellow)
+    } else if t.involved {
+        badge("waiting for them", Color::Blue)
+    } else {
+        badge("others", Color::Gray)
+    };
+    let mut spans = vec![
+        Span::styled(
+            if t.conversation() { "PR conversation".to_string() } else { format!("{}:{}", t.path, t.line) },
+            Style::default().fg(Color::Yellow),
+        ),
+        Span::raw("   "),
+        state,
+    ];
+    if t.outdated {
+        spans.push(Span::styled("  outdated", dim()));
+    }
+    spans.push(Span::styled(format!("   {} comment(s)", t.comments.len()), dim()));
+    f.render_widget(Line::from(spans), meta);
+
+    let mut text = String::new();
+    for c in &t.comments {
+        let date = c.at.get(..10).unwrap_or("");
+        text.push_str(&format!("### {} · {date}\n\n{}\n\n", who(&c.user), c.body));
+    }
+    if t.reply.is_empty() && !t.resolved {
+        text.push_str("---\n\nNo reply yet. Press **d** and the agent drafts one in your style, or **enter** to write it.\n\n");
+    } else if !t.reply.is_empty() {
+        text.push_str(&format!("---\n\n### ✎ Your reply (not posted, P posts it)\n\n{}\n\n", t.reply));
+    }
+    if !t.conversation() {
+        if let Some(hunk) = app.hunk(pr, &t.path, t.line, 100_000 + app.t_sel as u32).filter(|h| !h.is_empty()) {
+            text.push_str(&format!("---\n\n### Code\n\n{hunk}"));
+        }
+    }
+    scrolled(f, app, &text, content);
+}
+
 /// Markdown in `area` at the current scroll. It records the section offsets for `}` and `{`.
 fn scrolled(f: &mut Frame, app: &App, text: &str, area: Rect) {
     let (lines, marks) = md::render_marked(text, area.width as usize);
@@ -579,7 +739,7 @@ const LIST_KEYS: &[Group] = &[
 ];
 
 const FINDING_KEYS: &[Group] = &[
-    ("Move", &[("j / k", "next or previous finding"), ("tab", "Problem ↔ Explanation"), ("J / K", "next or previous section"), ("wheel", "scroll"), ("0 / 1 / 2", "overview, findings, drafts"), ("esc", "back to the list")]),
+    ("Move", &[("j / k", "next or previous finding"), ("tab", "Problem ↔ Explanation"), ("J / K", "next or previous section"), ("wheel", "scroll"), ("0 / 1 / 2 / 3", "overview, findings, drafts, threads"), ("esc", "back to the list")]),
     ("Decide", &[("e", "the agent explains the finding with an example"), ("v", "real: it becomes a draft comment"), ("x", "not real: dropped, and later reviews skip this kind"), ("d", "draft comments for the real findings")]),
     ("Read the code", &[("f", "this file in nvim, at the line"), ("n", "the full diff in nvim, with the agent session"), ("w", "the PR in the browser")]),
     ("Agent", &[("i", "ask the agent a question"), ("I", "write the question in $EDITOR"), ("t", "show the agent log"), ("o", "open the agent session in tmux")]),
@@ -592,6 +752,14 @@ const DRAFT_KEYS: &[Group] = &[
     ("Read the code", &[("f", "this file in nvim, at the line"), ("n", "the full diff in nvim")]),
     ("Agent", &[("i", "ask the agent to change the drafts"), ("t", "show the agent log")]),
     ("GitHub (asks first)", &[("P", "post the included drafts as one review"), ("A", "approve")]),
+];
+
+const THREAD_KEYS: &[Group] = &[
+    ("Move", &[("j / k", "next or previous thread"), ("J / K", "next or previous section"), ("wheel", "scroll"), ("0 / 1 / 2", "overview, findings, drafts"), ("esc", "back to the list")]),
+    ("Reply", &[("d", "the agent drafts a reply in your style"), ("enter", "write or edit the reply in $EDITOR"), ("r", "get the threads from GitHub again")]),
+    ("Read the code", &[("f", "this file in nvim, at the line"), ("n", "the full diff in nvim"), ("w", "the PR in the browser")]),
+    ("Agent", &[("i", "ask the agent a question"), ("t", "show the agent log")]),
+    ("GitHub (asks first)", &[("P", "post the reply"), ("s", "resolve the thread, or reopen it"), ("A", "approve")]),
 ];
 
 const OVERVIEW_KEYS: &[Group] = &[
@@ -609,10 +777,14 @@ const LOG_KEYS: &[Group] = &[
 fn help_view(f: &mut Frame, app: &App) {
     let (name, groups) = match app.current_pr() {
         None => ("PR list", LIST_KEYS),
-        Some(pr) if app.transcript || (!app.overview_mode(pr) && pr.findings.is_empty() && pr.drafts.is_empty()) => {
+        Some(pr)
+            if app.transcript
+                || (!app.overview_mode(pr) && !app.threads_mode(pr) && pr.findings.is_empty() && pr.drafts.is_empty()) =>
+        {
             ("Agent log", LOG_KEYS)
         }
         Some(pr) if app.overview_mode(pr) => ("Overview", OVERVIEW_KEYS),
+        Some(pr) if app.threads_mode(pr) => ("Threads", THREAD_KEYS),
         Some(pr) if app.drafts_mode(pr) => ("Drafts", DRAFT_KEYS),
         Some(_) => ("Findings", FINDING_KEYS),
     };
@@ -623,10 +795,13 @@ fn help_view(f: &mut Frame, app: &App) {
     for (title, keys) in groups {
         lines.push(Line::styled(*title, Style::default().fg(Color::Magenta).bold()));
         for (key, what) in *keys {
-            lines.push(Line::from(vec![
-                Span::styled(format!("  {key:<12}"), Style::default().fg(Color::Cyan)),
-                Span::raw(*what),
-            ]));
+            let caps: Vec<Span> = key.split(" / ").flat_map(|k| [cap(k), Span::raw(" ")]).collect();
+            let used: usize = caps.iter().map(|s| s.content.chars().count()).sum();
+            let mut row = vec![Span::raw("  ")];
+            row.extend(caps);
+            row.push(Span::raw(" ".repeat(16usize.saturating_sub(used))));
+            row.push(Span::raw(*what));
+            lines.push(Line::from(row));
         }
         lines.push(Line::raw(""));
     }

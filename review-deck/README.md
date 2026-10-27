@@ -31,7 +31,9 @@ PR repo. When two clones have the same origin, the folder with the repo name win
    reviews of the repo get the lessons, so they do not raise the same kind of finding again.
 4. `d` drafts comments for the `v` findings in your style (`style.md`). Edit a draft with `enter`.
 5. `P` posts the included drafts as one `COMMENT` review. The app asks for `y` first.
-6. The poll finds new commits and replies. `R` then runs an incremental re-review.
+6. The poll finds new commits and replies. `R` then runs an incremental re-review. `3` shows the threads on the PR.
+   A thread needs you when it is open, you are in it, and a person other than you wrote last. `d` drafts a reply
+   in your style, `enter` edits it, `P` posts it, and `s` resolves the thread. Each post or resolve asks for `y`.
 7. `A` approves the PR. The app asks for `y` first, and only when the agent reviewed the current head.
 
 ## Keys
@@ -42,12 +44,14 @@ Press `?` in the app for the keys of the current screen.
   groups PRs by repo.
 - Filter: `/` filters by title, repo, author, number, or status. `f` shows all, need you, started, or new PRs. `esc`
   shows all again.
-- PR view: one finding at a time. The top line shows the steps (0 Overview, 1 Findings, 2 Drafts, 3 Post), and the
-  Next line tells you what to do. `0` overview (the agent writes one if there is none), `1` findings, `2` drafts,
-  `j`/`k` next or previous item, `tab` Problem or Explanation,
+- PR view: one finding at a time. The top line shows the steps (0 Overview, 1 Findings, 2 Drafts, 3 Threads), and
+  the Next line tells you what to do. `0` overview (the agent writes one if there is none), `1` findings, `2` drafts,
+  `3` threads, `j`/`k` next or previous item, `tab` Problem or Explanation,
   `J`/`K` next or previous section (In short, Picture, Example, and so on), mouse wheel or `ctrl-d`/`ctrl-u` scroll,
   `t` log, `esc` back. The app reads the mouse, so hold `option` (or `shift`) to select text.
 - Drafts: `space` include or exclude, `p` priority, `enter`/`E` edit in `$EDITOR`.
+- Threads: `d` agent reply, `enter`/`E` edit the reply in `$EDITOR`, `P` post the reply, `s` resolve or reopen,
+  `r` get the threads again. Threads with only bot comments are hidden.
 - Chat: `i` chat in the PR session, `I` write the message in `$EDITOR`.
 - Worktree and tmux: `n` CodeDiff in nvim with the Copilot session in a split, `f` CodeDiff for only the file of
   the selected finding or draft, with the cursor on its line, `o` the session only, `c` move the worktree to the

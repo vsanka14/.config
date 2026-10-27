@@ -189,6 +189,67 @@ impl Default for Draft {
     }
 }
 
+/// One comment in a GitHub conversation.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Comment {
+    pub user: String,
+    pub at: String,
+    pub body: String,
+}
+
+/// The id of the thread that holds the PR's top-level comments.
+pub const CONVERSATION: &str = "conversation";
+
+/// A review thread on a line of the PR, or the top-level PR conversation (id `conversation`).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Thread {
+    /// The GraphQL node id that resolves the thread.
+    pub id: String,
+    pub path: String,
+    pub line: u32,
+    pub resolved: bool,
+    pub outdated: bool,
+    /// The REST id of the first comment. A reply goes to it.
+    pub reply_to: u64,
+    pub comments: Vec<Comment>,
+    /// True when the last comment by a person is yours, so the other person must answer.
+    pub last_is_mine: bool,
+    /// True when you wrote in the thread or someone mentions you in it.
+    pub involved: bool,
+    /// Your reply that is not posted yet.
+    pub reply: String,
+}
+
+impl Thread {
+    pub fn conversation(&self) -> bool {
+        self.id == CONVERSATION
+    }
+
+    /// Open, you take part, and a person other than you has the last word.
+    pub fn needs_you(&self) -> bool {
+        !self.resolved && self.involved && !self.last_is_mine && !self.comments.is_empty()
+    }
+}
+
+/// Fresh threads from GitHub, with the unposted replies of the old ones. Threads that need you come first.
+pub fn merge_threads(old: &[Thread], mut new: Vec<Thread>) -> Vec<Thread> {
+    for t in &mut new {
+        if let Some(o) = old.iter().find(|o| o.id == t.id) {
+            t.reply = o.reply.clone();
+        }
+    }
+    let rank = |t: &Thread| match (t.needs_you(), t.resolved, t.involved) {
+        (true, _, _) => 0,
+        (_, false, true) => 1,
+        (_, false, false) => 2,
+        _ => 3,
+    };
+    new.sort_by_key(|t| (rank(t), t.conversation()));
+    new
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Verdict {
@@ -246,6 +307,8 @@ pub struct Pr {
     pub updated_at: String,
     /// Added by hand, so a poll does not remove it.
     pub pinned: bool,
+    /// Review threads and the PR conversation, from the last fetch.
+    pub threads: Vec<Thread>,
 }
 
 pub fn pr_key(repo: &str, number: u64) -> String {
@@ -300,6 +363,7 @@ pub enum Kind {
     Draft,
     Chat,
     Overview,
+    Reply,
 }
 
 /// Facts about a PR from one GitHub poll.
@@ -559,6 +623,12 @@ pub fn apply_agent_json(pr: &mut Pr, data: &Value, kind: Kind) {
             }
         }
     }
+    if let Some(reply) = data.get("reply").filter(|v| v.is_object()) {
+        let (id, body) = (text(reply, "thread"), text(reply, "body"));
+        if let Some(t) = pr.threads.iter_mut().find(|t| t.id == id).filter(|_| !body.is_empty()) {
+            t.reply = body;
+        }
+    }
     let head = text(data, "head_sha");
     if data.get("drafts").is_some() {
         pr.drafts = list(data, "drafts").iter().enumerate().map(|(i, d)| norm_draft(d, i as u32 + 1)).collect();
@@ -715,6 +785,32 @@ mod tests {
         let data = json!({"head_sha": "h3", "ready": true, "findings": [{"id": 1, "severity": "critical", "path": "a"}]});
         apply_agent_json(&mut pr, &data, Kind::Rereview);
         assert_eq!(pr.status, Status::Reviewed);
+    }
+
+    #[test]
+    fn threads_keep_replies_and_put_yours_first() {
+        let t = |id: &str, resolved: bool, mine: bool| Thread {
+            id: id.into(),
+            resolved,
+            last_is_mine: mine,
+            involved: true,
+            comments: vec![Comment::default()],
+            ..Default::default()
+        };
+        let mut old = t("b", false, false);
+        old.reply = "my words".into();
+        let new = vec![t(CONVERSATION, false, false), t("a", true, false), t("c", false, true), t("b", false, false)];
+        let ids: Vec<String> = merge_threads(&[old], new).iter().map(|t| format!("{}:{}", t.id, t.reply)).collect();
+        assert_eq!(ids, ["b:my words", "conversation:", "c:", "a:"]);
+    }
+
+    #[test]
+    fn agent_reply_goes_to_its_thread() {
+        let mut pr = Pr::new("o/r", 1);
+        pr.threads = vec![Thread { id: "T1".into(), ..Default::default() }];
+        let data = serde_json::json!({"reply": {"thread": "T1", "body": "Thanks, fixed."}});
+        apply_agent_json(&mut pr, &data, Kind::Reply);
+        assert_eq!(pr.threads[0].reply, "Thanks, fixed.");
     }
 
     #[test]

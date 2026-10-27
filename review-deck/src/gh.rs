@@ -1,6 +1,6 @@
 //! Thin wrappers around the gh, git, and tmux CLIs.
 
-use crate::store::{Draft, PrInfo};
+use crate::store::{Comment, Draft, PrInfo, Thread, CONVERSATION};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::io::Write;
@@ -56,8 +56,14 @@ fn s(v: &Value, path: &[&str]) -> String {
     cur.as_str().unwrap_or("").to_string()
 }
 
+static LOGIN: OnceLock<String> = OnceLock::new();
+
+/// Your login when it is known, without a call to GitHub.
+pub fn me_cached() -> Option<String> {
+    LOGIN.get().cloned()
+}
+
 pub fn me() -> Result<String, String> {
-    static LOGIN: OnceLock<String> = OnceLock::new();
     if let Some(login) = LOGIN.get() {
         return Ok(login.clone());
     }
@@ -160,6 +166,81 @@ pub fn post_review(repo: &str, number: u64, commit: &str, drafts: &[Draft]) -> R
     let out = run(&["gh", "api", &path, "--method", "POST", "--input", "-"], None, Some(&payload))?;
     let v: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
     Ok(s(&v, &["html_url"]))
+}
+
+const THREADS_QUERY: &str = "query($owner: String!, $name: String!, $n: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $n) {
+    reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine
+      comments(first: 100) { nodes { databaseId author { login } body createdAt } } } }
+    comments(first: 100) { nodes { author { login } body createdAt } }
+    reviews(first: 100) { nodes { author { login } body submittedAt } }
+  } } }";
+
+fn comment(c: &Value, at: &str) -> Comment {
+    Comment { user: s(c, &["author", "login"]), at: s(c, &[at]), body: s(c, &["body"]).trim().to_string() }
+}
+
+/// The review threads and the top-level conversation of a PR. Threads with only `bot` comments are dropped, and
+/// so are bot comments in the conversation.
+pub fn threads(repo: &str, number: u64, bot: impl Fn(&str) -> bool) -> Result<Vec<Thread>, String> {
+    let (owner, name) = repo.split_once('/').ok_or("bad repo name")?;
+    let (q, o, nm, n) = (format!("query={THREADS_QUERY}"), format!("owner={owner}"), format!("name={name}"), format!("n={number}"));
+    let v = run_json(&["gh", "api", "graphql", "-f", &q, "-f", &o, "-f", &nm, "-F", &n])?;
+    let pr = &v["data"]["repository"]["pullRequest"];
+    let login = me()?;
+    let nodes = |path: &[&str]| -> Vec<Value> {
+        let mut cur = pr;
+        for key in path {
+            cur = &cur[*key];
+        }
+        cur["nodes"].as_array().cloned().unwrap_or_default()
+    };
+    let mention = format!("@{}", login.trim_end_matches("_LinkedIn"));
+    let finish = |mut t: Thread| -> Option<Thread> {
+        t.comments.retain(|c| !c.body.is_empty() && !(t.id == CONVERSATION && bot(&c.user)));
+        let people: Vec<&Comment> = t.comments.iter().filter(|c| !bot(&c.user)).collect();
+        t.last_is_mine = people.last().is_some_and(|c| c.user == login);
+        t.involved = t.comments.iter().any(|c| c.user == login || c.body.contains(&mention));
+        (!people.is_empty()).then_some(t)
+    };
+    let mut out = Vec::new();
+    for t in nodes(&["reviewThreads"]) {
+        let comments = t["comments"]["nodes"].as_array().cloned().unwrap_or_default();
+        let line = t["line"].as_u64().or(t["originalLine"].as_u64()).unwrap_or(0) as u32;
+        out.extend(finish(Thread {
+            id: s(&t, &["id"]),
+            path: s(&t, &["path"]),
+            line,
+            resolved: t["isResolved"].as_bool().unwrap_or(false),
+            outdated: t["isOutdated"].as_bool().unwrap_or(false),
+            reply_to: comments.first().and_then(|c| c["databaseId"].as_u64()).unwrap_or(0),
+            comments: comments.iter().map(|c| comment(c, "createdAt")).collect(),
+            ..Default::default()
+        }));
+    }
+    let mut talk: Vec<Comment> = nodes(&["comments"]).iter().map(|c| comment(c, "createdAt")).collect();
+    talk.extend(nodes(&["reviews"]).iter().map(|r| comment(r, "submittedAt")));
+    talk.sort_by(|a, b| a.at.cmp(&b.at));
+    out.extend(finish(Thread { id: CONVERSATION.into(), comments: talk, ..Default::default() }));
+    Ok(out)
+}
+
+/// Reply in a review thread, or add a top-level comment for the conversation.
+pub fn reply(repo: &str, number: u64, thread: &Thread, body: &str) -> Result<(), String> {
+    let path = if thread.conversation() {
+        format!("repos/{repo}/issues/{number}/comments")
+    } else {
+        format!("repos/{repo}/pulls/{number}/comments/{}/replies", thread.reply_to)
+    };
+    let payload = json!({ "body": body }).to_string();
+    run(&["gh", "api", &path, "--method", "POST", "--input", "-"], None, Some(&payload)).map(|_| ())
+}
+
+/// Resolve a review thread, or open it again.
+pub fn resolve(thread_id: &str, resolve: bool) -> Result<(), String> {
+    let op = if resolve { "resolveReviewThread" } else { "unresolveReviewThread" };
+    let q = format!("query=mutation($id: ID!) {{ {op}(input: {{threadId: $id}}) {{ thread {{ isResolved }} }} }}");
+    run(&["gh", "api", "graphql", "-f", &q, "-f", &format!("id={thread_id}")], None, None).map(|_| ())
 }
 
 pub fn approve(repo: &str, number: u64, body: &str) -> Result<String, String> {
