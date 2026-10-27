@@ -39,7 +39,7 @@ Supported options include:
 
 ```tmux
 set -g @agent-radar-popup-key 'M-c'
-set -g @agent-radar-sidebar-key 'M-a'
+set -g @agent-radar-sidebar-key 'M-Space'
 set -g @agent-radar-status 'on'
 set -g @agent-radar-done-ttl '3' # external notification duration
 set -g @agent-radar-cache-ttl '2'
@@ -61,7 +61,7 @@ descriptor uses the same directory.
 
 ## Agents panel
 
-`M-a` opens a floating panel (a tmux popup) on the left edge of the client. It does not change your panes or
+`M-Space` opens a floating panel (a tmux popup) on the left edge of the client. It does not change your panes or
 layouts. It shows the current session first: its number and name in green, and its Copilot agents with status,
 pane, and age. One line below sums up the other sessions with status counts (for example
 `▸ 3 other sessions ●2 ⠋1`). Press `o` to show one line for each other session that has agents. Press `o` again to
@@ -85,7 +85,7 @@ Keys (the panel has no mouse support):
   `@agent-radar-sidebar-sort`.
 - `a`, `w`, `d`, `i`: show only awaiting, working, done, or idle agents. Press
   the same key again to show all.
-- `/`: search (see below). `r`: rescan. `q`, `Esc`, or `M-a`: close.
+- `/`: search (see below). `r`: rescan. `q`, `Esc`, or `M-Space`: close.
 - `?`: zen view on or off. Zen view (the default) hides the git branch, the rule, and the key hints. The choice is
   kept in `@agent-radar-sidebar-zen`.
 
@@ -94,7 +94,7 @@ The panel is 60 columns wide (`@agent-radar-sidebar-width`). Set `@agent-radar-s
 ### Search
 
 `M-s` opens the same panel ready to type, in the centre of the client (80 columns by 60%,
-`@agent-radar-search-width` and `@agent-radar-search-height`). Press `/` in the `M-a` panel to search there. The
+`@agent-radar-search-width` and `@agent-radar-search-height`). Press `/` in the `M-Space` panel to search there. The
 list shows every session in creation order (the numbers match `M-1`–`M-9`). Type words to keep only the sessions
 whose name or agent titles contain all of them. Matching agents show below their session. Project folders that have
 no session show after the sessions.
@@ -105,7 +105,7 @@ no session show after the sessions.
 - `1`–`9` with an empty query: jump to that session. `?` with an empty query: zen view on or off.
 - `Tab`: show all agents of each listed session, or only the matching agents.
 - `Ctrl-x`: kill the selected session.
-- `Esc`: back to the agents (close if the panel opened with `M-s`). `M-a`, `M-s`, or `Ctrl-c`: close.
+- `Esc`: back to the agents (close if the panel opened with `M-s`). `M-Space`, `M-s`, or `Ctrl-c`: close.
 
 Options:
 

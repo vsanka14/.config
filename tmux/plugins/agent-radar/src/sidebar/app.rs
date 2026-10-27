@@ -272,7 +272,7 @@ impl App {
         }
         if key.modifiers.contains(KeyModifiers::ALT) {
             return match key.code {
-                KeyCode::Char('a' | 's') => Flow::Quit,
+                KeyCode::Char('a' | 's' | ' ') => Flow::Quit,
                 _ => Flow::Continue,
             };
         }
@@ -356,7 +356,7 @@ impl App {
         // The key that opens the popup also closes it.
         if key.modifiers.contains(KeyModifiers::ALT) {
             return match key.code {
-                KeyCode::Char('a' | 's') => Flow::Quit,
+                KeyCode::Char('a' | 's' | ' ') => Flow::Quit,
                 _ => Flow::Continue,
             };
         }

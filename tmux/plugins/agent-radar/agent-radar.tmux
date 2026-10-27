@@ -91,7 +91,7 @@ tmux set-hook -g 'session-renamed[90]' "$refresh_hook"
 
 # A floating panel on the left: the current session first, other sessions on demand.
 # The search key opens the same panel ready to type: sessions, agents, and project folders.
-sidebar_key=$(option @agent-radar-sidebar-key 'M-a')
+sidebar_key=$(option @agent-radar-sidebar-key 'M-Space')
 search_key=$(option @agent-radar-search-key 'M-s')
 sidebar_width=$(option @agent-radar-sidebar-width '60')
 search_width=$(option @agent-radar-search-width '80')
