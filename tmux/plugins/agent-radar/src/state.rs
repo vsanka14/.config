@@ -405,6 +405,26 @@ pub(crate) fn clean_legacy(legacy: &Path, destination: &Path) -> io::Result<()> 
     Ok(())
 }
 
+/// Removes the registry of the retired fzf popup: its numbered files, then the folder if it is empty.
+pub(crate) fn clean_popup_registry(state_dir: &Path) {
+    let registry = state_dir.join(".popups");
+    if is_symlink(&registry) || !registry.is_dir() {
+        return;
+    }
+    if let Ok(entries) = fs::read_dir(&registry) {
+        for path in entries.flatten().map(|entry| entry.path()) {
+            let numbered = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.parse::<u32>().is_ok());
+            if numbered && !is_symlink(&path) && path.is_file() {
+                remove_file(path);
+            }
+        }
+    }
+    let _ = fs::remove_dir(registry);
+}
+
 pub(crate) fn permissions_are_secure(path: &Path) -> bool {
     !path.exists()
         || (path.is_dir()

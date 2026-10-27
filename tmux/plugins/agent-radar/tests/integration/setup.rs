@@ -102,6 +102,36 @@ fn install_rejects_a_symlinked_state_directory() {
 }
 
 #[test]
+fn install_removes_the_retired_popup_registry_without_following_links() {
+    let temp = TempDir::new("setup-popups");
+    let state = temp.path().join("state");
+    let copilot = temp.path().join("copilot");
+    let outside = temp.path().join("outside");
+    fs::create_dir_all(state.join(".popups")).expect("create popup registry");
+    fs::create_dir_all(&outside).expect("create outside folder");
+    fs::write(state.join(".popups/123"), "socket\n123\n").expect("write registration");
+    fs::write(outside.join("456"), "keep").expect("write outside file");
+    std::os::unix::fs::symlink(outside.join("456"), state.join(".popups/456"))
+        .expect("link registration");
+
+    let output = setup_command(&temp, &state, &copilot)
+        .args(["setup", "install"])
+        .output()
+        .expect("install");
+
+    assert!(output.status.success());
+    assert!(!state.join(".popups/123").exists());
+    assert!(outside.join("456").exists(), "setup followed a symlink");
+    fs::remove_file(state.join(".popups/456")).expect("remove link");
+    let output = setup_command(&temp, &state, &copilot)
+        .args(["setup", "install"])
+        .output()
+        .expect("install again");
+    assert!(output.status.success());
+    assert!(!state.join(".popups").exists());
+}
+
+#[test]
 fn doctor_accepts_an_installed_descriptor_and_secure_state_directory() {
     let temp = TempDir::new("setup-doctor");
     let state = temp.path().join("state");
@@ -109,7 +139,6 @@ fn doctor_accepts_an_installed_descriptor_and_secure_state_directory() {
     let fake_bin = temp.path().join("bin");
     fs::create_dir_all(&fake_bin).expect("create fake bin");
     write_executable(&fake_bin.join("tmux"), "#!/bin/sh\nexit 0\n");
-    write_executable(&fake_bin.join("fzf"), "#!/bin/sh\nexit 0\n");
 
     let mut install = setup_command(&temp, &state, &copilot);
     install.env("PATH", &fake_bin).args(["setup", "install"]);

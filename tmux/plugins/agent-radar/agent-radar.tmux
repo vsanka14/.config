@@ -19,6 +19,16 @@ shell_quote() {
   printf '%q' "$1"
 }
 
+# A tmux double-quoted string that keeps its text through one format expansion.
+tmux_quote() {
+  local text=$1
+  text=${text//\\/\\\\}
+  text=${text//\"/\\\"}
+  text=${text//\$/\\\$}
+  text=${text//#/##}
+  printf '"%s"' "$text"
+}
+
 background_hook() {
   local command=$1 failure=$2
   command="$command || tmux display-message $(shell_quote "Agent Radar: $failure failed")"
@@ -30,7 +40,6 @@ set_default() {
   [ -n "$(tmux show-option -gqv "$name")" ] || tmux set-option -gq "$name" "$value"
 }
 
-set_default @agent-radar-popup-key 'M-c'
 set_default @agent-radar-status 'on'
 set_default @agent-radar-done-ttl '3'
 set_default @agent-radar-cache-ttl '2'
@@ -73,9 +82,6 @@ case "${1:-}" in
     ;;
 esac
 
-popup_key=$(option @agent-radar-popup-key 'M-c')
-tmux bind-key -n "$popup_key" display-popup -E -T "#[fg=#7aa2f7]  Agents " -w 80% -h 80% "$engine_command"
-
 ack_command="#{@agent-radar-runtime-command} --ack-pane #{pane_id}"
 ack_hook=$(background_hook "$ack_command" 'pane acknowledgement')
 tmux set-hook -g 'after-select-pane[90]' "$ack_hook"
@@ -89,11 +95,25 @@ tmux set-hook -g 'session-created[90]' "$refresh_hook"
 tmux set-hook -g 'session-closed[90]' "$refresh_hook"
 tmux set-hook -g 'session-renamed[90]' "$refresh_hook"
 
+# Earlier versions bound an fzf popup to M-c or @agent-radar-popup-key; remove what they left behind.
+# Only a key that still runs agent-radar is unbound, so a key the user bound to something else stays.
+unbind_radar_key() {
+  # tmux 3.8 prints nothing for `list-keys -T root KEY`, so filter the whole table.
+  case "$(tmux list-keys -T root 2>/dev/null | awk -v key="$1" '$4 == key' || true)" in
+    *agent-radar*) tmux unbind-key -n "$1" ;;
+  esac
+}
+unbind_radar_key M-c
+old_popup_key=$(tmux show-option -gqv @agent-radar-popup-key)
+[ -z "$old_popup_key" ] || unbind_radar_key "$old_popup_key"
+tmux set-option -gqu @agent-radar-popup-key
+
 # A floating panel on the left: the current session first, other sessions on demand.
 # The search key opens the same panel ready to type: sessions, agents, and project folders.
 sidebar_key=$(option @agent-radar-sidebar-key 'M-Space')
 search_key=$(option @agent-radar-search-key 'M-s')
 sidebar_width=$(option @agent-radar-sidebar-width '60')
+preview_width=$(option @agent-radar-sidebar-preview-width '85%')
 search_width=$(option @agent-radar-search-width '80')
 search_height=$(option @agent-radar-search-height '60%')
 # panel KEY SEARCH TITLE POSITION...
@@ -104,7 +124,15 @@ panel() {
     -S 'fg=#3b4261' -T "#[fg=#7aa2f7,bold] $title " -e 'AGENT_RADAR_PANE=#{pane_id}' -e "AGENT_RADAR_SEARCH=$search" \
     "$engine_command sidebar"
 }
-panel "$sidebar_key" 0 '󰚩 agents' -x 0 -y 0 -w "$sidebar_width" -h 100%
+# The agents panel is wider while its pane preview is on. A popup cannot change its size, so the panel reopens
+# itself with these arguments when `p` toggles the preview. run-shell -C expands the width and pane in tmux,
+# without a shell, so the panel opens as fast as a plain display-popup.
+preview_on='#{==:#{@agent-radar-sidebar-preview},on}'
+tmux set-option -gq @agent-radar-sidebar-open "-E -b rounded -x 0 -y 0 \
+-w '#{?$preview_on,$preview_width,$sidebar_width}' -h 100% -S 'fg=#3b4261' -T '#[fg=#7aa2f7,bold] 󰚩 agents ' \
+-e 'AGENT_RADAR_PANE=#{pane_id}' -e 'AGENT_RADAR_CLIENT=#{client_name}' -e AGENT_RADAR_SEARCH=0 \
+$(tmux_quote "$engine_command sidebar")"
+tmux bind-key -n "$sidebar_key" run-shell -C 'display-popup #{E:@agent-radar-sidebar-open}'
 [ -n "$search_key" ] && panel "$search_key" 1 '󰍉 search' -w "$search_width" -h "$search_height"
 
 # Global keys that move between agents: the next one that needs you, and the next or previous one.

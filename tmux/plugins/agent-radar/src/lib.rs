@@ -2,7 +2,6 @@ mod config;
 mod hooks;
 mod model;
 mod notify;
-mod popup;
 mod refresh;
 mod render;
 mod scan;
@@ -34,44 +33,14 @@ pub(crate) use config::env_path;
 pub(crate) use render::render_status;
 pub(crate) use scan::rows_excluding;
 
-use std::io;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-pub fn open_popup(config: &Config) -> Result<(), String> {
-    popup::open(config)
-}
-
-pub fn preview(config: &Config, pane: &str) -> Result<String, String> {
-    let output = Command::new(&config.tmux)
-        .args(["capture-pane", "-p", "-e", "-t", pane, "-S", "-20"])
-        .output()
-        .map_err(|error| error.to_string())?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-    } else {
-        Err(String::from_utf8_lossy(&output.stderr).into_owned())
-    }
-}
-
-pub fn register_popup(config: &Config, socket: &Path) -> io::Result<PathBuf> {
-    popup::register(config, socket)
-}
-
-pub fn refresh_popups(config: &Config, executable: &Path) {
-    popup::refresh(config, executable);
-}
-
-pub use popup::ordered_rows_text;
 pub use sidebar::{cycle, poke as sidebar_poke, run as sidebar, Cycle};
 
 pub mod boundary {
     pub use super::{
         ack_token, acknowledge, cached_status, copilot_pane_pids, cycle, descriptor, doctor,
-        doctor_default, hook, install, install_default, notification_text, open_popup,
-        ordered_rows_text, parse_panes, parse_process_snapshot, preview, read_state, refresh,
-        refresh_popups, register_popup, rows, rows_text, session_key, sidebar, sidebar_poke,
-        status, valid_pane_id, valid_state, write_state, Config, Cycle, Process, RowMode, Tmux,
-        TmuxPane,
+        doctor_default, hook, install, install_default, notification_text, parse_panes,
+        parse_process_snapshot, read_state, refresh, rows, rows_text, session_key, sidebar,
+        sidebar_poke, status, valid_pane_id, valid_state, write_state, Config, Cycle, Process,
+        RowMode, Tmux, TmuxPane,
     };
 }

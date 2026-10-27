@@ -68,13 +68,14 @@ pub fn install(
         &serde_json::to_vec_pretty(&descriptor(config, executable))
             .expect("descriptor serialization"),
     )?;
+    state::clean_popup_registry(&config.state_dir);
     state::clean_legacy(legacy, &config.state_dir)
 }
 
 pub fn doctor(config: &Config, descriptor_path: &Path, executable: &Path) -> (String, bool) {
     let mut lines = Vec::new();
     let mut ok = true;
-    for (name, executable) in [("tmux", config.tmux.as_str()), ("fzf", "fzf")] {
+    for (name, executable) in [("tmux", config.tmux.as_str())] {
         let present = executable_in_path(executable);
         lines.push(format!(
             "{} - {}{}",

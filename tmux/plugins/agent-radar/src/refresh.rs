@@ -98,9 +98,6 @@ fn refresh_status_files(
 
 fn notify_change(config: &Config) {
     let _ = Tmux::new(config.tmux.clone()).run(&["refresh-client", "-S"]);
-    if let Ok(executable) = env::current_exe() {
-        crate::popup::refresh(config, &executable);
-    }
     if env::var("AGENT_RADAR_NOTIFY").ok().as_deref() != Some("0") {
         if let Ok(command) = env::var("AGENT_RADAR_ON_CHANGE") {
             if !command.is_empty() {

@@ -13,11 +13,7 @@ cat >"$temp_dir/bin/tmux" <<'EOF'
 #!/usr/bin/env bash
 exec "$REAL_TMUX" -L "$TEST_SERVER" "$@"
 EOF
-cat >"$temp_dir/bin/fzf" <<'EOF'
-#!/usr/bin/env bash
-sed -n '1p'
-EOF
-chmod +x "$temp_dir/bin/tmux" "$temp_dir/bin/fzf"
+chmod +x "$temp_dir/bin/tmux"
 
 real_tmux=$(command -v tmux)
 tmux -L "$server" -f /dev/null new-session -d -s source
@@ -47,12 +43,37 @@ until [ "$(tmux -L "$server" list-clients -F '#{session_name}')" = source ]; do
   attempt=$((attempt + 1))
 done
 
-open_popup() {
-  env -u TMUX -u TMUX_PANE \
-    PATH="$temp_dir/bin:$PATH" REAL_TMUX="$real_tmux" TEST_SERVER="$server" \
-    TMUX_AGENT_ENGINE_PS_FILE="$temp_dir/processes" \
-    AGENT_RADAR_STATE_DIR="$temp_dir/state" NO_COLOR=1 \
-    "$engine"
+
+wait_until() {
+  local message=$1 attempt=0
+  shift
+  until "$@"; do
+    [ "$attempt" -lt 60 ] || {
+      printf 'not ok - %s\n' "$message" >&2
+      exit 1
+    }
+    sleep 0.05
+    attempt=$((attempt + 1))
+  done
+}
+
+shows() { tmux -L "$server" capture-pane -p -t "$1" | grep -Fq "$2"; }
+panel_open() { tmux -L "$server" list-windows -t "$1" -F '#{window_index}' | grep -qx 9; }
+
+# The agents panel runs in a popup in real use; a window in the session stands in for the popup here.
+# It finds the agent with / and jumps to it with Enter.
+jump_with_search() {
+  local session=$1 pane
+  tmux -L "$server" new-window -d -t "$session:9" \
+    "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH \
+AGENT_RADAR_STATE_DIR=$temp_dir/state TMUX_AGENT_ENGINE_PS_FILE=$temp_dir/processes $engine sidebar"
+  pane=$(tmux -L "$server" display-message -p -t "$session:9" '#{pane_id}')
+  wait_until 'the agents panel did not draw' shows "$pane" 'session'
+  tmux -L "$server" send-keys -t "$pane" /
+  tmux -L "$server" send-keys -t "$pane" -l destination
+  wait_until 'the agent search did not list the agent' shows "$pane" 'destination:3.2'
+  tmux -L "$server" send-keys -t "$pane" Enter
+  wait_until 'Enter did not close the agents panel' eval '! panel_open "$session"'
 }
 
 assert_target() {
@@ -64,14 +85,14 @@ assert_target() {
   }
 }
 
-open_popup
+jump_with_search source
 assert_target
 
 tmux -L "$server" select-window -t destination:1
-open_popup
+jump_with_search destination
 assert_target
 
 printf 'detach-client\n' >&3
 wait "$client_pid"
 exec 3>&-
-printf 'ok - popup selects the exact window and pane across and within sessions\n'
+printf 'ok - the agent search selects the exact window and pane across and within sessions\n'

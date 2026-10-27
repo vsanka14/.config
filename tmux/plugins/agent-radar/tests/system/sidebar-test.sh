@@ -70,7 +70,12 @@ printf 'ok - the view shows the current session first, in zen view until ? is pr
 
 t send-keys -t "$pane" o
 wait_for_text "$pane" 'other'
-[ "$(t show-option -gqv @agent-radar-sidebar-expand)" = sessions ] || fail 'o did not keep the expand level'
+attempt=0
+until [ "$(t show-option -gqv @agent-radar-sidebar-expand)" = sessions ]; do
+  [ "$attempt" -lt 60 ] || fail 'o did not keep the expand level'
+  sleep 0.05
+  attempt=$((attempt + 1))
+done
 t send-keys -t "$pane" q
 wait_for_exit 'q did not close the view'
 pane=$(view)
@@ -105,3 +110,15 @@ wait_for_text "$pane" 'sessions, agents, projects'
 t send-keys -t "$pane" Escape
 wait_for_exit 'Escape did not close the search panel'
 printf 'ok - M-s search opens a project as a new session, Escape closes it\n'
+
+pane=$(view)
+t send-keys -t "$pane" /
+wait_for_text "$pane" 'esc back'
+t send-keys -t "$pane" -l zeta
+wait_for_text "$pane" 'no agents'
+t capture-pane -p -t "$pane" | grep -Fq 'zeta.proj' && fail '/ in the agents panel showed a project folder'
+t send-keys -t "$pane" Escape
+wait_for_text "$pane" '/ search'
+t send-keys -t "$pane" q
+wait_for_exit 'q did not close the view after the agent search'
+printf 'ok - / in the agents panel searches agents only\n'

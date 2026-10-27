@@ -1,11 +1,11 @@
 # Agent Radar
 
 Local tmux plugin for detecting Copilot CLI panes, showing their status in
-tmux, and jumping to them from an fzf popup or a floating agents panel.
+tmux, and jumping to them from a floating agents panel.
 
 ## Architecture
 
-- `agent-radar.tmux` owns the popup binding and one `status-right` fragment.
+- `agent-radar.tmux` owns the panel bindings and one `status-right` fragment.
 - `bin/agent-radar` is the single installed runtime binary. Normal commands,
   Copilot hooks, and setup use its top-level, `hook`, and `setup` command modes.
 - `src/model.rs` and `src/config.rs` define shared domain values and runtime
@@ -14,8 +14,8 @@ tmux, and jumping to them from an fzf popup or a floating agents panel.
   presentation, pane-state assembly, status access, and notification policy.
 - `src/hooks.rs`, `src/refresh.rs`, and `src/setup.rs` coordinate the Copilot
   lifecycle, cached status publication, and installation workflows.
-- `src/state.rs`, `src/tmux.rs`, and `src/popup.rs` isolate filesystem, tmux,
-  process, and fzf integration. `src/lib.rs` is the small public facade.
+- `src/state.rs` and `src/tmux.rs` isolate filesystem, tmux, and process
+  integration. `src/lib.rs` is the small public facade.
 - `src/sidebar/` holds the ratatui agents panel: `model.rs` builds a snapshot,
   `view.rs` draws it, `app.rs` runs the keyboard loop, and `poke.rs` wakes open
   panels after each status refresh.
@@ -38,7 +38,6 @@ run-shell ~/.config/tmux/plugins/agent-radar/agent-radar.tmux
 Supported options include:
 
 ```tmux
-set -g @agent-radar-popup-key 'M-c'
 set -g @agent-radar-sidebar-key 'M-Space'
 set -g @agent-radar-status 'on'
 set -g @agent-radar-done-ttl '3' # external notification duration
@@ -49,9 +48,8 @@ set -g @agent-radar-state-dir '/absolute/path/to/agent-radar'
 Colors are configurable through the `@agent-radar-color-*` options defined in
 `agent-radar.tmux`. The status fragment shows only the numbered sessions, coloured by
 agent status. The current session is a badge on `@agent-radar-color-pill-bg`.
-Completed panes remain `done` in the tmux status bar and popup until their next
-lifecycle event or until the pane is visited. The popup sorts rows by status
-when it opens. Live updates keep that order and add new panes at the end.
+Completed panes remain `done` in the tmux status bar and the agents panel until their next
+lifecycle event or until the pane is visited.
 Pane/window/session selection and
 pane focus acknowledge the completion automatically. `@agent-radar-done-ttl`
 only controls how long external notification consumers such as SketchyBar
@@ -85,16 +83,43 @@ Keys (the panel has no mouse support):
   `@agent-radar-sidebar-sort`.
 - `a`, `w`, `d`, `i`: show only awaiting, working, done, or idle agents. Press
   the same key again to show all.
-- `/`: search (see below). `r`: rescan. `q`, `Esc`, or `M-Space`: close.
+- `/`: search the agents of all sessions (see below). `r`: rescan. `q`, `Esc`, or `M-Space`: close.
+- `p`: pane preview on or off (see below).
 - `?`: zen view on or off. Zen view (the default) hides the git branch, the rule, and the key hints. The choice is
   kept in `@agent-radar-sidebar-zen`.
 
 The panel is 60 columns wide (`@agent-radar-sidebar-width`). Set `@agent-radar-sidebar-key` to change the key.
 
+Earlier versions opened an fzf popup with `M-c`. That popup is removed. When the plugin loads, it unbinds `M-c` and
+`@agent-radar-popup-key`, but only if they still run agent-radar.
+
+### Agent search
+
+Press `/` in the `M-Space` panel to search the agents of all sessions. The list shows only agents, not sessions or
+project folders. The search is fuzzy, as in fzf. It matches the agent title, the session name, and the git branch.
+Agents that contain all the words of the query show first, then the other fuzzy matches, best match first. The matched
+characters of the title show in orange. An empty query shows all agents in the panel order.
+
+- Type to search. `p`, digits, and `?` are part of the query. `Ctrl-u`: clear. `Ctrl-w`: delete a word.
+- `Ctrl-n`/`Ctrl-p`, `Ctrl-j`/`Ctrl-k`, or arrows: move.
+- `Enter`: jump to the agent and close the panel.
+- `Esc`, or `Backspace` on an empty query: back to the agents. `M-Space` or `Ctrl-c`: close.
+
+### Pane preview
+
+Press `p` in the agents view to show a preview of the selected pane at the right of the list. For an agent, the
+preview shows the agent pane. For a session, it shows the active pane of the session. The preview updates when the
+selection changes, when the panel updates, and every second. It stays on during the agent search. The preview is off
+by default. The choice is kept in `@agent-radar-sidebar-preview` (`on` or `off`).
+
+A tmux popup cannot change its size. Thus the panel closes and opens again at the new size when you press `p`, with
+the same item selected. While the preview is on, the panel is 85% of the client wide
+(`@agent-radar-sidebar-preview-width`).
+
 ### Search
 
 `M-s` opens the same panel ready to type, in the centre of the client (80 columns by 60%,
-`@agent-radar-search-width` and `@agent-radar-search-height`). Press `/` in the `M-Space` panel to search there. The
+`@agent-radar-search-width` and `@agent-radar-search-height`). Use it to go to sessions and project folders. The
 list shows every session in creation order (the numbers match `M-1`–`M-9`). Type words to keep only the sessions
 whose name or agent titles contain all of them. Agents are hidden until you press `Tab`. Project folders that have
 no session show after the sessions.
@@ -154,9 +179,7 @@ Extension SDK's session `abort` event and forwards root-turn cancellation to
 ## Public commands
 
 ```bash
-bin/agent-radar                         # interactive popup
 bin/agent-radar --list
-bin/agent-radar --list --order FILE     # keep FILE's pane order; new panes last
 bin/agent-radar --tmux-status SESSION
 bin/agent-radar --tmux-status-cached SESSION
 bin/agent-radar --notify-lines
@@ -189,8 +212,8 @@ Behavior tests under `tests/integration/` launch the compiled CLI against
 reusable fake tmux, process, session, and pane fixtures. They assert public
 commands, hook input, generated descriptors, and session-scoped status output
 rather than calling implementation modules. Shell tests under `tests/system/`
-remain only for the actual tmux entrypoint, live fzf/tmux integration, and
-plugin relocation boundaries.
+remain only for the actual tmux entrypoint, live tmux integration of the agents
+panel, and plugin relocation boundaries.
 
 The suite also guards the hot paths: cached status paints must not invoke tmux,
 and full scans must not resolve tmux options at runtime. Normal status paints

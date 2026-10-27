@@ -1,6 +1,7 @@
 use super::git;
 use super::model::{self, Filter, Snapshot, Sort, PANE_INFO_FORMAT};
 use super::poke::Listener;
+use super::preview::Previewer;
 use super::projects::{self, Project};
 use super::view::{self, Expand, Item, Palette, ViewState};
 use crate::{epoch_now, rows, Config, RowMode, Status, Tmux};
@@ -9,9 +10,18 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 const RESCAN: Duration = Duration::from_secs(2);
+/// A working agent's output moves, so the preview captures its pane again this often.
+const PREVIEW_REFRESH: Duration = Duration::from_secs(1);
 const SORT_OPTION: &str = "@agent-radar-sidebar-sort";
 const EXPAND_OPTION: &str = "@agent-radar-sidebar-expand";
 const ZEN_OPTION: &str = "@agent-radar-sidebar-zen";
+const PREVIEW_OPTION: &str = "@agent-radar-sidebar-preview";
+/// The item to select when the panel opens again after a preview toggle.
+const SELECT_OPTION: &str = "@agent-radar-sidebar-select";
+/// The `display-popup` arguments that open the panel, set by agent-radar.tmux.
+const OPEN_OPTION: &str = "@agent-radar-sidebar-open";
+const WIDTH_OPTION: &str = "@agent-radar-sidebar-width";
+const DEFAULT_WIDTH: u16 = 60;
 const PROJECTS_OPTION: &str = "@agent-radar-projects";
 const NEW_SESSION_OPTION: &str = "@agent-radar-new-session";
 const DEFAULT_PROJECTS: &str = "~/code/*";
@@ -29,6 +39,19 @@ struct App {
     search_only: bool,
     /// Agent order, fixed while the panel is open so rows do not move under the cursor.
     agent_order: Vec<String>,
+    /// The pane the popup opened over.
+    me: Option<String>,
+    /// The tmux client that shows the popup, to open it again at a new size.
+    client: String,
+    /// The `display-popup` arguments that open the panel; empty when unknown.
+    open_command: String,
+    /// Captures the selected pane; started at the first capture, so it costs nothing while the preview is off.
+    previewer: Option<Previewer>,
+    /// The pane of the last capture request, and when it was made.
+    preview_for: Option<String>,
+    preview_at: Instant,
+    /// A capture is on its way, so the loop polls faster.
+    preview_pending: bool,
 }
 
 /// Scans tmux and the process table on a background thread, so keys never wait for them.
@@ -111,6 +134,51 @@ enum Flow {
     Continue,
     Rescan,
     Quit,
+    /// Closes the popup and runs these tmux arguments, which open it again.
+    Reopen(Vec<String>),
+}
+
+/// The item as text for `@agent-radar-sidebar-select`.
+fn encode(item: Option<&Item>) -> String {
+    match item {
+        Some(Item::Agent(pane)) => format!("agent:{pane}"),
+        Some(Item::Session(name)) => format!("session:{name}"),
+        Some(Item::Others) => "others".to_owned(),
+        Some(Item::Project(_)) | None => String::new(),
+    }
+}
+
+fn decode(text: &str) -> Option<Item> {
+    if text == "others" {
+        return Some(Item::Others);
+    }
+    if let Some(pane) = text.strip_prefix("agent:") {
+        return crate::valid_pane_id(pane).then(|| Item::Agent(pane.to_owned()));
+    }
+    text.strip_prefix("session:")
+        .filter(|name| !name.is_empty())
+        .map(|name| Item::Session(name.to_owned()))
+}
+
+/// A tmux client name such as `/dev/ttys003`, safe to put in a tmux command.
+fn valid_client(client: &str) -> bool {
+    !client.is_empty()
+        && client
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'))
+}
+
+/// The list width inside the popup border: `@agent-radar-sidebar-width` in columns or percent of the client.
+fn list_width(width: &str, client_width: &str) -> u16 {
+    let columns = match width.strip_suffix('%') {
+        Some(percent) => percent
+            .parse::<u32>()
+            .ok()
+            .zip(client_width.parse::<u32>().ok())
+            .map(|(percent, client)| (client * percent / 100).min(u32::from(u16::MAX)) as u16),
+        None => width.parse().ok(),
+    };
+    columns.unwrap_or(DEFAULT_WIDTH).saturating_sub(2)
 }
 
 impl App {
@@ -184,6 +252,94 @@ impl App {
         let _ = self.tmux.run(&["set-option", "-g", ZEN_OPTION, value]);
     }
 
+    /// Turns the preview on or off. The popup cannot change its size, so when it can, the panel closes and opens
+    /// again at the new size with the same selection. Otherwise the change applies here and the next time.
+    fn toggle_preview(&mut self) -> Flow {
+        let on = self.state.preview.is_none();
+        self.state.preview = on.then(Vec::new);
+        self.preview_for = None;
+        let value = if on { "on" } else { "off" };
+        if self.open_command.is_empty() || !valid_client(&self.client) {
+            let _ = self.tmux.run(&["set-option", "-g", PREVIEW_OPTION, value]);
+            return Flow::Continue;
+        }
+        let client = &self.client;
+        let mut args = vec![
+            "set-option".to_owned(),
+            "-g".to_owned(),
+            PREVIEW_OPTION.to_owned(),
+            value.to_owned(),
+            ";".to_owned(),
+            "set-option".to_owned(),
+            "-g".to_owned(),
+            SELECT_OPTION.to_owned(),
+            encode(self.state.selected.as_ref()),
+            ";".to_owned(),
+            "run-shell".to_owned(),
+            "-b".to_owned(),
+        ];
+        if let Some(me) = &self.me {
+            args.extend(["-t".to_owned(), me.clone()]);
+        }
+        // -C expands the stored arguments in tmux, so the new popup gets the size for the new option value.
+        args.extend([
+            "-C".to_owned(),
+            format!(
+                "display-popup -C -c {client} ; \
+                 display-popup -c {client} -e AGENT_RADAR_REOPEN=1 #{{E:{OPEN_OPTION}}}"
+            ),
+        ]);
+        Flow::Reopen(args)
+    }
+
+    /// The pane the preview shows: the selected agent, or the active pane of the selected session.
+    fn preview_target(&self) -> Option<String> {
+        match self.state.selected.as_ref()? {
+            Item::Agent(pane) => Some(pane.clone()),
+            Item::Session(name) => self
+                .snapshot
+                .sessions
+                .iter()
+                .find(|session| &session.name == name)
+                .and_then(|session| session.active_pane.clone()),
+            Item::Project(_) | Item::Others => None,
+        }
+    }
+
+    /// Takes a finished capture and asks for a new one when the selection changed, when `force` is set, or
+    /// when the last one is old. Does nothing while the preview is off.
+    fn refresh_preview(&mut self, force: bool) {
+        if self.state.preview.is_none() {
+            return;
+        }
+        let target = self.preview_target();
+        if let Some((pane, lines)) = self.previewer.as_ref().and_then(Previewer::latest) {
+            if target.as_ref() == Some(&pane) {
+                self.state.preview = Some(lines);
+                self.preview_pending = false;
+            }
+        }
+        let Some(target) = target else {
+            self.state.preview = Some(Vec::new());
+            self.preview_for = None;
+            self.preview_pending = false;
+            return;
+        };
+        let moved = self.preview_for.as_ref() != Some(&target);
+        if moved {
+            self.state.preview = Some(Vec::new());
+        }
+        if moved || force || self.preview_at.elapsed() >= PREVIEW_REFRESH {
+            let tmux = &self.tmux;
+            self.previewer
+                .get_or_insert_with(|| Previewer::spawn(tmux.clone()))
+                .request(&target);
+            self.preview_for = Some(target);
+            self.preview_at = Instant::now();
+            self.preview_pending = true;
+        }
+    }
+
     fn activate(&self) {
         let _ = match &self.state.selected {
             Some(Item::Agent(pane)) => self.tmux.run(&[
@@ -230,12 +386,18 @@ impl App {
         self.state.scroll = 0;
         self.state.selected = None;
         let items = view::items(&self.snapshot, &self.state);
-        self.state.selected = if self
+        let empty = self
             .state
             .search
             .as_deref()
-            .is_some_and(|q| q.trim().is_empty())
-        {
+            .is_some_and(|q| q.trim().is_empty());
+        self.state.selected = if empty && self.state.agent_search {
+            self.snapshot
+                .focused_agent()
+                .map(|agent| Item::Agent(agent.pane_id.clone()))
+                .filter(|item| items.contains(item))
+                .or_else(|| items.first().cloned())
+        } else if empty {
             // An empty query starts on the current session, as a switcher does.
             self.snapshot
                 .current_session()
@@ -264,7 +426,7 @@ impl App {
                     let cut = trimmed.rfind(' ').map_or(0, |index| index + 1);
                     self.set_search(Some(trimmed[..cut].to_owned()));
                 }
-                KeyCode::Char('x') => {
+                KeyCode::Char('x') if !self.state.agent_search => {
                     if let Some(Item::Session(name)) = &self.state.selected {
                         let _ = self.tmux.run(&["kill-session", "-t", &format!("={name}")]);
                         return Flow::Rescan;
@@ -283,7 +445,7 @@ impl App {
         match key.code {
             KeyCode::Down => self.step(1),
             KeyCode::Up => self.step(-1),
-            KeyCode::Tab => {
+            KeyCode::Tab if !self.state.agent_search => {
                 self.state.search_agents = self.state.search_agents.next();
                 self.keep_selection();
             }
@@ -292,31 +454,31 @@ impl App {
                 return Flow::Quit;
             }
             KeyCode::Esc if self.search_only => return Flow::Quit,
-            KeyCode::Esc => {
-                self.state.search = None;
-                self.state.scroll = 0;
-                self.state.selected = None;
-                self.keep_selection();
-            }
-            KeyCode::Backspace if query.is_empty() && !self.search_only => {
-                self.state.search = None;
-                self.state.selected = None;
-                self.keep_selection();
-            }
+            KeyCode::Esc => self.leave_search(),
+            KeyCode::Backspace if query.is_empty() && !self.search_only => self.leave_search(),
             KeyCode::Backspace => {
                 let mut query = query;
                 query.pop();
                 self.set_search(Some(query));
             }
-            KeyCode::Char('?') if query.is_empty() => self.toggle_zen(),
+            KeyCode::Char('?') if query.is_empty() && !self.state.agent_search => self.toggle_zen(),
             // On an empty query, 1–9 and 0 jump to a session, as M-1…M-9 do.
-            KeyCode::Char(digit @ '0'..='9') if query.is_empty() => {
+            KeyCode::Char(digit @ '0'..='9') if query.is_empty() && !self.state.agent_search => {
                 return self.jump_to_session(digit)
             }
             KeyCode::Char(character) => self.set_search(Some(query + &character.to_string())),
             _ => {}
         }
         Flow::Continue
+    }
+
+    /// Back to the agents view.
+    fn leave_search(&mut self) {
+        self.state.search = None;
+        self.state.agent_search = false;
+        self.state.scroll = 0;
+        self.state.selected = None;
+        self.keep_selection();
     }
 
     fn jump_to_session(&self, digit: char) -> Flow {
@@ -365,8 +527,12 @@ impl App {
             };
         }
         match key.code {
-            KeyCode::Char('/') => self.set_search(Some(String::new())),
+            KeyCode::Char('/') => {
+                self.state.agent_search = true;
+                self.set_search(Some(String::new()));
+            }
             KeyCode::Char('?') => self.toggle_zen(),
+            KeyCode::Char('p') => return self.toggle_preview(),
             KeyCode::Char('j') | KeyCode::Down => self.step(1),
             KeyCode::Char('k') | KeyCode::Up => self.step(-1),
             KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),
@@ -425,17 +591,32 @@ fn target_pane(tmux: &Tmux) -> Option<String> {
 pub fn run(config: &Config) -> Result<(), String> {
     let tmux = Tmux::new(config.tmux.clone());
     let me = target_pane(&tmux);
-    let scanner = Scanner::spawn(config.clone(), tmux.clone(), me);
-    let [sort, expand, projects, new_session, zen] = read_options(
-        &tmux,
-        [
-            SORT_OPTION,
-            EXPAND_OPTION,
-            PROJECTS_OPTION,
-            NEW_SESSION_OPTION,
-            ZEN_OPTION,
-        ],
-    );
+    let scanner = Scanner::spawn(config.clone(), tmux.clone(), me.clone());
+    let [sort, expand, projects, new_session, zen, preview, select, open_command, width, client_width, client] =
+        read_options(
+            &tmux,
+            [
+                SORT_OPTION,
+                EXPAND_OPTION,
+                PROJECTS_OPTION,
+                NEW_SESSION_OPTION,
+                ZEN_OPTION,
+                PREVIEW_OPTION,
+                SELECT_OPTION,
+                OPEN_OPTION,
+                WIDTH_OPTION,
+                "client_width",
+                "client_name",
+            ],
+        );
+    let client = std::env::var("AGENT_RADAR_CLIENT")
+        .ok()
+        .filter(|client| valid_client(client))
+        .unwrap_or(client);
+    let reopened = std::env::var("AGENT_RADAR_REOPEN").is_ok_and(|value| value == "1");
+    if reopened {
+        let _ = tmux.run(&["set-option", "-gu", SELECT_OPTION]);
+    }
     let or = |value: String, default: &str| {
         if value.is_empty() {
             default.to_owned()
@@ -461,10 +642,25 @@ pub fn run(config: &Config) -> Result<(), String> {
             expand: Expand::parse(&expand),
             focused: true,
             zen: zen != "off",
+            preview: (preview == "on" && !search_only).then(Vec::new),
+            list_width: list_width(&width, &client_width),
             ..ViewState::default()
         },
+        me,
+        client,
+        open_command,
+        previewer: None,
+        preview_for: None,
+        preview_at: Instant::now(),
+        preview_pending: false,
     };
     app.apply(scanner.first()?);
+    if let Some(item) = decode(&select).filter(|_| reopened) {
+        if view::items(&app.snapshot, &app.state).contains(&item) {
+            app.select(item);
+        }
+    }
+    app.refresh_preview(true);
     if search_only {
         app.set_search(Some(String::new()));
     }
@@ -487,7 +683,11 @@ pub fn run(config: &Config) -> Result<(), String> {
             .agents
             .iter()
             .any(|agent| agent.status == Status::Working);
-        let timeout = Duration::from_millis(if busy { 100 } else { 250 });
+        let timeout = Duration::from_millis(match (app.preview_pending, busy) {
+            (true, _) => 30,
+            (false, true) => 100,
+            (false, false) => 250,
+        });
         let mut flow = Flow::Continue;
         match event::poll(timeout) {
             Ok(true) => match event::read() {
@@ -499,20 +699,178 @@ pub fn run(config: &Config) -> Result<(), String> {
             Ok(false) => {}
             Err(error) => break Err(error.to_string()),
         }
-        if matches!(flow, Flow::Quit) {
-            break Ok(());
+        match flow {
+            Flow::Quit => break Ok(None),
+            Flow::Reopen(args) => break Ok(Some(args)),
+            Flow::Continue | Flow::Rescan => {}
         }
         let woken = listener.as_ref().is_some_and(Listener::take);
-        if matches!(flow, Flow::Rescan) || woken {
+        let rescan = matches!(flow, Flow::Rescan);
+        if rescan || woken {
             scanner.rescan();
         }
-        match scanner.latest() {
-            Some(Ok(snapshot)) => app.apply(snapshot),
+        let applied = match scanner.latest() {
+            Some(Ok(snapshot)) => {
+                app.apply(snapshot);
+                true
+            }
             Some(Err(error)) => break Err(error),
-            None => {}
-        }
+            None => false,
+        };
+        app.refresh_preview(applied || woken || rescan);
     };
     ratatui::restore();
     drop(listener);
-    result
+    // The reopen closes this popup, so it runs after the terminal is restored.
+    if let Some(args) = result? {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let _ = app.tmux.run(&args);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    /// A fake tmux that appends its arguments to `calls` in a new folder.
+    fn fake_tmux(label: &str) -> (PathBuf, Tmux) {
+        let dir =
+            std::env::temp_dir().join(format!("agent-radar-app-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("tmux");
+        std::fs::write(
+            &bin,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> '{}'\n",
+                dir.join("calls").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, Tmux::new(bin.display().to_string()))
+    }
+
+    fn app(tmux: Tmux) -> App {
+        App {
+            tmux,
+            snapshot: Snapshot::default(),
+            state: ViewState {
+                selected: Some(Item::Agent("%3".into())),
+                ..ViewState::default()
+            },
+            palette: Palette::from_theme(&Default::default()),
+            projects: Vec::new(),
+            new_session: String::new(),
+            search_only: false,
+            agent_order: Vec::new(),
+            me: Some("%1".into()),
+            client: String::new(),
+            open_command: String::new(),
+            previewer: None,
+            preview_for: None,
+            preview_at: Instant::now(),
+            preview_pending: false,
+        }
+    }
+
+    fn calls(dir: &std::path::Path) -> String {
+        std::fs::read_to_string(dir.join("calls")).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_preview_captures_nothing_while_it_is_off() {
+        let (dir, tmux) = fake_tmux("off");
+        let mut app = app(tmux);
+        app.refresh_preview(true);
+        app.preview_at = Instant::now() - PREVIEW_REFRESH * 2;
+        app.refresh_preview(false);
+        assert!(app.previewer.is_none());
+        assert!(!app.preview_pending);
+        assert_eq!(calls(&dir), "");
+
+        app.state.preview = Some(Vec::new());
+        app.refresh_preview(false);
+        assert!(app.previewer.is_some());
+        assert_eq!(app.preview_for.as_deref(), Some("%3"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn toggling_the_preview_keeps_the_option() {
+        let (dir, tmux) = fake_tmux("toggle");
+        let mut app = app(tmux);
+        assert!(matches!(app.toggle_preview(), Flow::Continue));
+        assert!(app.state.preview.is_some());
+        assert!(matches!(app.toggle_preview(), Flow::Continue));
+        assert!(app.state.preview.is_none());
+        assert_eq!(
+            calls(&dir),
+            "set-option -g @agent-radar-sidebar-preview on\n\
+             set-option -g @agent-radar-sidebar-preview off\n"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn toggling_the_preview_reopens_the_panel_with_the_same_selection() {
+        let (dir, tmux) = fake_tmux("reopen");
+        let mut app = app(tmux);
+        app.client = "/dev/ttys001".into();
+        app.open_command = "-E 'agent-radar sidebar'".into();
+        let Flow::Reopen(args) = app.toggle_preview() else {
+            panic!("the panel does not reopen");
+        };
+        assert_eq!(
+            args[..10],
+            [
+                "set-option",
+                "-g",
+                PREVIEW_OPTION,
+                "on",
+                ";",
+                "set-option",
+                "-g",
+                SELECT_OPTION,
+                "agent:%3",
+                ";"
+            ]
+        );
+        assert_eq!(args[10..14], ["run-shell", "-b", "-t", "%1"]);
+        assert_eq!(
+            args[15],
+            "display-popup -C -c /dev/ttys001 ; display-popup -c /dev/ttys001 \
+             -e AGENT_RADAR_REOPEN=1 #{E:@agent-radar-sidebar-open}"
+        );
+        // The caller runs the arguments after it restores the terminal.
+        assert_eq!(calls(&dir), "");
+
+        app.client = "/dev/tty; kill-server".into();
+        assert!(matches!(app.toggle_preview(), Flow::Continue));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn selections_survive_the_reopen() {
+        for item in [
+            Item::Agent("%12".into()),
+            Item::Session("api work".into()),
+            Item::Others,
+        ] {
+            assert_eq!(decode(&encode(Some(&item))), Some(item));
+        }
+        assert_eq!(decode(""), None);
+        assert_eq!(decode("agent:12"), None);
+    }
+
+    #[test]
+    fn the_list_width_follows_the_sidebar_width() {
+        assert_eq!(list_width("", "200"), 58);
+        assert_eq!(list_width("40", "200"), 38);
+        assert_eq!(list_width("30%", "200"), 58);
+        assert_eq!(list_width("30%", ""), 58);
+    }
 }

@@ -1,15 +1,11 @@
 use agent_radar::boundary::{self, Config, Cycle, RowMode};
 use std::env;
 use std::io;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Command {
-    Popup,
-    Preview(String),
     List,
-    OrderedList(PathBuf),
     TmuxStatus(String),
     TmuxStatusCached(String),
     NotifyLines,
@@ -24,12 +20,7 @@ enum Command {
 
 fn parse_command(args: &[String]) -> Result<Command, String> {
     match args {
-        [] => Ok(Command::Popup),
-        [command, pane] if command == "preview" => Ok(Command::Preview(pane.clone())),
         [command] if command == "--list" => Ok(Command::List),
-        [command, flag, order] if command == "--list" && flag == "--order" => {
-            Ok(Command::OrderedList(PathBuf::from(order)))
-        }
         [command, session] if command == "--tmux-status" => Ok(Command::TmuxStatus(session.clone())),
         [command, session] if command == "--tmux-status-cached" => {
             Ok(Command::TmuxStatusCached(session.clone()))
@@ -49,29 +40,16 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
             Some(cycle) if boundary::valid_pane_id(pane) => Ok(Command::Cycle(cycle, pane.clone())),
             _ => Err("usage: agent-radar cycle <next|prev|attention> PANE_ID".into()),
         },
-        _ => Err("usage: agent-radar [preview PANE_ID|--list [--order FILE]|--tmux-status SESSION|--tmux-status-cached SESSION|--notify-lines|--ack-pane PANE_ID|--refresh [--notify]|hook EVENT|setup <install|doctor>|sidebar|cycle <next|prev|attention> PANE_ID]".into()),
+        _ => Err("usage: agent-radar <--list|--tmux-status SESSION|--tmux-status-cached SESSION|--notify-lines|--ack-pane PANE_ID|--refresh [--notify]|hook EVENT|setup <install|doctor>|sidebar|cycle <next|prev|attention> PANE_ID>".into()),
     }
 }
 
 fn dispatch(command: Command, config: &Config) -> Result<(), String> {
     match command {
-        Command::Popup => boundary::open_popup(config),
-        Command::Preview(pane) => {
-            print!("{}", boundary::preview(config, &pane)?);
-            Ok(())
-        }
         Command::List => print_line(
             boundary::rows_text(
                 config,
                 RowMode::Full,
-                env::var("NO_COLOR").ok().as_deref() != Some("1"),
-            )
-            .map_err(|error| error.to_string())?,
-        ),
-        Command::OrderedList(order) => print_line(
-            boundary::ordered_rows_text(
-                config,
-                &order,
                 env::var("NO_COLOR").ok().as_deref() != Some("1"),
             )
             .map_err(|error| error.to_string())?,
@@ -144,7 +122,9 @@ mod tests {
 
     #[test]
     fn accepts_the_complete_contract_command_shape() {
-        assert_eq!(parse_command(&[]), Ok(Command::Popup));
+        assert!(parse_command(&[]).is_err());
+        assert!(parse_command(&["preview".into(), "%1".into()]).is_err());
+        assert!(parse_command(&["--list".into(), "--order".into(), "f".into()]).is_err());
         assert_eq!(parse_command(&["sidebar".into()]), Ok(Command::Sidebar));
         assert!(parse_command(&["sidebar".into(), "toggle".into()]).is_err());
         assert!(parse_command(&["sidebar".into(), "open".into()]).is_err());

@@ -303,10 +303,6 @@ impl Scenario {
         fs::read_to_string(self.root().join("tmux-calls")).unwrap_or_default()
     }
 
-    pub fn set_capture(&self, text: &str) {
-        fs::write(self.root().join("capture"), text).expect("write capture fixture");
-    }
-
     fn sync(&self) {
         let panes = self
             .panes
@@ -336,10 +332,6 @@ impl Scenario {
             .collect::<Vec<_>>()
             .join("\n");
         fs::write(self.root().join("sessions"), add_newline(&sessions)).expect("write sessions");
-
-        if !self.root().join("capture").exists() {
-            fs::write(self.root().join("capture"), "").expect("write empty capture");
-        }
     }
 }
 
@@ -445,9 +437,6 @@ case "$command" in
     ;;
   show-option)
     [ -z "${SETUP_STATE_OPTION:-}" ] || printf '%s\n' "$SETUP_STATE_OPTION"
-    ;;
-  capture-pane)
-    cat "$FIXTURE_DIR/capture"
     ;;
   switch-client|select-pane|run-shell|refresh-client)
     ;;

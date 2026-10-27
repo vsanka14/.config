@@ -1,8 +1,10 @@
 mod app;
 mod cycle;
+mod fuzzy;
 mod git;
 mod model;
 mod poke;
+mod preview;
 mod projects;
 mod view;
 
