@@ -63,14 +63,15 @@ pub fn refresh_popups(config: &Config, executable: &Path) {
 }
 
 pub use popup::ordered_rows_text;
-pub use sidebar::{poke as sidebar_poke, run as sidebar};
+pub use sidebar::{cycle, poke as sidebar_poke, run as sidebar, Cycle};
 
 pub mod boundary {
     pub use super::{
-        ack_token, acknowledge, cached_status, copilot_pane_pids, descriptor, doctor,
+        ack_token, acknowledge, cached_status, copilot_pane_pids, cycle, descriptor, doctor,
         doctor_default, hook, install, install_default, notification_text, open_popup,
         ordered_rows_text, parse_panes, parse_process_snapshot, preview, read_state, refresh,
         refresh_popups, register_popup, rows, rows_text, session_key, sidebar, sidebar_poke,
-        status, valid_pane_id, valid_state, write_state, Config, Process, RowMode, Tmux, TmuxPane,
+        status, valid_pane_id, valid_state, write_state, Config, Cycle, Process, RowMode, Tmux,
+        TmuxPane,
     };
 }

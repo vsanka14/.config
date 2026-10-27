@@ -29,6 +29,7 @@ for test in \
   popup-live-test.sh \
   popup-navigation-test.sh \
   sidebar-test.sh \
+  cycle-test.sh \
   boundary-test.sh
 do
   printf '\n== %s ==\n' "$test"

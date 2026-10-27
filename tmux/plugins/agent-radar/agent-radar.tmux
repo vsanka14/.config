@@ -107,6 +107,13 @@ panel() {
 panel "$sidebar_key" 0 '󰚩 agents' -x 0 -y 0 -w "$sidebar_width" -h 100%
 [ -n "$search_key" ] && panel "$search_key" 1 '󰍉 search' -w "$search_width" -h "$search_height"
 
+# Global keys that move between agents: the next one that needs you, and the next or previous one.
+for pair in "cycle-attention-key:M-u:attention" "cycle-next-key:M-n:next" "cycle-prev-key:M-p:prev"; do
+  IFS=: read -r name default direction <<<"$pair"
+  key=$(option "@agent-radar-$name" "$default")
+  [ -n "$key" ] && tmux bind-key -n "$key" run-shell -b "$engine_command cycle $direction '#{pane_id}'"
+done
+
 # Earlier versions kept the sidebar in a pane and moved it with hooks; remove what they left behind.
 for event in session-window-changed client-session-changed client-attached pane-exited after-kill-pane; do
   tmux set-hook -gu "$event[91]"

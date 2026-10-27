@@ -106,6 +106,18 @@ Options:
 - `@agent-radar-new-session`: the shell command that makes a session. `$1` is the name and `$2` is the folder
   (default `tmux new-session -ds "$1" -c "$2"`).
 
+## Agent keys
+
+These keys move between agents without the panel:
+
+- `M-u`: go to the next agent that needs you. Awaiting agents come first, longest waiting first, then done
+  agents. A visit acknowledges a done agent, so repeated presses empty the list.
+- `M-n` and `M-p`: go to the next or previous agent, in session, window, and pane order. They wrap.
+
+If no agent is available, tmux shows a short message. Set `@agent-radar-cycle-attention-key`,
+`@agent-radar-cycle-next-key`, or `@agent-radar-cycle-prev-key` to change a key, or to an empty value to not bind it.
+The command is `agent-radar cycle <attention|next|prev> PANE_ID`.
+
 ## Copilot hook
 
 Install or update the descriptor:

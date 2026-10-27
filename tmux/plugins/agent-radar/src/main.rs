@@ -1,4 +1,4 @@
-use agent_radar::boundary::{self, Config, RowMode};
+use agent_radar::boundary::{self, Config, Cycle, RowMode};
 use std::env;
 use std::io;
 use std::path::PathBuf;
@@ -19,6 +19,7 @@ enum Command {
     SetupInstall,
     SetupDoctor,
     Sidebar,
+    Cycle(Cycle, String),
 }
 
 fn parse_command(args: &[String]) -> Result<Command, String> {
@@ -44,7 +45,11 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
         [command, action] if command == "setup" && action == "install" => Ok(Command::SetupInstall),
         [command, action] if command == "setup" && action == "doctor" => Ok(Command::SetupDoctor),
         [command] if command == "sidebar" => Ok(Command::Sidebar),
-        _ => Err("usage: agent-radar [preview PANE_ID|--list [--order FILE]|--tmux-status SESSION|--tmux-status-cached SESSION|--notify-lines|--ack-pane PANE_ID|--refresh [--notify]|hook EVENT|setup <install|doctor>|sidebar]".into()),
+        [command, cycle, pane] if command == "cycle" => match Cycle::parse(cycle) {
+            Some(cycle) if boundary::valid_pane_id(pane) => Ok(Command::Cycle(cycle, pane.clone())),
+            _ => Err("usage: agent-radar cycle <next|prev|attention> PANE_ID".into()),
+        },
+        _ => Err("usage: agent-radar [preview PANE_ID|--list [--order FILE]|--tmux-status SESSION|--tmux-status-cached SESSION|--notify-lines|--ack-pane PANE_ID|--refresh [--notify]|hook EVENT|setup <install|doctor>|sidebar|cycle <next|prev|attention> PANE_ID]".into()),
     }
 }
 
@@ -100,6 +105,7 @@ fn dispatch(command: Command, config: &Config) -> Result<(), String> {
             Ok(())
         }
         Command::Sidebar => boundary::sidebar(config),
+        Command::Cycle(cycle, pane) => boundary::cycle(config, cycle, &pane),
         Command::SetupDoctor => {
             let (output, ok) = boundary::doctor_default(config)?;
             println!("{output}");
@@ -142,6 +148,12 @@ mod tests {
         assert_eq!(parse_command(&["sidebar".into()]), Ok(Command::Sidebar));
         assert!(parse_command(&["sidebar".into(), "toggle".into()]).is_err());
         assert!(parse_command(&["sidebar".into(), "open".into()]).is_err());
+        assert_eq!(
+            parse_command(&["cycle".into(), "attention".into(), "%3".into()]),
+            Ok(Command::Cycle(Cycle::Attention, "%3".into()))
+        );
+        assert!(parse_command(&["cycle".into(), "up".into(), "%3".into()]).is_err());
+        assert!(parse_command(&["cycle".into(), "next".into(), "3".into()]).is_err());
         assert_eq!(
             parse_command(&["--refresh".into(), "--notify".into()]),
             Ok(Command::Refresh { notify: true })
