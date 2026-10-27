@@ -50,6 +50,7 @@ pub(crate) fn refresh_excluding(
     } else {
         let _ = Tmux::new(config.tmux.clone()).run(&["refresh-client", "-S"]);
     }
+    crate::sidebar::poke(config);
     if pending.exists() || notify_pending.exists() || state::has_excluded_panes(&directory)? {
         refresh(config, false)?;
     }

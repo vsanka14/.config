@@ -7,6 +7,7 @@ mod refresh;
 mod render;
 mod scan;
 mod setup;
+mod sidebar;
 mod state;
 mod status;
 mod tmux;
@@ -61,12 +62,15 @@ pub fn refresh_popups(config: &Config, executable: &Path) {
     popup::refresh(config, executable);
 }
 
+pub use popup::ordered_rows_text;
+pub use sidebar::{poke as sidebar_poke, run as sidebar};
+
 pub mod boundary {
     pub use super::{
         ack_token, acknowledge, cached_status, copilot_pane_pids, descriptor, doctor,
-        doctor_default, hook, install, install_default, notification_text, open_popup, parse_panes,
-        parse_process_snapshot, preview, read_state, refresh, refresh_popups, register_popup, rows,
-        rows_text, session_key, status, valid_pane_id, valid_state, write_state, Config, Process,
-        RowMode, Tmux, TmuxPane,
+        doctor_default, hook, install, install_default, notification_text, open_popup,
+        ordered_rows_text, parse_panes, parse_process_snapshot, preview, read_state, refresh,
+        refresh_popups, register_popup, rows, rows_text, session_key, sidebar, sidebar_poke,
+        status, valid_pane_id, valid_state, write_state, Config, Process, RowMode, Tmux, TmuxPane,
     };
 }

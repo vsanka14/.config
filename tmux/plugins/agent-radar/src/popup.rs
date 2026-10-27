@@ -31,6 +31,13 @@ pub fn open(config: &Config) -> Result<(), String> {
         env::var("NO_COLOR").ok().as_deref() != Some("1"),
     )
     .map_err(|error| error.to_string())?;
+    // Freeze the order shown at open; live reloads reuse it so rows do not jump.
+    let order = rows
+        .lines()
+        .filter_map(|line| line.split('\t').nth(1))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let _ = atomic_write(&order_path(&socket), order.as_bytes());
     let self_path = env::current_exe().map_err(|error| error.to_string())?;
     let child = Command::new("fzf")
         .args([
@@ -106,7 +113,28 @@ pub fn open(config: &Config) -> Result<(), String> {
 
 fn cleanup_popup(directory: &Path, socket: &Path) {
     let _ = fs::remove_file(socket);
+    let _ = fs::remove_file(order_path(socket));
     let _ = fs::remove_dir(directory);
+}
+
+fn order_path(socket: &Path) -> PathBuf {
+    socket.with_file_name("order")
+}
+
+/// Rows in the pane order saved in `order`. Panes not in that file go last, in status order.
+pub fn ordered_rows_text(config: &Config, order: &Path, color: bool) -> io::Result<String> {
+    let rows = rows_text(config, RowMode::Full, color)?;
+    let order = fs::read_to_string(order).unwrap_or_default();
+    let position = |line: &str| {
+        let pane = line.split('\t').nth(1).unwrap_or_default();
+        order
+            .lines()
+            .position(|known| known == pane)
+            .unwrap_or(usize::MAX)
+    };
+    let mut lines = rows.lines().collect::<Vec<_>>();
+    lines.sort_by_cached_key(|line| position(line));
+    Ok(lines.join("\n"))
 }
 
 pub fn register(config: &Config, socket: &Path) -> io::Result<PathBuf> {
@@ -146,13 +174,15 @@ pub fn refresh(config: &Config, executable: &Path) {
             let _ = fs::remove_file(registration);
             continue;
         }
+        let socket = socket.expect("checked socket");
         let action = format!(
-            "reload({} --list)",
-            shell_quote(&executable.to_string_lossy())
+            "reload({} --list --order {})",
+            shell_quote(&executable.to_string_lossy()),
+            shell_quote(&order_path(&socket).to_string_lossy())
         );
         let _ = Command::new("curl")
             .args(["-fsS", "--unix-socket"])
-            .arg(socket.expect("checked socket"))
+            .arg(socket)
             .args([
                 "http://localhost",
                 "--connect-timeout",

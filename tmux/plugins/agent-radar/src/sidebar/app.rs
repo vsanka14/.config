@@ -1,0 +1,292 @@
+use super::git;
+use super::model::{self, Filter, Snapshot, Sort, PANE_INFO_FORMAT};
+use super::poke::Listener;
+use super::view::{self, Expand, Item, Palette, ViewState};
+use crate::{epoch_now, rows, Config, RowMode, Status, Tmux};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use std::time::{Duration, Instant};
+
+const RESCAN: Duration = Duration::from_secs(2);
+const SORT_OPTION: &str = "@agent-radar-sidebar-sort";
+const EXPAND_OPTION: &str = "@agent-radar-sidebar-expand";
+
+struct App {
+    config: Config,
+    tmux: Tmux,
+    me: Option<String>,
+    snapshot: Snapshot,
+    state: ViewState,
+    palette: Palette,
+}
+
+enum Flow {
+    Continue,
+    Rescan,
+    Quit,
+}
+
+impl App {
+    fn collect(&mut self) -> Result<(), String> {
+        if !self.config.now_overridden {
+            self.config.now = epoch_now();
+        }
+        let rows = rows(&self.config, RowMode::Full).map_err(|error| error.to_string())?;
+        let sessions = self.tmux.sessions().map_err(|error| error.to_string())?;
+        let panes = self
+            .tmux
+            .output(&["list-panes", "-a", "-F", PANE_INFO_FORMAT])
+            .map_err(|error| error.to_string())?;
+        let panes = model::parse_pane_info(&panes);
+        self.snapshot = model::build(
+            &rows,
+            &sessions,
+            &panes,
+            self.me.as_deref(),
+            self.config.now,
+            |path| git::branch(std::path::Path::new(path)),
+        );
+        self.keep_selection();
+        Ok(())
+    }
+
+    /// Drops a selection whose item vanished, and seeds one when focus arrives.
+    fn keep_selection(&mut self) {
+        let items = view::items(&self.snapshot, &self.state);
+        if self
+            .state
+            .selected
+            .as_ref()
+            .is_some_and(|item| !items.contains(item))
+        {
+            self.state.selected = None;
+        }
+        if self.state.selected.is_none() && self.state.focused {
+            self.state.selected = self
+                .snapshot
+                .focused_agent()
+                .filter(|agent| self.state.filter.matches(agent.status))
+                .map(|agent| Item::Agent(agent.pane_id.clone()))
+                .filter(|item| items.contains(item))
+                .or_else(|| items.first().cloned());
+            self.state.reveal = true;
+        }
+    }
+
+    fn step(&mut self, delta: isize) {
+        let items = view::items(&self.snapshot, &self.state);
+        if items.is_empty() {
+            return;
+        }
+        let index = self
+            .state
+            .selected
+            .as_ref()
+            .and_then(|selected| items.iter().position(|item| item == selected));
+        let next = match index {
+            Some(index) => (index as isize + delta).clamp(0, items.len() as isize - 1) as usize,
+            None if delta < 0 => items.len() - 1,
+            None => 0,
+        };
+        self.select(items[next].clone());
+    }
+
+    fn select(&mut self, item: Item) {
+        self.state.selected = Some(item);
+        self.state.reveal = true;
+    }
+
+    fn set_expand(&mut self, expand: Expand) {
+        self.state.expand = expand;
+        self.state.reveal = true;
+        self.keep_selection();
+        let _ = self
+            .tmux
+            .run(&["set-option", "-g", EXPAND_OPTION, expand.label()]);
+    }
+
+    fn activate(&self) {
+        let _ = match &self.state.selected {
+            Some(Item::Agent(pane)) => self.tmux.run(&[
+                "switch-client",
+                "-t",
+                pane,
+                ";",
+                "select-window",
+                "-t",
+                pane,
+                ";",
+                "select-pane",
+                "-t",
+                pane,
+            ]),
+            Some(Item::Session(name)) => {
+                self.tmux.run(&["switch-client", "-t", &format!("={name}")])
+            }
+            Some(Item::Others) | None => Ok(()),
+        };
+    }
+
+    fn set_filter(&mut self, filter: Filter) {
+        self.state.filter = if self.state.filter == filter {
+            Filter::All
+        } else {
+            filter
+        };
+        self.state.scroll = 0;
+        self.keep_selection();
+    }
+
+    fn key(&mut self, key: KeyEvent) -> Flow {
+        if key.kind != KeyEventKind::Press {
+            return Flow::Continue;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            return match key.code {
+                KeyCode::Char('c') => Flow::Quit,
+                _ => Flow::Continue,
+            };
+        }
+        // The key that opens the popup also closes it.
+        if key.modifiers.contains(KeyModifiers::ALT) {
+            return match key.code {
+                KeyCode::Char('a') => Flow::Quit,
+                _ => Flow::Continue,
+            };
+        }
+        match key.code {
+            KeyCode::Char('j') | KeyCode::Down => self.step(1),
+            KeyCode::Char('k') | KeyCode::Up => self.step(-1),
+            KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),
+            KeyCode::Char('G') | KeyCode::End => self.step(isize::MAX / 2),
+            KeyCode::Tab | KeyCode::Char('o') => self.set_expand(self.state.expand.next()),
+            KeyCode::BackTab | KeyCode::Char('O') => {
+                self.set_expand(self.state.expand.previous());
+            }
+            KeyCode::Enter | KeyCode::Char('l') if self.state.selected == Some(Item::Others) => {
+                let expand = if self.state.expand == Expand::Summary {
+                    Expand::Sessions
+                } else {
+                    Expand::Summary
+                };
+                self.set_expand(expand);
+            }
+            KeyCode::Enter | KeyCode::Char('l') if self.state.selected.is_some() => {
+                self.activate();
+                return Flow::Quit;
+            }
+            KeyCode::Esc => return Flow::Quit,
+            KeyCode::Char('s') => {
+                self.state.sort = self.state.sort.toggled();
+                self.state.scroll = 0;
+                self.state.reveal = true;
+                let _ = self
+                    .tmux
+                    .run(&["set-option", "-g", SORT_OPTION, self.state.sort.label()]);
+            }
+            KeyCode::Char('a') => self.set_filter(Filter::Awaiting),
+            KeyCode::Char('w') => self.set_filter(Filter::Working),
+            KeyCode::Char('d') => self.set_filter(Filter::Done),
+            KeyCode::Char('i') => self.set_filter(Filter::Idle),
+            KeyCode::Char('r') => return Flow::Rescan,
+            KeyCode::Char('q') => return Flow::Quit,
+            KeyCode::Char(digit @ '0'..='9') => {
+                let number = digit
+                    .to_digit(10)
+                    .map_or(0, |n| if n == 0 { 10 } else { n as usize });
+                if let Some(session) = self.snapshot.sessions.iter().find(|s| s.number == number) {
+                    let _ = self
+                        .tmux
+                        .run(&["switch-client", "-t", &format!("={}", session.name)]);
+                    return Flow::Quit;
+                }
+            }
+            _ => {}
+        }
+        Flow::Continue
+    }
+}
+
+/// The pane the popup opened over: `AGENT_RADAR_PANE` from the key binding, or the client's current pane.
+fn target_pane(tmux: &Tmux) -> Option<String> {
+    std::env::var("AGENT_RADAR_PANE")
+        .ok()
+        .filter(|pane| crate::valid_pane_id(pane))
+        .or_else(|| {
+            tmux.output(&["display-message", "-p", "#{pane_id}"])
+                .ok()
+                .map(|pane| pane.trim().to_owned())
+                .filter(|pane| crate::valid_pane_id(pane))
+        })
+}
+
+pub fn run(config: &Config) -> Result<(), String> {
+    let tmux = Tmux::new(config.tmux.clone());
+    let sort = tmux
+        .output(&["show-option", "-gqv", SORT_OPTION])
+        .map(|value| Sort::parse(&value))
+        .unwrap_or_default();
+    let expand = tmux
+        .output(&["show-option", "-gqv", EXPAND_OPTION])
+        .map(|value| Expand::parse(&value))
+        .unwrap_or_default();
+    let mut app = App {
+        palette: Palette::from_theme(&config.theme),
+        config: config.clone(),
+        me: target_pane(&tmux),
+        tmux,
+        snapshot: Snapshot::default(),
+        state: ViewState {
+            sort,
+            expand,
+            focused: true,
+            ..ViewState::default()
+        },
+    };
+    app.collect()?;
+    let listener = Listener::bind(config);
+
+    let mut terminal = ratatui::init();
+    let started = Instant::now();
+    let mut scanned = Instant::now();
+    let result = loop {
+        app.state.frame = (started.elapsed().as_millis() / 100) as usize;
+        let snapshot = &app.snapshot;
+        let state = &mut app.state;
+        let palette = &app.palette;
+        if let Err(error) = terminal
+            .draw(|frame| view::render(frame.area(), frame.buffer_mut(), snapshot, state, palette))
+        {
+            break Err(error.to_string());
+        }
+        let busy = app
+            .snapshot
+            .agents
+            .iter()
+            .any(|agent| agent.status == Status::Working);
+        let timeout = Duration::from_millis(if busy { 100 } else { 250 });
+        let mut flow = Flow::Continue;
+        match event::poll(timeout) {
+            Ok(true) => match event::read() {
+                Ok(Event::Key(key)) => flow = app.key(key),
+                Ok(Event::Resize(..)) => flow = Flow::Rescan,
+                Ok(_) => {}
+                Err(error) => break Err(error.to_string()),
+            },
+            Ok(false) => {}
+            Err(error) => break Err(error.to_string()),
+        }
+        if matches!(flow, Flow::Quit) {
+            break Ok(());
+        }
+        let woken = listener.as_ref().is_some_and(Listener::take);
+        if matches!(flow, Flow::Rescan) || woken || scanned.elapsed() >= RESCAN {
+            scanned = Instant::now();
+            if let Err(error) = app.collect() {
+                break Err(error);
+            }
+        }
+    };
+    ratatui::restore();
+    drop(listener);
+    result
+}

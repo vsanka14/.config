@@ -25,6 +25,26 @@ fn list_reports_only_live_copilot_panes_in_status_order() {
 }
 
 #[test]
+fn ordered_list_keeps_the_saved_order_and_appends_new_panes() {
+    let scenario = Scenario::new("cli-ordered-list")
+        .session("alpha", 100)
+        .copilot_pane("%1", "alpha", 1, 1, 1000, "Agent")
+        .copilot_pane("%2", "alpha", 1, 2, 2000, "Agent")
+        .copilot_pane("%3", "alpha", 1, 3, 3000, "Agent")
+        .build();
+    scenario.write_state("%1", "awaiting");
+    scenario.write_state("%2", "working");
+    scenario.write_state("%3", "idle");
+    let order = scenario.root().join("order");
+    fs::write(&order, "%3\n%2\n%99\n").expect("write order");
+
+    let rows = parse_rows(&scenario.run_text(&["--list", "--order", order.to_str().unwrap()]));
+
+    let panes = rows.iter().map(|row| row.pane.as_str()).collect::<Vec<_>>();
+    assert_eq!(panes, ["%3", "%2", "%1"]);
+}
+
+#[test]
 fn list_prunes_state_for_panes_that_no_longer_exist() {
     let scenario = Scenario::new("cli-prune")
         .session("alpha", 100)

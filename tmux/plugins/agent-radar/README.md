@@ -1,7 +1,7 @@
 # Agent Radar
 
 Local tmux plugin for detecting Copilot CLI panes, showing their status in
-tmux, and jumping to them from an fzf popup.
+tmux, and jumping to them from an fzf popup or a floating agents panel.
 
 ## Architecture
 
@@ -16,6 +16,9 @@ tmux, and jumping to them from an fzf popup.
   lifecycle, cached status publication, and installation workflows.
 - `src/state.rs`, `src/tmux.rs`, and `src/popup.rs` isolate filesystem, tmux,
   process, and fzf integration. `src/lib.rs` is the small public facade.
+- `src/sidebar/` holds the ratatui agents panel: `model.rs` builds a snapshot,
+  `view.rs` draws it, `app.rs` runs the keyboard loop, and `poke.rs` wakes open
+  panels after each status refresh.
 - The previous shell implementation is preserved on the
   `vsankar/agent-radar-shell-legacy` branch.
 - Runtime state defaults to
@@ -36,6 +39,7 @@ Supported options include:
 
 ```tmux
 set -g @agent-radar-popup-key 'M-c'
+set -g @agent-radar-sidebar-key 'M-a'
 set -g @agent-radar-status 'on'
 set -g @agent-radar-done-ttl '3' # external notification duration
 set -g @agent-radar-cache-ttl '2'
@@ -46,12 +50,36 @@ Colors are configurable through the `@agent-radar-color-*` options defined in
 `agent-radar.tmux`. A current session with no Copilot panes keeps a dim,
 icon-only pill so the status affordance remains stable across session switches.
 Completed panes remain `done` in the tmux status bar and popup until their next
-lifecycle event or until the pane is visited. Pane/window/session selection and
+lifecycle event or until the pane is visited. The popup sorts rows by status
+when it opens. Live updates keep that order and add new panes at the end.
+Pane/window/session selection and
 pane focus acknowledge the completion automatically. `@agent-radar-done-ttl`
 only controls how long external notification consumers such as SketchyBar
 expose an unacknowledged completion.
 Re-run setup after changing `@agent-radar-state-dir` so the Copilot hook
 descriptor uses the same directory.
+
+## Agents panel
+
+`M-a` opens a floating panel (a tmux popup) on the left edge of the client. It does not change your panes or
+layouts. It shows the current session first: its name, its git branch, and its Copilot agents with status, pane,
+and age. One line below sums up the other sessions with status counts (for example `▸ 3 other sessions ●2 ⠋1`).
+Press `o` to show one line for each other session that has agents. Press `o` again to show every session and its
+agents. The level is kept in `@agent-radar-sidebar-expand`. The panel updates live while it is open.
+
+Keys (the panel has no mouse support):
+
+- `j`/`k` or arrows: move. `g`/`G`: first or last item.
+- `o` or `Tab`: show more of the other sessions. `O` or `Shift-Tab`: show less.
+- `Enter` or `l`: jump to the agent or session and close the panel. On the summary line, open or close it.
+- `1`–`9`, `0`: jump to a session and close the panel.
+- `s`: sort agents by priority or group them by session. The choice is kept in
+  `@agent-radar-sidebar-sort`.
+- `a`, `w`, `d`, `i`: show only awaiting, working, done, or idle agents. Press
+  the same key again to show all.
+- `r`: rescan. `q`, `Esc`, or `M-a`: close.
+
+The panel is 46 columns wide (`@agent-radar-sidebar-width`). Set `@agent-radar-sidebar-key` to change the key.
 
 ## Copilot hook
 
@@ -81,11 +109,13 @@ Extension SDK's session `abort` event and forwards root-turn cancellation to
 ```bash
 bin/agent-radar                         # interactive popup
 bin/agent-radar --list
+bin/agent-radar --list --order FILE     # keep FILE's pane order; new panes last
 bin/agent-radar --tmux-status SESSION
 bin/agent-radar --tmux-status-cached SESSION
 bin/agent-radar --notify-lines
 bin/agent-radar --ack-pane PANE
 bin/agent-radar --refresh --notify
+bin/agent-radar sidebar                 # agents panel; AGENT_RADAR_PANE names the target pane
 ```
 
 External consumers should use these modes rather than duplicating pane scans or

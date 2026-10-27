@@ -89,6 +89,21 @@ tmux set-hook -g 'session-created[90]' "$refresh_hook"
 tmux set-hook -g 'session-closed[90]' "$refresh_hook"
 tmux set-hook -g 'session-renamed[90]' "$refresh_hook"
 
+# A floating panel on the left: the current session first, other sessions on demand.
+sidebar_key=$(option @agent-radar-sidebar-key 'M-a')
+sidebar_width=$(option @agent-radar-sidebar-width '46')
+tmux bind-key -n "$sidebar_key" display-popup -E -b rounded -x 0 -y 0 -w "$sidebar_width" -h 100% \
+  -S 'fg=#3b4261' -T "#[fg=#7aa2f7,bold] 󰚩 agents " -e 'AGENT_RADAR_PANE=#{pane_id}' "$engine_command sidebar"
+
+# Earlier versions kept the sidebar in a pane and moved it with hooks; remove what they left behind.
+for event in session-window-changed client-session-changed client-attached pane-exited after-kill-pane; do
+  tmux set-hook -gu "$event[91]"
+done
+tmux set-option -gqu @agent-radar-sidebar
+for pane in $(tmux list-panes -a -F '#{?#{@agent-radar-sidebar-pane},#{pane_id},}'); do
+  tmux kill-pane -t "$pane"
+done
+
 fragment='#{@agent-radar-status}'
 status_right=$(tmux show-option -gqv status-right)
 previous_fragment=$(tmux show-option -gqv @agent-radar-fragment)

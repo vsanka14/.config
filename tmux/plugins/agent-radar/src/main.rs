@@ -1,6 +1,7 @@
 use agent_radar::boundary::{self, Config, RowMode};
 use std::env;
 use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Debug, Eq, PartialEq)]
@@ -8,6 +9,7 @@ enum Command {
     Popup,
     Preview(String),
     List,
+    OrderedList(PathBuf),
     TmuxStatus(String),
     TmuxStatusCached(String),
     NotifyLines,
@@ -16,6 +18,7 @@ enum Command {
     Hook(Option<String>),
     SetupInstall,
     SetupDoctor,
+    Sidebar,
 }
 
 fn parse_command(args: &[String]) -> Result<Command, String> {
@@ -23,6 +26,9 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
         [] => Ok(Command::Popup),
         [command, pane] if command == "preview" => Ok(Command::Preview(pane.clone())),
         [command] if command == "--list" => Ok(Command::List),
+        [command, flag, order] if command == "--list" && flag == "--order" => {
+            Ok(Command::OrderedList(PathBuf::from(order)))
+        }
         [command, session] if command == "--tmux-status" => Ok(Command::TmuxStatus(session.clone())),
         [command, session] if command == "--tmux-status-cached" => {
             Ok(Command::TmuxStatusCached(session.clone()))
@@ -37,7 +43,8 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
         [command, event] if command == "hook" => Ok(Command::Hook(Some(event.clone()))),
         [command, action] if command == "setup" && action == "install" => Ok(Command::SetupInstall),
         [command, action] if command == "setup" && action == "doctor" => Ok(Command::SetupDoctor),
-        _ => Err("usage: agent-radar [preview PANE_ID|--list|--tmux-status SESSION|--tmux-status-cached SESSION|--notify-lines|--ack-pane PANE_ID|--refresh [--notify]|hook EVENT|setup <install|doctor>]".into()),
+        [command] if command == "sidebar" => Ok(Command::Sidebar),
+        _ => Err("usage: agent-radar [preview PANE_ID|--list [--order FILE]|--tmux-status SESSION|--tmux-status-cached SESSION|--notify-lines|--ack-pane PANE_ID|--refresh [--notify]|hook EVENT|setup <install|doctor>|sidebar]".into()),
     }
 }
 
@@ -56,6 +63,14 @@ fn dispatch(command: Command, config: &Config) -> Result<(), String> {
             )
             .map_err(|error| error.to_string())?,
         ),
+        Command::OrderedList(order) => print_line(
+            boundary::ordered_rows_text(
+                config,
+                &order,
+                env::var("NO_COLOR").ok().as_deref() != Some("1"),
+            )
+            .map_err(|error| error.to_string())?,
+        ),
         Command::TmuxStatus(session) => print_value(boundary::status(config, &session)),
         Command::TmuxStatusCached(session) => {
             print_value(boundary::cached_status(config, &session))
@@ -66,6 +81,8 @@ fn dispatch(command: Command, config: &Config) -> Result<(), String> {
         Command::AcknowledgePane(pane) => {
             if boundary::acknowledge(config, &pane).map_err(|error| error.to_string())? {
                 boundary::refresh(config, true).map_err(|error| error.to_string())?;
+            } else {
+                boundary::sidebar_poke(config);
             }
             Ok(())
         }
@@ -82,6 +99,7 @@ fn dispatch(command: Command, config: &Config) -> Result<(), String> {
             println!("installed {}", descriptor.display());
             Ok(())
         }
+        Command::Sidebar => boundary::sidebar(config),
         Command::SetupDoctor => {
             let (output, ok) = boundary::doctor_default(config)?;
             println!("{output}");
@@ -121,6 +139,9 @@ mod tests {
     #[test]
     fn accepts_the_complete_contract_command_shape() {
         assert_eq!(parse_command(&[]), Ok(Command::Popup));
+        assert_eq!(parse_command(&["sidebar".into()]), Ok(Command::Sidebar));
+        assert!(parse_command(&["sidebar".into(), "toggle".into()]).is_err());
+        assert!(parse_command(&["sidebar".into(), "open".into()]).is_err());
         assert_eq!(
             parse_command(&["--refresh".into(), "--notify".into()]),
             Ok(Command::Refresh { notify: true })

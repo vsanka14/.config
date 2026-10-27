@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+plugin_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+engine=${AGENT_RADAR_BIN:-$plugin_dir/bin/agent-radar}
+temp_dir=$(mktemp -d)
+server=agent-radar-sidebar-$$
+trap 'tmux -L "$server" kill-server 2>/dev/null || true; rm -rf "$temp_dir"' EXIT
+
+mkdir -p "$temp_dir/bin" "$temp_dir/state"
+cat >"$temp_dir/bin/tmux" <<'SCRIPT'
+#!/usr/bin/env bash
+exec "$REAL_TMUX" -L "$TEST_SERVER" "$@"
+SCRIPT
+chmod +x "$temp_dir/bin/tmux"
+real_tmux=$(command -v tmux)
+: >"$temp_dir/processes"
+
+t() { tmux -L "$server" "$@"; }
+fail() {
+  printf 'not ok - %s\n' "$1" >&2
+  exit 1
+}
+
+t -f /dev/null new-session -d -s main -x 120 -y 30
+t set-option -g base-index 1
+t set-option -g pane-base-index 1
+t move-window -s main:0 -t main:1
+first=$(t display-message -p -t main:1 '#{pane_id}')
+second=$(t split-window -d -t main:1 -P -F '#{pane_id}')
+t set-option -g @agent-radar-runtime-command \
+  "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH AGENT_RADAR_STATE_DIR=$temp_dir/state TMUX_AGENT_ENGINE_PS_FILE=$temp_dir/processes $engine"
+
+# The view runs in a popup in real use; a window stands in for the popup here.
+view() {
+  t new-window -d -t main:9 -e "AGENT_RADAR_PANE=$first" \
+    "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH AGENT_RADAR_STATE_DIR=$temp_dir/state TMUX_AGENT_ENGINE_PS_FILE=$temp_dir/processes $engine sidebar"
+  t display-message -p -t main:9 '#{pane_id}'
+}
+
+wait_for_text() {
+  local pane=$1 text=$2 attempt=0
+  until t capture-pane -p -t "$pane" | grep -Fq "$text"; do
+    [ "$attempt" -lt 60 ] || fail "view never drew '$text'"
+    sleep 0.05
+    attempt=$((attempt + 1))
+  done
+}
+
+wait_for_exit() {
+  local attempt=0
+  while t list-windows -t main -F '#{window_index}' | grep -qx 9; do
+    [ "$attempt" -lt 60 ] || fail "$1"
+    sleep 0.05
+    attempt=$((attempt + 1))
+  done
+}
+
+t new-session -d -s other
+pane=$(view)
+wait_for_text "$pane" 'main'
+wait_for_text "$pane" '1 other session'
+wait_for_text "$pane" 'jump'
+[ "$(t list-panes -a | wc -l | tr -d ' ')" = 4 ] || fail 'the view must not add panes to the user windows'
+printf 'ok - the view shows the current session first and sums up the others\n'
+
+t send-keys -t "$pane" o
+wait_for_text "$pane" 'other'
+[ "$(t show-option -gqv @agent-radar-sidebar-expand)" = sessions ] || fail 'o did not keep the expand level'
+t send-keys -t "$pane" q
+wait_for_exit 'q did not close the view'
+pane=$(view)
+wait_for_text "$pane" 'jump'
+t send-keys -t "$pane" Escape
+wait_for_exit 'Escape did not close the view'
+printf 'ok - o expands the other sessions, q and Escape close the view\n'

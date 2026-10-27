@@ -89,7 +89,7 @@ const TARGET_WIDTH: usize = 26;
 const DIM: &str = "\x1b[0;38;2;86;95;137m";
 
 /// Compact time since `since` (s/m/h/d); empty when unknown.
-fn age(now: i64, since: i64) -> String {
+pub(crate) fn age(now: i64, since: i64) -> String {
     let seconds = (now - since).max(0);
     match seconds {
         _ if since == 0 => String::new(),
