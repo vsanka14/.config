@@ -5,13 +5,14 @@ mod gh;
 mod md;
 mod prompts;
 mod store;
+mod theme;
 mod ui;
 mod worktree;
 
 use app::App;
 use ratatui::crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, KeyEventKind,
-    MouseEventKind,
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event, KeyEventKind, MouseEventKind,
 };
 use ratatui::crossterm::execute;
 use ratatui::DefaultTerminal;
@@ -74,11 +75,18 @@ fn edit(terminal: &mut DefaultTerminal, editor: &str, initial: &str) -> io::Resu
     let _ = execute!(stdout(), DisableBracketedPaste, DisableMouseCapture);
     ratatui::restore();
     let mut parts = editor.split_whitespace();
-    let status = Command::new(parts.next().unwrap_or("nvim")).args(parts).arg(&path).status();
+    let status = Command::new(parts.next().unwrap_or("nvim"))
+        .args(parts)
+        .arg(&path)
+        .status();
     *terminal = ratatui::init();
     execute!(stdout(), EnableBracketedPaste, EnableMouseCapture)?;
     terminal.clear()?;
     let text = std::fs::read_to_string(&path).ok();
     let _ = std::fs::remove_file(&path);
-    Ok(if status.is_ok_and(|s| s.success()) { text } else { None })
+    Ok(if status.is_ok_and(|s| s.success()) {
+        text
+    } else {
+        None
+    })
 }

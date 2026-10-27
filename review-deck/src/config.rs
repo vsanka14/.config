@@ -68,7 +68,10 @@ pub fn glob(pattern: &str, text: &str) -> bool {
         return p == t;
     }
     let (first, last) = (parts[0], parts[parts.len() - 1]);
-    if !t.starts_with(first) || !t[first.len()..].ends_with(last) || t.len() < first.len() + last.len() {
+    if !t.starts_with(first)
+        || !t[first.len()..].ends_with(last)
+        || t.len() < first.len() + last.len()
+    {
         return false;
     }
     let mut rest = &t[first.len()..t.len() - last.len()];
@@ -96,7 +99,11 @@ impl Config {
             Err(_) => RawConfig::default(),
         };
         Ok(Config {
-            repos: raw.repos.into_iter().map(|(name, p)| (name.to_lowercase(), expand(&p))).collect(),
+            repos: raw
+                .repos
+                .into_iter()
+                .map(|(name, p)| (name.to_lowercase(), expand(&p)))
+                .collect(),
             poll_minutes: raw.poll_minutes.unwrap_or(30).max(1),
             model: raw.model,
             approve_body: raw.approve_body.unwrap_or_else(|| "LGTM, thanks!".into()),
@@ -107,7 +114,9 @@ impl Config {
             team_requests: raw.team_requests.unwrap_or(false),
             ignore: Ignore {
                 authors: raw.ignore_authors.unwrap_or_else(|| {
-                    ["svc-*", "app/*", "*[bot]", "*-bot", "*-bot_*"].map(String::from).to_vec()
+                    ["svc-*", "app/*", "*[bot]", "*-bot", "*-bot_*"]
+                        .map(String::from)
+                        .to_vec()
                 }),
                 repos: raw.ignore_repos,
             },
@@ -128,7 +137,10 @@ impl Config {
         if !self.editor.is_empty() {
             return self.editor.clone();
         }
-        env::var("EDITOR").ok().filter(|e| !e.is_empty()).unwrap_or_else(|| "nvim".into())
+        env::var("EDITOR")
+            .ok()
+            .filter(|e| !e.is_empty())
+            .unwrap_or_else(|| "nvim".into())
     }
 
     pub fn style(&self) -> String {

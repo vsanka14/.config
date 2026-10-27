@@ -4,14 +4,14 @@ use crate::agent::{self, AgentResult};
 use crate::config::Config;
 use crate::gh::{self, Found};
 use crate::prompts;
-use crate::worktree;
 use crate::store::{
-    apply_agent_json, apply_poll, extract_json, mark_posted, merge_threads, pr_key, short, strip_json, Decision, Kind,
-    Pr, PrInfo, Role, Status, Store, Thread,
+    apply_agent_json, apply_poll, extract_json, mark_posted, merge_threads, pr_key, short,
+    strip_json, Decision, Group, Kind, Pr, PrInfo, Role, Status, Store, Thread,
 };
+use crate::worktree;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::thread;
@@ -19,57 +19,52 @@ use std::time::{Duration, Instant};
 
 pub enum Msg {
     Progress(String, String),
-    AgentDone { key: String, kind: Kind, label: String, result: AgentResult, finding: Option<u32>, prev: Status },
+    AgentDone {
+        key: String,
+        kind: Kind,
+        label: String,
+        result: AgentResult,
+        finding: Option<u32>,
+        prev: Status,
+    },
     Polled(Result<Poll, String>),
-    Checked { key: String, action: Action, result: Result<PrInfo, String> },
-    Worktree { key: String, diff: bool, result: Result<(PathBuf, String), String> },
-    Removed { key: String, result: Result<(), String> },
-    Done { key: String, action: Action, head: String, result: Result<String, String> },
+    Checked {
+        key: String,
+        action: Action,
+        result: Result<PrInfo, String>,
+    },
+    Worktree {
+        key: String,
+        diff: bool,
+        result: Result<(PathBuf, String), String>,
+    },
+    Removed {
+        key: String,
+        result: Result<(), String>,
+    },
+    Done {
+        key: String,
+        action: Action,
+        head: String,
+        result: Result<String, String>,
+    },
     /// Fresh threads; `done` names the GitHub action that ran before the fetch.
-    Threads { key: String, result: Result<Vec<Thread>, String>, done: Option<String> },
+    Threads {
+        key: String,
+        result: Result<Vec<Thread>, String>,
+        done: Option<String>,
+    },
 }
 
-/// Which PRs the main list shows.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Show {
-    #[default]
-    All,
-    NeedYou,
-    Started,
-    New,
-}
-
-impl Show {
-    pub fn label(self) -> &'static str {
-        match self {
-            Show::All => "all",
-            Show::NeedYou => "need you",
-            Show::Started => "started",
-            Show::New => "new",
-        }
-    }
-
-    pub fn next_label(self) -> &'static str {
-        self.next().label()
-    }
-
-    fn next(self) -> Self {
-        match self {
-            Show::All => Show::NeedYou,
-            Show::NeedYou => Show::Started,
-            Show::Started => Show::New,
-            Show::New => Show::All,
-        }
-    }
-
-    fn keeps(self, pr: &Pr) -> bool {
-        match self {
-            Show::All => true,
-            Show::NeedYou => pr.status.needs_you() && pr.status != Status::New,
-            Show::Started => pr.status != Status::New && !pr.status.done(),
-            Show::New => pr.status == Status::New,
-        }
-    }
+/// One row of the inbox: a group header or a PR.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum MainRow {
+    Group {
+        group: Group,
+        count: usize,
+        open: bool,
+    },
+    Pr(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -85,17 +80,37 @@ pub struct Poll {
 }
 
 pub enum Confirm {
-    Post { key: String, head: String },
-    Approve { key: String, head: String },
+    Post {
+        key: String,
+        head: String,
+    },
+    Approve {
+        key: String,
+        head: String,
+    },
     Untrack(String),
-    Reply { key: String, id: String },
-    Resolve { key: String, id: String, resolve: bool },
+    Reply {
+        key: String,
+        id: String,
+    },
+    Resolve {
+        key: String,
+        id: String,
+        resolve: bool,
+    },
     Quit,
 }
 
 pub enum Modal {
-    Confirm { title: String, body: String, action: Confirm, scroll: u16 },
-    AddPr { text: String },
+    Confirm {
+        title: String,
+        body: String,
+        action: Confirm,
+        scroll: u16,
+    },
+    AddPr {
+        text: String,
+    },
     Help,
 }
 
@@ -103,7 +118,8 @@ pub enum Modal {
 pub enum Pane {
     Overview,
     Findings,
-    Drafts,
+    /// The last card: the comments to post, and approve.
+    Submit,
     Threads,
 }
 
@@ -146,7 +162,8 @@ pub struct App {
     tx: Sender<Msg>,
     pub view: View,
     pub main_sel: usize,
-    pub show: Show,
+    /// Inbox groups that show only their header.
+    pub collapsed: BTreeSet<Group>,
     pub filter: String,
     pub filter_input: bool,
     /// Diff excerpts for findings, by "key|finding id|path:line".
@@ -233,7 +250,11 @@ pub fn excerpt(diff: &str, source: &str, line: u32) -> String {
         if sign != '+' && sign != '-' && sign != ' ' {
             continue;
         }
-        let distance = if sign == '-' { u32::MAX - 1 } else { new.abs_diff(line) };
+        let distance = if sign == '-' {
+            u32::MAX - 1
+        } else {
+            new.abs_diff(line)
+        };
         if distance < best.0 {
             best = (distance, rows.len(), hunk_start);
         }
@@ -263,7 +284,10 @@ pub fn excerpt(diff: &str, source: &str, line: u32) -> String {
         out.push_str("@ unchanged in this PR\n");
         for n in from..=to {
             let mark = if n == line { '▶' } else { ' ' };
-            out.push_str(&format!(" {n:>5}{mark}│ {}\n", lines[n as usize - 1].replace('\t', "    ")));
+            out.push_str(&format!(
+                " {n:>5}{mark}│ {}\n",
+                lines[n as usize - 1].replace('\t', "    ")
+            ));
         }
     }
     format!("```diff\n{out}```")
@@ -274,7 +298,11 @@ fn trunc(s: &str, max: usize) -> String {
     if one_line.chars().count() <= max {
         return one_line;
     }
-    one_line.chars().take(max.saturating_sub(1)).collect::<String>() + "…"
+    one_line
+        .chars()
+        .take(max.saturating_sub(1))
+        .collect::<String>()
+        + "…"
 }
 
 impl App {
@@ -288,7 +316,7 @@ impl App {
             tx,
             view: View::Main,
             main_sel: 0,
-            show: Show::All,
+            collapsed: BTreeSet::from([Group::New, Group::Done]),
             filter: String::new(),
             filter_input: false,
             hunks: RefCell::new(HashMap::new()),
@@ -318,12 +346,20 @@ impl App {
     }
 
     pub fn notify(&mut self, text: impl Into<String>, error: bool) {
-        self.toast = Some(Toast { text: text.into(), error, at: Instant::now() });
+        self.toast = Some(Toast {
+            text: text.into(),
+            error,
+            at: Instant::now(),
+        });
     }
 
     /// The base for diffs: the PR's base branch on origin, else `base_branch` from config.
     pub fn base(&self, pr: &Pr) -> String {
-        if pr.base_ref.is_empty() { self.cfg.base_branch.clone() } else { format!("origin/{}", pr.base_ref) }
+        if pr.base_ref.is_empty() {
+            self.cfg.base_branch.clone()
+        } else {
+            format!("origin/{}", pr.base_ref)
+        }
     }
 
     /// The local clone for `owner/repo`. Scan `code_dir` again when the repo is not known.
@@ -340,7 +376,10 @@ impl App {
     }
 
     fn no_clone(&mut self, repo: &str) {
-        let text = format!("No clone of {repo} in {}; clone it there or add it to [repos]", self.cfg.code_dir.display());
+        let text = format!(
+            "No clone of {repo} in {}; clone it there or add it to [repos]",
+            self.cfg.code_dir.display()
+        );
         self.notify(text, true);
     }
 
@@ -357,9 +396,9 @@ impl App {
         }
     }
 
-    /// True when the PR view shows the drafts step. It needs drafts, or a draft turn that runs.
-    pub fn drafts_mode(&self, pr: &Pr) -> bool {
-        self.pane == Pane::Drafts && (!pr.drafts.is_empty() || self.busy.contains_key(&pr.key))
+    /// True when the PR view shows the submit card.
+    pub fn submit_mode(&self, _pr: &Pr) -> bool {
+        self.pane == Pane::Submit
     }
 
     /// The overview shows when you select it and it exists, or while the agent writes it.
@@ -372,32 +411,90 @@ impl App {
         self.pane == Pane::Threads
     }
 
-    /// Keys that the main list shows, after `show` and the `/` filter.
-    pub fn visible_keys(&self) -> Vec<String> {
-        let words: Vec<String> = self.filter.to_lowercase().split_whitespace().map(String::from).collect();
+    /// Keys of the PRs that match the `/` filter.
+    pub fn matching_keys(&self) -> Vec<String> {
+        let words: Vec<String> = self
+            .filter
+            .to_lowercase()
+            .split_whitespace()
+            .map(String::from)
+            .collect();
         self.store
             .sorted_keys()
             .into_iter()
             .filter(|k| {
-                let Some(pr) = self.store.prs.get(k) else { return false };
-                let text = format!("{} #{} {} {} {}", pr.title, pr.number, pr.repo, pr.author, pr.status.label())
-                    .to_lowercase();
-                self.show.keeps(pr) && words.iter().all(|w| text.contains(w.as_str()))
+                let Some(pr) = self.store.prs.get(k) else {
+                    return false;
+                };
+                let text = format!(
+                    "{} #{} {} {} {}",
+                    pr.title,
+                    pr.number,
+                    pr.repo,
+                    pr.author,
+                    pr.status.label()
+                )
+                .to_lowercase();
+                words.iter().all(|w| text.contains(w.as_str()))
             })
             .collect()
     }
 
+    /// The inbox rows: each group that has PRs, then its PRs unless it is collapsed. A filter opens all groups.
+    pub fn main_rows(&self) -> Vec<MainRow> {
+        let keys = self.matching_keys();
+        let mut rows = Vec::new();
+        for group in Group::ALL {
+            let in_group: Vec<&String> = keys
+                .iter()
+                .filter(|k| {
+                    self.store
+                        .prs
+                        .get(*k)
+                        .is_some_and(|pr| self.group_of(pr) == group)
+                })
+                .collect();
+            if in_group.is_empty() {
+                continue;
+            }
+            let open = !self.filter.is_empty() || !self.collapsed.contains(&group);
+            rows.push(MainRow::Group {
+                group,
+                count: in_group.len(),
+                open,
+            });
+            if open {
+                rows.extend(in_group.into_iter().map(|k| MainRow::Pr(k.clone())));
+            }
+        }
+        rows
+    }
+
+    /// The group of a PR. A PR that the agent works on needs you soon, so it goes to the top.
+    pub fn group_of(&self, pr: &Pr) -> Group {
+        if self.busy.contains_key(&pr.key) {
+            Group::NeedsYou
+        } else {
+            pr.status.group()
+        }
+    }
+
     fn main_key_at_cursor(&self) -> Option<String> {
-        self.visible_keys().get(self.main_sel).cloned()
+        match self.main_rows().get(self.main_sel) {
+            Some(MainRow::Pr(key)) => Some(key.clone()),
+            _ => None,
+        }
     }
 
     /// Keep cursors inside their lists.
     pub fn clamp(&mut self) {
         let fit = |sel: &mut usize, len: usize| *sel = (*sel).min(len.saturating_sub(1));
-        let visible = self.visible_keys().len();
+        let visible = self.main_rows().len();
         fit(&mut self.main_sel, visible);
-        let (nf, nd, nt) =
-            self.current_pr().map(|pr| (pr.findings.len(), pr.drafts.len(), pr.threads.len())).unwrap_or((0, 0, 0));
+        let (nf, nd, nt) = self
+            .current_pr()
+            .map(|pr| (pr.findings.len(), pr.drafts.len(), pr.threads.len()))
+            .unwrap_or((0, 0, 0));
         fit(&mut self.f_sel, nf);
         fit(&mut self.d_sel, nd);
         fit(&mut self.t_sel, nt);
@@ -430,11 +527,19 @@ impl App {
             .values()
             .filter(|pr| !pr.status.done() && !self.busy.contains_key(&pr.key))
             .map(|pr| {
-                let since = if pr.status == Status::Posted { pr.posted_at.clone() } else { String::new() };
+                let since = if pr.status == Status::Posted {
+                    pr.posted_at.clone()
+                } else {
+                    String::new()
+                };
                 (pr.key.clone(), pr.repo.clone(), pr.number, since)
             })
             .collect();
-        let (tx, teams, ignore) = (self.tx.clone(), self.cfg.team_requests, self.cfg.ignore.clone());
+        let (tx, teams, ignore) = (
+            self.tx.clone(),
+            self.cfg.team_requests,
+            self.cfg.ignore.clone(),
+        );
         thread::spawn(move || {
             let result = (|| {
                 let login = gh::me()?;
@@ -451,16 +556,25 @@ impl App {
                 for (key, repo, number, since) in targets {
                     match gh::pr_info(&repo, number) {
                         Ok(info) => {
-                            let replies = gh::activity_since(&repo, number, &since, &login).map(|a| a.len());
-                            infos.push((key, info, replies.unwrap_or_else(|e| {
-                                errors.push(format!("#{number}: {e}"));
-                                0
-                            })));
+                            let replies =
+                                gh::activity_since(&repo, number, &since, &login).map(|a| a.len());
+                            infos.push((
+                                key,
+                                info,
+                                replies.unwrap_or_else(|e| {
+                                    errors.push(format!("#{number}: {e}"));
+                                    0
+                                }),
+                            ));
                         }
                         Err(e) => errors.push(format!("#{number}: {e}")),
                     }
                 }
-                Ok(Poll { found, infos, errors })
+                Ok(Poll {
+                    found,
+                    infos,
+                    errors,
+                })
             })();
             let _ = tx.send(Msg::Polled(result));
         });
@@ -475,12 +589,18 @@ impl App {
             Err(e) => return self.notify(format!("GitHub poll failed: {}", trunc(&e, 120)), true),
         };
         let mut notices = Vec::new();
-        let requested: HashSet<String> = poll.found.iter().map(|f| pr_key(&f.repo, f.number)).collect();
+        let requested: HashSet<String> = poll
+            .found
+            .iter()
+            .map(|f| pr_key(&f.repo, f.number))
+            .collect();
         let stale: Vec<Pr> = self
             .store
             .prs
             .values()
-            .filter(|pr| pr.untouched() && !requested.contains(&pr.key) && !self.busy.contains_key(&pr.key))
+            .filter(|pr| {
+                pr.untouched() && !requested.contains(&pr.key) && !self.busy.contains_key(&pr.key)
+            })
             .cloned()
             .collect();
         for pr in &stale {
@@ -488,7 +608,11 @@ impl App {
             self.store.prs.remove(&pr.key);
         }
         for f in poll.found {
-            let prev = self.store.prs.get(&pr_key(&f.repo, f.number)).map(|pr| pr.status);
+            let prev = self
+                .store
+                .prs
+                .get(&pr_key(&f.repo, f.number))
+                .map(|pr| pr.status);
             let pr = self.store.upsert(&f.repo, f.number);
             pr.title = f.title;
             pr.author = f.author;
@@ -542,11 +666,17 @@ impl App {
             }
         } else {
             let n = value.trim_start_matches('#').parse().ok();
-            let repo = self.main_key_at_cursor().and_then(|k| self.store.prs.get(&k)).map(|pr| pr.repo.clone());
+            let repo = self
+                .main_key_at_cursor()
+                .and_then(|k| self.store.prs.get(&k))
+                .map(|pr| pr.repo.clone());
             n.zip(repo).map(|(n, repo)| (repo, n))
         };
         let Some((repo, number)) = parsed else {
-            return self.notify("Give a PR URL, or a number in the repo of the selected PR", true);
+            return self.notify(
+                "Give a PR URL, or a number in the repo of the selected PR",
+                true,
+            );
         };
         let pr = self.store.upsert(&repo, number);
         pr.pinned = true;
@@ -559,7 +689,11 @@ impl App {
     // ---------- agent turns ----------
 
     fn ensure_ready(&mut self, key: &str) -> Option<PathBuf> {
-        let (repo, number) = self.store.prs.get(key).map(|pr| (pr.repo.clone(), pr.number))?;
+        let (repo, number) = self
+            .store
+            .prs
+            .get(key)
+            .map(|pr| (pr.repo.clone(), pr.number))?;
         let Some(clone) = self.clone_of(&repo) else {
             self.no_clone(&repo);
             return None;
@@ -569,7 +703,10 @@ impl App {
             return None;
         }
         if gh::pr_window_open(number) {
-            self.notify(format!("The session is open in tmux window rd-{number}-*; close it first"), true);
+            self.notify(
+                format!("The session is open in tmux window rd-{number}-*; close it first"),
+                true,
+            );
             return None;
         }
         if self.removing.iter().any(|k| k == key) {
@@ -580,38 +717,87 @@ impl App {
     }
 
     fn start_review(&mut self, key: &str) {
-        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(pr) = self.store.prs.get(key) else {
+            return;
+        };
         let incremental = !pr.reviewed_sha.is_empty()
-            && matches!(pr.status, Status::Posted | Status::Updated | Status::Replied | Status::Ready | Status::Approved);
+            && matches!(
+                pr.status,
+                Status::Posted
+                    | Status::Updated
+                    | Status::Replied
+                    | Status::Ready
+                    | Status::Approved
+            );
         if incremental {
-            self.agent_turn(key, Kind::Rereview, PromptSpec::Rereview, "Incremental re-review of the new changes", None);
+            self.agent_turn(
+                key,
+                Kind::Rereview,
+                PromptSpec::Rereview,
+                "Incremental re-review of the new changes",
+                None,
+            );
         } else {
             let prompt = prompts::review(pr, &self.base(pr), &self.store.lessons_for(&pr.repo));
-            self.agent_turn(key, Kind::Review, PromptSpec::Text(prompt), "Run the full local review", None);
+            self.agent_turn(
+                key,
+                Kind::Review,
+                PromptSpec::Text(prompt),
+                "Run the full local review",
+                None,
+            );
         }
     }
 
-    fn agent_turn(&mut self, key: &str, kind: Kind, spec: PromptSpec, label: &str, finding: Option<u32>) {
-        let Some(clone) = self.ensure_ready(key) else { return };
+    fn agent_turn(
+        &mut self,
+        key: &str,
+        kind: Kind,
+        spec: PromptSpec,
+        label: &str,
+        finding: Option<u32>,
+    ) {
+        let Some(clone) = self.ensure_ready(key) else {
+            return;
+        };
         let pr = &self.store.prs[key];
         let (base, model, wt) = (self.base(pr), self.cfg.model.clone(), self.worktree_of(pr));
         let update = matches!(kind, Kind::Review | Kind::Rereview);
-        let pr = self.store.prs.get_mut(key).expect("checked by ensure_ready");
+        let pr = self
+            .store
+            .prs
+            .get_mut(key)
+            .expect("checked by ensure_ready");
         let prev = pr.status;
         if matches!(kind, Kind::Review | Kind::Rereview) {
             pr.status = Status::Reviewing;
         }
         pr.add_transcript(Role::You, label);
         let snapshot = pr.clone();
-        let name = format!("review-deck {}#{}", pr.repo.rsplit('/').next().unwrap_or(""), pr.number);
+        let name = format!(
+            "review-deck {}#{}",
+            pr.repo.rsplit('/').next().unwrap_or(""),
+            pr.number
+        );
         self.busy.insert(key.to_string(), trunc(label, 60));
         self.save();
         let (tx, key, label) = (self.tx.clone(), key.to_string(), label.to_string());
         thread::spawn(move || {
             let _ = tx.send(Msg::Progress(key.clone(), "Preparing the worktree…".into()));
-            if let Err(e) = worktree::sync(&clone, &wt, snapshot.number, &snapshot.base_ref, update) {
-                let result = AgentResult { error: format!("worktree: {e}"), ..Default::default() };
-                let _ = tx.send(Msg::AgentDone { key, kind, label, result, finding, prev });
+            if let Err(e) = worktree::sync(&clone, &wt, snapshot.number, &snapshot.base_ref, update)
+            {
+                let result = AgentResult {
+                    error: format!("worktree: {e}"),
+                    ..Default::default()
+                };
+                let _ = tx.send(Msg::AgentDone {
+                    key,
+                    kind,
+                    label,
+                    result,
+                    finding,
+                    prev,
+                });
                 return;
             }
             let path = wt;
@@ -619,30 +805,59 @@ impl App {
                 PromptSpec::Text(prompt) => prompt,
                 PromptSpec::Rereview => {
                     let since = if snapshot.posted_at.is_empty() {
-                        snapshot.verdict.as_ref().map(|v| v.at.clone()).unwrap_or_default()
+                        snapshot
+                            .verdict
+                            .as_ref()
+                            .map(|v| v.at.clone())
+                            .unwrap_or_default()
                     } else {
                         snapshot.posted_at.clone()
                     };
                     let activity = gh::me()
-                        .and_then(|login| gh::activity_since(&snapshot.repo, snapshot.number, &since, &login))
+                        .and_then(|login| {
+                            gh::activity_since(&snapshot.repo, snapshot.number, &since, &login)
+                        })
                         .unwrap_or_default();
                     prompts::rereview(&snapshot, &base, &activity)
                 }
             };
-            let cmd =
-                agent::build_command(&prompt, &snapshot.session_id, snapshot.session_started, &path, &model, &name);
+            let cmd = agent::build_command(
+                &prompt,
+                &snapshot.session_id,
+                snapshot.session_started,
+                &path,
+                &model,
+                &name,
+            );
             let progress_tx = tx.clone();
             let progress_key = key.clone();
             let result = agent::run_turn(&cmd, &path, |line| {
                 let _ = progress_tx.send(Msg::Progress(progress_key.clone(), line));
             });
-            let _ = tx.send(Msg::AgentDone { key, kind, label, result, finding, prev });
+            let _ = tx.send(Msg::AgentDone {
+                key,
+                kind,
+                label,
+                result,
+                finding,
+                prev,
+            });
         });
     }
 
-    fn on_agent_done(&mut self, key: String, kind: Kind, label: String, result: AgentResult, finding: Option<u32>, prev: Status) {
+    fn on_agent_done(
+        &mut self,
+        key: String,
+        kind: Kind,
+        label: String,
+        result: AgentResult,
+        finding: Option<u32>,
+        prev: Status,
+    ) {
         self.busy.remove(&key);
-        let Some(pr) = self.store.prs.get_mut(&key) else { return };
+        let Some(pr) = self.store.prs.get_mut(&key) else {
+            return;
+        };
         pr.session_started |= result.messages > 0;
         let number = pr.number;
         let (text, error) = if !result.error.is_empty() && result.text.is_empty() {
@@ -652,7 +867,11 @@ impl App {
             (format!("#{number}: agent failed"), true)
         } else {
             let data = extract_json(&result.text);
-            if matches!(kind, Kind::Review | Kind::Rereview | Kind::Draft | Kind::Overview | Kind::Reply) && data.is_none() {
+            if matches!(
+                kind,
+                Kind::Review | Kind::Rereview | Kind::Draft | Kind::Overview | Kind::Reply
+            ) && data.is_none()
+            {
                 pr.status = prev;
                 pr.note = "the agent reply had no review-deck-json block; ask it to resend".into();
             } else {
@@ -660,7 +879,11 @@ impl App {
                     apply_agent_json(pr, data, kind);
                 }
                 pr.note = match kind {
-                    Kind::Rereview => pr.verdict.as_ref().map(|v| v.summary.clone()).unwrap_or_default(),
+                    Kind::Rereview => pr
+                        .verdict
+                        .as_ref()
+                        .map(|v| v.summary.clone())
+                        .unwrap_or_default(),
                     _ => String::new(),
                 };
             }
@@ -683,7 +906,9 @@ impl App {
     }
 
     fn send_chat(&mut self, key: &str, message: &str) {
-        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(pr) = self.store.prs.get(key) else {
+            return;
+        };
         let prompt = prompts::chat(pr, &self.base(pr), message);
         self.transcript = true;
         self.scroll = 0;
@@ -693,13 +918,19 @@ impl App {
     // ---------- GitHub actions: check, confirm, then act ----------
 
     fn check(&mut self, key: &str, action: Action) {
-        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(pr) = self.store.prs.get(key) else {
+            return;
+        };
         let (repo, number) = (pr.repo.clone(), pr.number);
         self.notify("Checking the PR head on GitHub…", false);
         let (tx, key) = (self.tx.clone(), key.to_string());
         thread::spawn(move || {
             let result = gh::pr_info(&repo, number);
-            let _ = tx.send(Msg::Checked { key, action, result });
+            let _ = tx.send(Msg::Checked {
+                key,
+                action,
+                result,
+            });
         });
     }
 
@@ -708,7 +939,9 @@ impl App {
             Ok(ok) => ok,
             Err(e) => return self.notify(format!("GitHub check failed: {}", trunc(&e, 120)), true),
         };
-        let Some(pr) = self.store.prs.get(&key) else { return };
+        let Some(pr) = self.store.prs.get(&key) else {
+            return;
+        };
         let head = info.head.clone();
         match action {
             Action::Post => {
@@ -726,13 +959,29 @@ impl App {
                     .map(|d| format!("[{}] {}:{}\n{}", d.priority.label(), d.path, d.line, d.body))
                     .collect::<Vec<_>>()
                     .join("\n\n────────\n\n");
-                let title = format!("Post {} inline comment(s) to #{} as one COMMENT review?", drafts.len(), pr.number);
-                let head = if pr.draft_sha.is_empty() { head } else { pr.draft_sha.clone() };
-                self.modal = Some(Modal::Confirm { title, body, action: Confirm::Post { key, head }, scroll: 0 });
+                let title = format!(
+                    "Post {} inline comment(s) to #{} as one COMMENT review?",
+                    drafts.len(),
+                    pr.number
+                );
+                let head = if pr.draft_sha.is_empty() {
+                    head
+                } else {
+                    pr.draft_sha.clone()
+                };
+                self.modal = Some(Modal::Confirm {
+                    title,
+                    body,
+                    action: Confirm::Post { key, head },
+                    scroll: 0,
+                });
             }
             Action::Approve => {
                 if head != pr.reviewed_sha {
-                    return self.notify("There are commits that the agent did not review. Press R first.", true);
+                    return self.notify(
+                        "There are commits that the agent did not review. Press R first.",
+                        true,
+                    );
                 }
                 let mut body = format!("Body: {}", self.cfg.approve_body);
                 if let Some(v) = &pr.verdict {
@@ -741,16 +990,29 @@ impl App {
                 let open = pr
                     .findings
                     .iter()
-                    .filter(|f| f.severity != crate::store::Severity::Minor && f.decision != Decision::Invalid)
+                    .filter(|f| {
+                        f.severity != crate::store::Severity::Minor
+                            && f.decision != Decision::Invalid
+                    })
                     .count();
                 if open > 0 {
-                    body.push_str(&format!("\n\n⚠ {open} important finding(s) are not dropped."));
+                    body.push_str(&format!(
+                        "\n\n⚠ {open} important finding(s) are not dropped."
+                    ));
                 }
                 if pr.status != Status::Ready {
-                    body.push_str(&format!("\n\n⚠ The status is '{}', not 'ready to approve'.", pr.status.label()));
+                    body.push_str(&format!(
+                        "\n\n⚠ The status is '{}', not 'ready to approve'.",
+                        pr.status.label()
+                    ));
                 }
                 let title = format!("Approve #{} at {}?", pr.number, short(&head));
-                self.modal = Some(Modal::Confirm { title, body, action: Confirm::Approve { key, head }, scroll: 0 });
+                self.modal = Some(Modal::Confirm {
+                    title,
+                    body,
+                    action: Confirm::Approve { key, head },
+                    scroll: 0,
+                });
             }
         }
     }
@@ -767,11 +1029,15 @@ impl App {
                 return self.notify(format!("Stopped tracking {key}"), false);
             }
             Confirm::Reply { key, id } => return self.thread_action(key, id, None),
-            Confirm::Resolve { key, id, resolve } => return self.thread_action(key, id, Some(resolve)),
+            Confirm::Resolve { key, id, resolve } => {
+                return self.thread_action(key, id, Some(resolve))
+            }
             Confirm::Post { key, head } => (key, Action::Post, head),
             Confirm::Approve { key, head } => (key, Action::Approve, head),
         };
-        let Some(pr) = self.store.prs.get(&key) else { return };
+        let Some(pr) = self.store.prs.get(&key) else {
+            return;
+        };
         let (repo, number) = (pr.repo.clone(), pr.number);
         let drafts: Vec<_> = pr.drafts.iter().filter(|d| d.include).cloned().collect();
         let body = self.cfg.approve_body.clone();
@@ -782,16 +1048,29 @@ impl App {
                 Action::Post => gh::post_review(&repo, number, &head, &drafts),
                 Action::Approve => gh::approve(&repo, number, &body),
             };
-            let _ = tx.send(Msg::Done { key, action: act, head, result });
+            let _ = tx.send(Msg::Done {
+                key,
+                action: act,
+                head,
+                result,
+            });
         });
     }
 
-    fn on_done(&mut self, key: String, action: Action, head: String, result: Result<String, String>) {
+    fn on_done(
+        &mut self,
+        key: String,
+        action: Action,
+        head: String,
+        result: Result<String, String>,
+    ) {
         let out = match result {
             Ok(out) => out,
             Err(e) => return self.notify(format!("{action:?} failed: {}", trunc(&e, 150)), true),
         };
-        let Some(pr) = self.store.prs.get_mut(&key) else { return };
+        let Some(pr) = self.store.prs.get_mut(&key) else {
+            return;
+        };
         let text = if action == Action::Post {
             let count = pr.drafts.iter().filter(|d| d.include).count();
             if pr.reviewed_sha.is_empty() {
@@ -821,7 +1100,9 @@ impl App {
 
     /// Get the threads from GitHub in the background.
     fn fetch_threads(&mut self, key: &str) {
-        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(pr) = self.store.prs.get(key) else {
+            return;
+        };
         if self.fetching.iter().any(|k| k == key) {
             return;
         }
@@ -830,14 +1111,22 @@ impl App {
         let (tx, key) = (self.tx.clone(), key.to_string());
         thread::spawn(move || {
             let result = gh::threads(&repo, number, bot);
-            let _ = tx.send(Msg::Threads { key, result, done: None });
+            let _ = tx.send(Msg::Threads {
+                key,
+                result,
+                done: None,
+            });
         });
     }
 
     /// Post the reply (`resolve` is None), or resolve or open the thread. Then get the threads again.
     fn thread_action(&mut self, key: String, id: String, resolve: Option<bool>) {
-        let Some(pr) = self.store.prs.get(&key) else { return };
-        let Some(t) = pr.threads.iter().find(|t| t.id == id).cloned() else { return };
+        let Some(pr) = self.store.prs.get(&key) else {
+            return;
+        };
+        let Some(t) = pr.threads.iter().find(|t| t.id == id).cloned() else {
+            return;
+        };
         let (repo, number, bot) = (pr.repo.clone(), pr.number, self.is_bot());
         self.notify("Working on GitHub…", false);
         self.fetching.push(key.clone());
@@ -849,17 +1138,28 @@ impl App {
                 Some(false) => (gh::resolve(&t.id, false), "Thread reopened"),
             };
             let result = result.and_then(|_| gh::threads(&repo, number, bot));
-            let _ = tx.send(Msg::Threads { key, result, done: Some(done.into()) });
+            let _ = tx.send(Msg::Threads {
+                key,
+                result,
+                done: Some(done.into()),
+            });
         });
     }
 
-    fn on_threads(&mut self, key: String, result: Result<Vec<Thread>, String>, done: Option<String>) {
+    fn on_threads(
+        &mut self,
+        key: String,
+        result: Result<Vec<Thread>, String>,
+        done: Option<String>,
+    ) {
         self.fetching.retain(|k| k != &key);
         let new = match result {
             Ok(new) => new,
             Err(e) => return self.notify(format!("GitHub threads: {}", trunc(&e, 150)), true),
         };
-        let Some(pr) = self.store.prs.get_mut(&key) else { return };
+        let Some(pr) = self.store.prs.get_mut(&key) else {
+            return;
+        };
         let selected = pr.threads.get(self.t_sel).map(|t| t.id.clone());
         let posted = done.as_deref() == Some("Reply posted");
         let mut old = std::mem::take(&mut pr.threads);
@@ -888,45 +1188,106 @@ impl App {
     }
 
     fn draft_reply(&mut self, key: &str) {
-        let Some(t) = self.selected_thread(key) else { return };
-        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(t) = self.selected_thread(key) else {
+            return;
+        };
+        let Some(pr) = self.store.prs.get(key) else {
+            return;
+        };
         let prompt = prompts::reply(pr, &t, &self.cfg.style());
-        let place = if t.conversation() { "the conversation".to_string() } else { format!("{}:{}", t.path, t.line) };
-        self.agent_turn(key, Kind::Reply, PromptSpec::Text(prompt), &format!("Draft a reply in {place}"), None);
+        let place = if t.conversation() {
+            "the conversation".to_string()
+        } else {
+            format!("{}:{}", t.path, t.line)
+        };
+        self.agent_turn(
+            key,
+            Kind::Reply,
+            PromptSpec::Text(prompt),
+            &format!("Draft a reply in {place}"),
+            None,
+        );
     }
 
     fn ask_reply(&mut self, key: &str) {
-        let Some(t) = self.selected_thread(key) else { return };
+        let Some(t) = self.selected_thread(key) else {
+            return;
+        };
         if t.reply.trim().is_empty() {
-            return self.notify("There is no reply yet. Press d (agent) or enter (you) to write one.", true);
+            return self.notify(
+                "There is no reply yet. Press d (agent) or enter (you) to write one.",
+                true,
+            );
         }
-        let place = if t.conversation() { "the PR conversation".to_string() } else { format!("{}:{}", t.path, t.line) };
+        let place = if t.conversation() {
+            "the PR conversation".to_string()
+        } else {
+            format!("{}:{}", t.path, t.line)
+        };
         let title = format!("Post this reply in {place}?");
-        self.modal = Some(Modal::Confirm { title, body: t.reply, action: Confirm::Reply { key: key.into(), id: t.id }, scroll: 0 });
+        self.modal = Some(Modal::Confirm {
+            title,
+            body: t.reply,
+            action: Confirm::Reply {
+                key: key.into(),
+                id: t.id,
+            },
+            scroll: 0,
+        });
     }
 
     fn ask_resolve(&mut self, key: &str) {
-        let Some(t) = self.selected_thread(key) else { return };
+        let Some(t) = self.selected_thread(key) else {
+            return;
+        };
         if t.conversation() {
             return self.notify("The PR conversation cannot be resolved", true);
         }
         let resolve = !t.resolved;
-        let title = format!("{} the thread at {}:{}?", if resolve { "Resolve" } else { "Reopen" }, t.path, t.line);
-        let body = t.comments.last().map(|c| format!("Last comment by {}:\n\n{}", c.user, c.body)).unwrap_or_default();
-        self.modal = Some(Modal::Confirm { title, body, action: Confirm::Resolve { key: key.into(), id: t.id, resolve }, scroll: 0 });
+        let title = format!(
+            "{} the thread at {}:{}?",
+            if resolve { "Resolve" } else { "Reopen" },
+            t.path,
+            t.line
+        );
+        let body = t
+            .comments
+            .last()
+            .map(|c| format!("Last comment by {}:\n\n{}", c.user, c.body))
+            .unwrap_or_default();
+        self.modal = Some(Modal::Confirm {
+            title,
+            body,
+            action: Confirm::Resolve {
+                key: key.into(),
+                id: t.id,
+                resolve,
+            },
+            scroll: 0,
+        });
     }
 
     // ---------- worktrees ----------
 
     /// Make the PR worktree (and move it to the latest head when `update`), then open CodeDiff when `diff`.
     fn prepare_worktree(&mut self, key: &str, update: bool, diff: bool) {
-        let Some(clone) = self.ensure_ready(key) else { return };
+        let Some(clone) = self.ensure_ready(key) else {
+            return;
+        };
         let pr = &self.store.prs[key];
         let (wt, number, base_ref) = (self.worktree_of(pr), pr.number, pr.base_ref.clone());
-        self.notify(if update { "Moving the worktree to the PR head…" } else { "Preparing the worktree…" }, false);
+        self.notify(
+            if update {
+                "Moving the worktree to the PR head…"
+            } else {
+                "Preparing the worktree…"
+            },
+            false,
+        );
         let (tx, key) = (self.tx.clone(), key.to_string());
         thread::spawn(move || {
-            let result = worktree::sync(&clone, &wt, number, &base_ref, update).map(|head| (wt, head));
+            let result =
+                worktree::sync(&clone, &wt, number, &base_ref, update).map(|head| (wt, head));
             let _ = tx.send(Msg::Worktree { key, diff, result });
         });
     }
@@ -936,7 +1297,10 @@ impl App {
             Err(e) => self.notify(format!("Worktree: {}", trunc(&e, 150)), true),
             Ok((wt, head)) => {
                 self.hunks.borrow_mut().clear();
-                self.notify(format!("Worktree at {} in {}", short(&head), wt.display()), false);
+                self.notify(
+                    format!("Worktree at {} in {}", short(&head), wt.display()),
+                    false,
+                );
                 if diff {
                     self.open_diff_window(&key);
                 }
@@ -949,11 +1313,16 @@ impl App {
         if !wt.exists() || self.removing.contains(&pr.key) {
             return;
         }
-        let Some(clone) = self.clone_of(&pr.repo) else { return };
+        let Some(clone) = self.clone_of(&pr.repo) else {
+            return;
+        };
         self.removing.push(pr.key.clone());
         let (tx, key, number) = (self.tx.clone(), pr.key.clone(), pr.number);
         thread::spawn(move || {
-            let _ = tx.send(Msg::Removed { key, result: worktree::remove(&clone, &wt, number) });
+            let _ = tx.send(Msg::Removed {
+                key,
+                result: worktree::remove(&clone, &wt, number),
+            });
         });
     }
 
@@ -963,7 +1332,11 @@ impl App {
             .store
             .prs
             .values()
-            .filter(|pr| pr.status.done() && !self.busy.contains_key(&pr.key) && !gh::pr_window_open(pr.number))
+            .filter(|pr| {
+                pr.status.done()
+                    && !self.busy.contains_key(&pr.key)
+                    && !gh::pr_window_open(pr.number)
+            })
             .cloned()
             .collect();
         for pr in &done {
@@ -974,7 +1347,10 @@ impl App {
     fn on_removed(&mut self, key: String, result: Result<(), String>) {
         self.removing.retain(|k| k != &key);
         if let Err(e) = result {
-            self.notify(format!("Worktree for {key} stays: {}", trunc(&e, 120)), true);
+            self.notify(
+                format!("Worktree for {key} stays: {}", trunc(&e, 120)),
+                true,
+            );
         }
     }
 
@@ -992,7 +1368,15 @@ impl App {
         let out = std::process::Command::new("git")
             .arg("-C")
             .arg(&wt)
-            .args(["diff", "--no-color", "--no-ext-diff", "-U3", &range, "--", path])
+            .args([
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                "-U3",
+                &range,
+                "--",
+                path,
+            ])
             .output()
             .ok()?;
         let diff = String::from_utf8_lossy(&out.stdout);
@@ -1005,31 +1389,62 @@ impl App {
     /// The folder for tmux windows: the worktree when it exists, else the clone.
     fn window_dir(&mut self, pr: &Pr) -> Option<String> {
         let wt = self.worktree_of(pr);
-        let dir = if wt.exists() { Some(wt) } else { self.clone_of(&pr.repo) };
+        let dir = if wt.exists() {
+            Some(wt)
+        } else {
+            self.clone_of(&pr.repo)
+        };
         dir.map(|d| d.display().to_string())
     }
 
     // ---------- tmux and browser ----------
 
     fn open_diff_window(&mut self, key: &str) {
-        let Some(pr) = self.store.prs.get(key).cloned() else { return };
-        let Some(path) = self.window_dir(&pr) else { return };
+        let Some(pr) = self.store.prs.get(key).cloned() else {
+            return;
+        };
+        let Some(path) = self.window_dir(&pr) else {
+            return;
+        };
         if gh::pr_window_open(pr.number) {
             return self.notify(format!("Window rd-{}-* is already open", pr.number), true);
         }
         let with_session = pr.session_started && !self.busy.contains_key(key);
-        let name = format!("rd-{}-{}", pr.number, if with_session { "diff" } else { "code" });
+        let name = format!(
+            "rd-{}-{}",
+            pr.number,
+            if with_session { "diff" } else { "code" }
+        );
         let target = self.diff_path.take();
-        let scope = target.as_ref().map(|(p, _)| format!(" -- {p}")).unwrap_or_default();
-        let mut nvim = format!("nvim -c {}", gh::shell_quote(&when_loaded(&format!("CodeDiff {}...HEAD{scope}", self.base(&pr)))));
+        let scope = target
+            .as_ref()
+            .map(|(p, _)| format!(" -- {p}"))
+            .unwrap_or_default();
+        let mut nvim = format!(
+            "nvim -c {}",
+            gh::shell_quote(&when_loaded(&format!(
+                "CodeDiff {}...HEAD{scope}",
+                self.base(&pr)
+            )))
+        );
         if let Some((p, line)) = target.filter(|(_, line)| *line > 0) {
             nvim = format!("{nvim} -c {}", gh::shell_quote(&jump_to(&p, line)));
         }
         let mut result = gh::tmux(&["new-window", "-n", &name, "-c", &path, &nvim]);
         if with_session && result.is_ok() {
             let copilot = interactive_copilot(&pr.session_id);
-            result = gh::tmux(&["split-window", "-h", "-l", "40%", "-t", &name, "-c", &path, &copilot])
-                .and_then(|_| gh::tmux(&["select-pane", "-t", &name, "-L"]));
+            result = gh::tmux(&[
+                "split-window",
+                "-h",
+                "-l",
+                "40%",
+                "-t",
+                &name,
+                "-c",
+                &path,
+                &copilot,
+            ])
+            .and_then(|_| gh::tmux(&["select-pane", "-t", &name, "-L"]));
         }
         if let Err(e) = result {
             self.notify(format!("tmux: {e}"), true);
@@ -1037,8 +1452,12 @@ impl App {
     }
 
     fn open_session_window(&mut self, key: &str) {
-        let Some(pr) = self.store.prs.get(key).cloned() else { return };
-        let Some(path) = self.window_dir(&pr) else { return };
+        let Some(pr) = self.store.prs.get(key).cloned() else {
+            return;
+        };
+        let Some(path) = self.window_dir(&pr) else {
+            return;
+        };
         let problem = if !gh::in_tmux() {
             Some("Run review-deck inside tmux to open windows".to_string())
         } else if self.busy.contains_key(key) {
@@ -1070,9 +1489,13 @@ impl App {
 
     pub fn editor_text(&self, job: &EditorJob) -> String {
         match job {
-            EditorJob::Draft { key, index } => {
-                self.store.prs.get(key).and_then(|pr| pr.drafts.get(*index)).map(|d| d.body.clone()).unwrap_or_default()
-            }
+            EditorJob::Draft { key, index } => self
+                .store
+                .prs
+                .get(key)
+                .and_then(|pr| pr.drafts.get(*index))
+                .map(|d| d.body.clone())
+                .unwrap_or_default(),
             EditorJob::Chat { .. } => self.chat.clone(),
             EditorJob::Reply { key, id } => self
                 .store
@@ -1088,13 +1511,23 @@ impl App {
         let text = text.trim().to_string();
         match job {
             EditorJob::Draft { key, index } => {
-                if let Some(d) = self.store.prs.get_mut(&key).and_then(|pr| pr.drafts.get_mut(index)) {
+                if let Some(d) = self
+                    .store
+                    .prs
+                    .get_mut(&key)
+                    .and_then(|pr| pr.drafts.get_mut(index))
+                {
                     d.body = text;
                     self.save();
                 }
             }
             EditorJob::Reply { key, id } => {
-                if let Some(t) = self.store.prs.get_mut(&key).and_then(|pr| pr.threads.iter_mut().find(|t| t.id == id)) {
+                if let Some(t) = self
+                    .store
+                    .prs
+                    .get_mut(&key)
+                    .and_then(|pr| pr.threads.iter_mut().find(|t| t.id == id))
+                {
                     t.reply = text;
                     self.save();
                 }
@@ -1118,14 +1551,28 @@ impl App {
                     *label = format!("{head} · {}", trunc(&line, 100));
                 }
             }
-            Msg::AgentDone { key, kind, label, result, finding, prev } => {
-                self.on_agent_done(key, kind, label, result, finding, prev)
-            }
+            Msg::AgentDone {
+                key,
+                kind,
+                label,
+                result,
+                finding,
+                prev,
+            } => self.on_agent_done(key, kind, label, result, finding, prev),
             Msg::Polled(result) => self.on_polled(result),
-            Msg::Checked { key, action, result } => self.on_checked(key, action, result),
+            Msg::Checked {
+                key,
+                action,
+                result,
+            } => self.on_checked(key, action, result),
             Msg::Worktree { key, diff, result } => self.on_worktree(key, diff, result),
             Msg::Removed { key, result } => self.on_removed(key, result),
-            Msg::Done { key, action, head, result } => self.on_done(key, action, head, result),
+            Msg::Done {
+                key,
+                action,
+                head,
+                result,
+            } => self.on_done(key, action, head, result),
             Msg::Threads { key, result, done } => self.on_threads(key, result, done),
         }
     }
@@ -1147,20 +1594,38 @@ impl App {
             self.quit = true;
         } else {
             let body = "The running agent turns stop and their replies are lost. The sessions stay on disk.".into();
-            let title = format!("{} agent turn(s) are running. Quit anyway?", self.busy.len());
-            self.modal = Some(Modal::Confirm { title, body, action: Confirm::Quit, scroll: 0 });
+            let title = format!(
+                "{} agent turn(s) are running. Quit anyway?",
+                self.busy.len()
+            );
+            self.modal = Some(Modal::Confirm {
+                title,
+                body,
+                action: Confirm::Quit,
+                scroll: 0,
+            });
         }
     }
 
     /// The mouse wheel scrolls the text in the PR view and a confirm box, and moves the cursor in the list.
     pub fn on_wheel(&mut self, down: bool) {
-        let step = |n: u16| if down { n.saturating_add(3) } else { n.saturating_sub(3) };
+        let step = |n: u16| {
+            if down {
+                n.saturating_add(3)
+            } else {
+                n.saturating_sub(3)
+            }
+        };
         match (&mut self.modal, &self.view) {
             (Some(Modal::Confirm { scroll, .. }), _) => *scroll = step(*scroll),
             (Some(_), _) => {}
             (None, View::Pr(_)) => self.scroll = step(self.scroll),
             (None, View::Main) => {
-                self.main_sel = if down { self.main_sel + 1 } else { self.main_sel.saturating_sub(1) };
+                self.main_sel = if down {
+                    self.main_sel + 1
+                } else {
+                    self.main_sel.saturating_sub(1)
+                };
             }
         }
     }
@@ -1186,7 +1651,9 @@ impl App {
     }
 
     fn modal_key(&mut self, k: KeyEvent, ctrl: bool) {
-        let Some(modal) = self.modal.as_mut() else { return };
+        let Some(modal) = self.modal.as_mut() else {
+            return;
+        };
         match modal {
             Modal::Help => self.modal = None,
             Modal::Confirm { scroll, .. } => match k.code {
@@ -1195,7 +1662,9 @@ impl App {
                         self.confirmed(action);
                     }
                 }
-                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc | KeyCode::Char('q') => self.modal = None,
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc | KeyCode::Char('q') => {
+                    self.modal = None
+                }
                 KeyCode::Char('j') | KeyCode::Down => *scroll = scroll.saturating_add(1),
                 KeyCode::Char('k') | KeyCode::Up => *scroll = scroll.saturating_sub(1),
                 KeyCode::Char('d') | KeyCode::PageDown => *scroll = scroll.saturating_add(10),
@@ -1241,7 +1710,9 @@ impl App {
             KeyCode::Char('u') if ctrl => self.chat.clear(),
             KeyCode::Char('w') if ctrl => {
                 let trimmed = self.chat.trim_end().len();
-                let cut = self.chat[..trimmed].rfind(char::is_whitespace).map_or(0, |i| i + 1);
+                let cut = self.chat[..trimmed]
+                    .rfind(char::is_whitespace)
+                    .map_or(0, |i| i + 1);
                 self.chat.truncate(cut);
             }
             KeyCode::Char('e') if ctrl => {
@@ -1283,25 +1754,41 @@ impl App {
                 self.notify("Polling GitHub…", false);
                 self.poll();
             }
-            KeyCode::Char('a') => self.modal = Some(Modal::AddPr { text: String::new() }),
+            KeyCode::Char('a') => {
+                self.modal = Some(Modal::AddPr {
+                    text: String::new(),
+                })
+            }
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('/') => self.filter_input = true,
-            KeyCode::Char('f') => {
-                self.show = self.show.next();
-                self.main_sel = 0;
-            }
-            KeyCode::Esc if !self.filter.is_empty() || self.show != Show::All => {
+            KeyCode::Esc if !self.filter.is_empty() => {
                 self.filter.clear();
-                self.show = Show::All;
                 self.main_sel = 0;
             }
             _ => {}
+        }
+        if let Some(MainRow::Group { group, open, .. }) =
+            self.main_rows().get(self.main_sel).cloned()
+        {
+            if matches!(
+                k.code,
+                KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right | KeyCode::Char(' ')
+            ) {
+                if open {
+                    self.collapsed.insert(group);
+                } else {
+                    self.collapsed.remove(&group);
+                }
+            }
+            return;
         }
         let Some(key) = key else { return };
         match k.code {
             KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => {
                 let needs_worktree = self.store.prs.get(&key).is_some_and(|pr| {
-                    !pr.findings.is_empty() && !self.worktree_of(pr).exists() && !self.busy.contains_key(&pr.key)
+                    !pr.findings.is_empty()
+                        && !self.worktree_of(pr).exists()
+                        && !self.busy.contains_key(&pr.key)
                 });
                 if needs_worktree {
                     self.prepare_worktree(&key, false, false);
@@ -1309,14 +1796,33 @@ impl App {
                 let fresh = self.store.prs.get(&key).is_some_and(|pr| {
                     !pr.overview.is_empty()
                         && pr.drafts.is_empty()
-                        && pr.findings.iter().all(|f| f.decision == Decision::Undecided)
+                        && pr
+                            .findings
+                            .iter()
+                            .all(|f| f.decision == Decision::Undecided)
                 });
-                let replied = self.store.prs.get(&key).is_some_and(|pr| pr.status == Status::Replied);
-                if replied || self.store.prs.get(&key).is_some_and(|pr| !pr.posted_at.is_empty()) {
+                let replied = self
+                    .store
+                    .prs
+                    .get(&key)
+                    .is_some_and(|pr| pr.status == Status::Replied);
+                if replied
+                    || self
+                        .store
+                        .prs
+                        .get(&key)
+                        .is_some_and(|pr| !pr.posted_at.is_empty())
+                {
                     self.fetch_threads(&key);
                 }
                 self.view = View::Pr(key);
-                self.pane = if replied { Pane::Threads } else if fresh { Pane::Overview } else { Pane::Findings };
+                self.pane = if replied {
+                    Pane::Threads
+                } else if fresh {
+                    Pane::Overview
+                } else {
+                    Pane::Findings
+                };
                 self.section = Section::Problem;
                 (self.f_sel, self.d_sel, self.t_sel, self.scroll) = (0, 0, 0, 0);
                 self.transcript = false;
@@ -1327,29 +1833,54 @@ impl App {
             KeyCode::Char('X') => {
                 let title = format!("Stop tracking {key}?");
                 let body = "Local state, findings, and drafts for this PR are deleted, and its clean worktree is removed. GitHub is not changed.".into();
-                self.modal = Some(Modal::Confirm { title, body, action: Confirm::Untrack(key), scroll: 0 });
+                self.modal = Some(Modal::Confirm {
+                    title,
+                    body,
+                    action: Confirm::Untrack(key),
+                    scroll: 0,
+                });
             }
             _ => {}
         }
     }
 
     fn pr_key(&mut self, key: &str, k: KeyEvent, ctrl: bool) {
-        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(pr) = self.store.prs.get(key) else {
+            return;
+        };
         let (nf, nd) = (pr.findings.len(), pr.drafts.len());
-        let drafts = self.drafts_mode(pr);
+        let submit = self.submit_mode(pr);
         let overview = self.overview_mode(pr);
         let threads = self.threads_mode(pr);
         let nt = pr.threads.len();
-        let (has_overview, reviewed) = (!pr.overview.is_empty(), !pr.reviewed_sha.is_empty() || nf > 0);
-        let has_explanation = pr.findings.get(self.f_sel).is_some_and(|f| !f.explanation.is_empty());
+        let (has_overview, reviewed) = (
+            !pr.overview.is_empty(),
+            !pr.reviewed_sha.is_empty() || nf > 0,
+        );
+        let has_explanation = pr
+            .findings
+            .get(self.f_sel)
+            .is_some_and(|f| !f.explanation.is_empty());
+        // The draft that the current card shows: the finding's draft, or the selected draft on the submit card.
+        let card_draft = if submit {
+            (self.d_sel < nd).then_some(self.d_sel)
+        } else {
+            pr.draft_for(self.f_sel)
+        };
         let moved = |app: &mut App| {
             app.scroll = 0;
             app.transcript = false;
         };
         match k.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h') | KeyCode::Left => self.view = View::Main,
-            KeyCode::Char('j') | KeyCode::Down if overview => self.scroll = self.scroll.saturating_add(1),
-            KeyCode::Char('k') | KeyCode::Up if overview => self.scroll = self.scroll.saturating_sub(1),
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h') | KeyCode::Left => {
+                self.view = View::Main
+            }
+            KeyCode::Char('j') | KeyCode::Down if overview => {
+                self.scroll = self.scroll.saturating_add(1)
+            }
+            KeyCode::Char('k') | KeyCode::Up if overview => {
+                self.scroll = self.scroll.saturating_sub(1)
+            }
             KeyCode::Enter if overview => {
                 self.pane = Pane::Findings;
                 moved(self);
@@ -1371,7 +1902,10 @@ impl App {
             KeyCode::Char('d') if threads && !ctrl => self.draft_reply(key),
             KeyCode::Enter | KeyCode::Char('E') if threads => {
                 if let Some(t) = pr.threads.get(self.t_sel) {
-                    self.editor = Some(EditorJob::Reply { key: key.to_string(), id: t.id.clone() });
+                    self.editor = Some(EditorJob::Reply {
+                        key: key.to_string(),
+                        id: t.id.clone(),
+                    });
                 }
             }
             KeyCode::Char('P') if threads => self.ask_reply(key),
@@ -1380,7 +1914,11 @@ impl App {
                 self.notify("Getting the threads…", false);
                 self.fetch_threads(key);
             }
-            KeyCode::Char('x') | KeyCode::Char('v') | KeyCode::Char('e') | KeyCode::Tab | KeyCode::Char(' ')
+            KeyCode::Char('x')
+            | KeyCode::Char('v')
+            | KeyCode::Char('e')
+            | KeyCode::Tab
+            | KeyCode::Char(' ')
             | KeyCode::Char('p')
                 if threads => {}
             KeyCode::Char('0') if has_overview => {
@@ -1388,49 +1926,65 @@ impl App {
                 moved(self);
             }
             KeyCode::Char('0') if reviewed => self.write_overview(key),
-            KeyCode::Char('0') => self.notify("There is no overview yet. Press R to review the PR.", true),
-            KeyCode::Char('j') | KeyCode::Down => {
-                if drafts {
-                    self.d_sel = (self.d_sel + 1).min(nd.saturating_sub(1));
+            KeyCode::Char('0') => {
+                self.notify("There is no overview yet. Press R to review the PR.", true)
+            }
+            // j past the last finding goes to the submit card; k above the first draft goes back.
+            KeyCode::Char('j') | KeyCode::Down if submit => {
+                self.d_sel = (self.d_sel + 1).min(nd.saturating_sub(1));
+                moved(self);
+            }
+            KeyCode::Char('k') | KeyCode::Up if submit => {
+                if self.d_sel == 0 && nf > 0 {
+                    self.pane = Pane::Findings;
+                    self.f_sel = nf - 1;
                 } else {
-                    self.f_sel = (self.f_sel + 1).min(nf.saturating_sub(1));
-                    self.section = Section::Problem;
+                    self.d_sel = self.d_sel.saturating_sub(1);
                 }
+                moved(self);
+            }
+            KeyCode::Char('j') | KeyCode::Down => {
+                if self.f_sel + 1 >= nf {
+                    self.pane = Pane::Submit;
+                    self.d_sel = 0;
+                } else {
+                    self.f_sel += 1;
+                }
+                self.section = Section::Problem;
                 moved(self);
             }
             KeyCode::Char('k') | KeyCode::Up => {
-                if drafts {
-                    self.d_sel = self.d_sel.saturating_sub(1);
-                } else {
-                    self.f_sel = self.f_sel.saturating_sub(1);
-                    self.section = Section::Problem;
-                }
-                moved(self);
-            }
-            KeyCode::Tab | KeyCode::BackTab if !drafts && !overview => {
-                self.section = match self.section {
-                    Section::Problem => Section::Explanation,
-                    Section::Explanation => Section::Problem,
-                };
+                self.f_sel = self.f_sel.saturating_sub(1);
+                self.section = Section::Problem;
                 moved(self);
             }
             KeyCode::Char('1') => {
                 self.pane = Pane::Findings;
                 moved(self);
             }
-            KeyCode::Char('2') if nd > 0 => {
-                self.pane = Pane::Drafts;
+            KeyCode::Char('s') | KeyCode::Char('2') => {
+                self.pane = Pane::Submit;
                 moved(self);
             }
-            KeyCode::Char('2') => self.notify("There are no drafts yet. Press d to write them.", true),
             KeyCode::Char('d') if ctrl => self.scroll = self.scroll.saturating_add(15),
             KeyCode::Char('u') if ctrl => self.scroll = self.scroll.saturating_sub(15),
             KeyCode::Char('J') | KeyCode::Char('}') | KeyCode::Char(']') => {
-                let next = self.sections.borrow().iter().copied().find(|&s| s > self.scroll);
+                let next = self
+                    .sections
+                    .borrow()
+                    .iter()
+                    .copied()
+                    .find(|&s| s > self.scroll);
                 self.scroll = next.unwrap_or(self.scroll.saturating_add(5));
             }
             KeyCode::Char('K') | KeyCode::Char('{') | KeyCode::Char('[') => {
-                let prev = self.sections.borrow().iter().copied().filter(|&s| s < self.scroll).last();
+                let prev = self
+                    .sections
+                    .borrow()
+                    .iter()
+                    .copied()
+                    .filter(|&s| s < self.scroll)
+                    .last();
                 self.scroll = prev.unwrap_or(0);
             }
             KeyCode::PageDown => self.scroll = self.scroll.saturating_add(15),
@@ -1441,28 +1995,47 @@ impl App {
             }
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('R') => self.start_review(key),
-            KeyCode::Enter if drafts => self.edit_draft(key),
-            KeyCode::Enter if has_explanation => {
-                self.section = Section::Explanation;
+            // Enter edits the card's comment; without one it opens the explanation.
+            KeyCode::Enter | KeyCode::Char('E') if card_draft.is_some() => {
+                if let Some(index) = card_draft {
+                    self.editor = Some(EditorJob::Draft {
+                        key: key.to_string(),
+                        index,
+                    });
+                }
+            }
+            KeyCode::Enter | KeyCode::Char('E') if submit => {}
+            KeyCode::Char('e') | KeyCode::Enter | KeyCode::Tab | KeyCode::BackTab
+                if has_explanation && !submit =>
+            {
+                self.section = match self.section {
+                    Section::Problem => Section::Explanation,
+                    Section::Explanation => Section::Problem,
+                };
                 moved(self);
             }
-            KeyCode::Char('e') | KeyCode::Enter => self.explain(key),
-            KeyCode::Char('v') => self.decide(key, Decision::Valid),
-            KeyCode::Char('x') => self.decide(key, Decision::Invalid),
+            KeyCode::Char('e') | KeyCode::Enter if !submit => self.explain(key),
+            KeyCode::Char('v') if !submit => self.decide(key, Decision::Valid),
+            KeyCode::Char('x') if !submit => self.decide(key, Decision::Invalid),
             KeyCode::Char('d') => self.draft(key),
-            KeyCode::Char(' ') => self.with_draft(key, |d| d.include = !d.include),
-            KeyCode::Char('p') => self.with_draft(key, |d| d.priority = d.priority.next()),
-            KeyCode::Char('E') => self.edit_draft(key),
+            KeyCode::Char(' ') => self.with_draft(key, card_draft, |d| d.include = !d.include),
+            KeyCode::Char('p') => {
+                self.with_draft(key, card_draft, |d| d.priority = d.priority.next())
+            }
             KeyCode::Char('P') => {
                 if self.store.prs[key].drafts.iter().any(|d| d.include) {
                     self.check(key, Action::Post);
                 } else {
-                    self.notify("There are no included drafts to post", true);
+                    self.notify("There are no included comments to post", true);
                 }
             }
             KeyCode::Char('A') => self.check(key, Action::Approve),
             KeyCode::Char('i') => self.chat_focus = true,
-            KeyCode::Char('I') => self.editor = Some(EditorJob::Chat { key: key.to_string() }),
+            KeyCode::Char('I') => {
+                self.editor = Some(EditorJob::Chat {
+                    key: key.to_string(),
+                })
+            }
             KeyCode::Char('n') => {
                 if gh::in_tmux() {
                     self.prepare_worktree(key, false, true);
@@ -1473,10 +2046,12 @@ impl App {
             KeyCode::Char('f') => {
                 let target = if threads {
                     pr.threads.get(self.t_sel).map(|t| (t.path.clone(), t.line))
-                } else if drafts {
+                } else if submit {
                     pr.drafts.get(self.d_sel).map(|d| (d.path.clone(), d.line))
                 } else {
-                    pr.findings.get(self.f_sel).map(|x| (x.path.clone(), x.line))
+                    pr.findings
+                        .get(self.f_sel)
+                        .map(|x| (x.path.clone(), x.line))
                 };
                 match target.filter(|(path, _)| !path.is_empty()) {
                     Some(target) if gh::in_tmux() => {
@@ -1495,28 +2070,58 @@ impl App {
     }
 
     fn explain(&mut self, key: &str) {
-        let Some(f) = self.store.prs.get(key).and_then(|pr| pr.findings.get(self.f_sel)).cloned() else { return };
+        let Some(f) = self
+            .store
+            .prs
+            .get(key)
+            .and_then(|pr| pr.findings.get(self.f_sel))
+            .cloned()
+        else {
+            return;
+        };
         self.transcript = false;
         self.scroll = 0;
         self.section = Section::Explanation;
         let label = format!("Explain #{}: {}", f.id, f.title);
-        self.agent_turn(key, Kind::Explain, PromptSpec::Text(prompts::explain(&f)), &label, Some(f.id));
+        self.agent_turn(
+            key,
+            Kind::Explain,
+            PromptSpec::Text(prompts::explain(&f)),
+            &label,
+            Some(f.id),
+        );
     }
 
     fn write_overview(&mut self, key: &str) {
-        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(pr) = self.store.prs.get(key) else {
+            return;
+        };
         let prompt = prompts::overview(pr);
         self.pane = Pane::Overview;
         self.transcript = false;
         self.scroll = 0;
-        self.agent_turn(key, Kind::Overview, PromptSpec::Text(prompt), "Write the PR overview", None);
+        self.agent_turn(
+            key,
+            Kind::Overview,
+            PromptSpec::Text(prompt),
+            "Write the PR overview",
+            None,
+        );
     }
 
     fn decide(&mut self, key: &str, decision: Decision) {
         let sel = self.f_sel;
-        let Some(pr) = self.store.prs.get_mut(key) else { return };
-        let Some(f) = pr.findings.get_mut(sel) else { return };
-        f.decision = if f.decision == decision { Decision::Undecided } else { decision };
+        let Some(pr) = self.store.prs.get_mut(key) else {
+            return;
+        };
+        let Some(f) = pr.findings.get_mut(sel) else {
+            return;
+        };
+        f.decision = if f.decision == decision {
+            Decision::Undecided
+        } else {
+            decision
+        };
         let (lesson, invalid, repo) = (f.clone(), f.decision == Decision::Invalid, pr.repo.clone());
         let n = pr.findings.len();
         self.store.learn(&repo, &lesson, invalid);
@@ -1527,29 +2132,46 @@ impl App {
     }
 
     fn draft(&mut self, key: &str) {
-        let Some(pr) = self.store.prs.get(key) else { return };
+        let Some(pr) = self.store.prs.get(key) else {
+            return;
+        };
         let none_valid = !pr.findings.iter().any(|f| f.decision == Decision::Valid);
         let prompt = prompts::draft(pr, &self.cfg.style());
         if none_valid {
-            self.notify("No finding is marked v; the agent drafts from your chat notes only", false);
+            self.notify(
+                "No finding is marked v; the agent drafts from your chat notes only",
+                false,
+            );
         }
-        self.pane = Pane::Drafts;
-        self.agent_turn(key, Kind::Draft, PromptSpec::Text(prompt), "Draft the review comments", None);
+        self.agent_turn(
+            key,
+            Kind::Draft,
+            PromptSpec::Text(prompt),
+            "Draft the review comments",
+            None,
+        );
     }
 
-    fn with_draft(&mut self, key: &str, change: impl FnOnce(&mut crate::store::Draft)) {
-        let sel = self.d_sel;
-        if let Some(d) = self.store.prs.get_mut(key).and_then(|pr| pr.drafts.get_mut(sel)) {
+    fn with_draft(
+        &mut self,
+        key: &str,
+        index: Option<usize>,
+        change: impl FnOnce(&mut crate::store::Draft),
+    ) {
+        let Some(index) = index else {
+            return self.notify(
+                "This card has no comment. Press d to draft the comments.",
+                true,
+            );
+        };
+        if let Some(d) = self
+            .store
+            .prs
+            .get_mut(key)
+            .and_then(|pr| pr.drafts.get_mut(index))
+        {
             change(d);
-            self.pane = Pane::Drafts;
             self.save();
-        }
-    }
-
-    fn edit_draft(&mut self, key: &str) {
-        if self.store.prs.get(key).is_some_and(|pr| self.d_sel < pr.drafts.len()) {
-            self.pane = Pane::Drafts;
-            self.editor = Some(EditorJob::Draft { key: key.to_string(), index: self.d_sel });
         }
     }
 }

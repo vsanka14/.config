@@ -45,7 +45,13 @@ fn lessons(lessons: &[Lesson]) -> String {
     }
     let list = lessons
         .iter()
-        .map(|l| format!("- {}: {}", l.title, l.summary.chars().take(240).collect::<String>()))
+        .map(|l| {
+            format!(
+                "- {}: {}",
+                l.title,
+                l.summary.chars().take(240).collect::<String>()
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n");
     format!(
@@ -57,7 +63,8 @@ kind of finding again, unless this PR clearly differs, and then say why in the f
 
 const DRAFT_SCHEMA: &str = r#"{"head_sha": "<full PR head SHA the line numbers refer to>",
  "drafts": [
-   {"id": 1, "path": "app/...", "line": 123, "start_line": null, "side": "RIGHT",
+   {"id": 1, "finding": <id of the finding this comment is for, or null for a general note>,
+    "path": "app/...", "line": 123, "start_line": null, "side": "RIGHT",
     "priority": "blocking|suggestion|question|nit|praise",
     "body": "<GitHub markdown comment body>"}
  ]}"#;
@@ -96,7 +103,12 @@ Reply with a short ranked list (one line per finding, `#id [severity] path:line 
 
 /// An overview of the PR, plus the category and confidence of each finding that does not have them.
 pub fn overview(pr: &Pr) -> String {
-    let ids = pr.findings.iter().map(|f| format!("#{} {}", f.id, f.title)).collect::<Vec<_>>().join("\n");
+    let ids = pr
+        .findings
+        .iter()
+        .map(|f| format!("#{} {}", f.id, f.title))
+        .collect::<Vec<_>>()
+        .join("\n");
     format!(
         "Write an overview of PR {url} for me, so I understand it before I read the findings. Use the code
 in the worktree. Do not review it again and do not change the findings.
@@ -130,7 +142,11 @@ pub fn rereview(pr: &Pr, base: &str, activity: &[Activity]) -> String {
         })
         .collect();
     let activity: Vec<_> = activity.iter().take(20).collect();
-    let reviewed = if pr.reviewed_sha.is_empty() { "unknown" } else { &pr.reviewed_sha };
+    let reviewed = if pr.reviewed_sha.is_empty() {
+        "unknown"
+    } else {
+        &pr.reviewed_sha
+    };
     format!(
         "The author updated PR {url}. Do an incremental re-review.
 
@@ -208,7 +224,14 @@ fn decisions(findings: &[Finding]) -> String {
                 Decision::Invalid => "DROP",
                 Decision::Undecided => "UNDECIDED (drop)",
             };
-            format!("#{} [{}] {}:{} {} -> {mark}", f.id, f.severity.label(), f.path, f.line, f.title)
+            format!(
+                "#{} [{}] {}:{} {} -> {mark}",
+                f.id,
+                f.severity.label(),
+                f.path,
+                f.line,
+                f.title
+            )
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -241,7 +264,7 @@ Reply with a table `# | File:line | Priority | Comment (first line)`, then the b
 fn drafts_json(drafts: &[Draft]) -> String {
     let list: Vec<_> = drafts
         .iter()
-        .map(|d| json!({"id": d.id, "path": d.path, "line": d.line, "priority": d.priority.label(), "body": d.body}))
+        .map(|d| json!({"id": d.id, "finding": d.finding, "path": d.path, "line": d.line, "priority": d.priority.label(), "body": d.body}))
         .collect();
     serde_json::to_string_pretty(&list).unwrap_or_default()
 }
@@ -281,22 +304,38 @@ mod tests {
     #[test]
     fn prompts_carry_rules_and_decisions() {
         let mut pr = Pr::new("o/r", 3);
-        pr.findings = vec![Finding { id: 1, decision: Decision::Invalid, ..Default::default() }];
+        pr.findings = vec![Finding {
+            id: 1,
+            decision: Decision::Invalid,
+            ..Default::default()
+        }];
         let plain = review(&pr, "origin/master", &[]);
         assert!(plain.contains("Never post") && plain.contains("git diff origin/master...HEAD"));
         assert!(plain.contains("\"overview\": {\"purpose\"") && !plain.contains("NOT real"));
-        let lesson = Lesson { title: "Old CTA bug".into(), summary: "not an issue".into(), ..Default::default() };
+        let lesson = Lesson {
+            title: "Old CTA bug".into(),
+            summary: "not an issue".into(),
+            ..Default::default()
+        };
         assert!(review(&pr, "origin/master", &[lesson]).contains("- Old CTA bug: not an issue"));
         assert!(overview(&pr).contains("\"finding_meta\""));
         assert!(draft(&pr, "STYLE").contains("-> DROP"));
         assert!(draft(&pr, "STYLE").contains("STYLE"));
         assert!(rereview(&pr, "origin/master", &[]).contains("{\"head_sha\""));
         let first = chat(&pr, "origin/master", "hi");
-        assert!(first.contains("pull/3") && first.contains("Never post") && !first.contains("Current drafts"));
+        assert!(
+            first.contains("pull/3")
+                && first.contains("Never post")
+                && !first.contains("Current drafts")
+        );
         pr.session_started = true;
         pr.drafts = vec![Draft::default()];
         let later = chat(&pr, "origin/master", "hi");
-        assert!(later.contains("pull/3") && later.contains("Current drafts") && !later.contains("Hard rules"));
+        assert!(
+            later.contains("pull/3")
+                && later.contains("Current drafts")
+                && !later.contains("Hard rules")
+        );
     }
 }
 
@@ -305,18 +344,33 @@ pub fn reply(pr: &Pr, thread: &Thread, style: &str) -> String {
     let place = if thread.conversation() {
         "the top-level conversation of the PR".to_string()
     } else {
-        format!("the review thread on `{}` line {}{}", thread.path, thread.line, if thread.outdated { " (outdated)" } else { "" })
+        format!(
+            "the review thread on `{}` line {}{}",
+            thread.path,
+            thread.line,
+            if thread.outdated { " (outdated)" } else { "" }
+        )
     };
     let talk = thread
         .comments
         .iter()
-        .map(|c| format!("@{} ({}):\n{}", c.user, c.at.get(..10).unwrap_or(""), c.body))
+        .map(|c| {
+            format!(
+                "@{} ({}):\n{}",
+                c.user,
+                c.at.get(..10).unwrap_or(""),
+                c.body
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n\n---\n\n");
     let mine = if thread.reply.trim().is_empty() {
         String::new()
     } else {
-        format!("\n\nMy current draft (improve it, keep my intent):\n{}", thread.reply)
+        format!(
+            "\n\nMy current draft (improve it, keep my intent):\n{}",
+            thread.reply
+        )
     };
     format!(
         "Draft my next reply in {place} of PR {url} (author: {author}). I am the reviewer.

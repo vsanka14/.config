@@ -1,6 +1,7 @@
 //! A small Markdown renderer for agent replies: headings, code blocks, quotes, rules, `code`, and **bold**.
 
-use ratatui::style::{Color, Modifier, Style};
+use crate::theme::{BLUE, COMMENT, CYAN, FG_DARK, GREEN, HIGHLIGHT, LINE, MAGENTA, RED, YELLOW};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
@@ -10,7 +11,7 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
     let mut chars = text.chars().peekable();
     let style = |code: bool, bold: bool| {
         if code {
-            Style::default().fg(Color::Yellow)
+            Style::default().fg(YELLOW)
         } else if bold {
             base.add_modifier(Modifier::BOLD)
         } else {
@@ -52,17 +53,28 @@ fn cut(raw: &str, width: usize) -> String {
 fn diff_line(raw: &str, width: usize) -> Line<'static> {
     let raw = &cut(raw, width);
     let style = match raw.chars().next() {
-        Some('+') => Style::default().fg(Color::Green),
-        Some('-') => Style::default().fg(Color::Red),
-        Some('@') => Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
-        _ => Style::default().fg(Color::Gray),
+        Some('+') => Style::default().fg(GREEN),
+        Some('-') => Style::default().fg(RED),
+        Some('@') => Style::default().fg(COMMENT).add_modifier(Modifier::ITALIC),
+        _ => Style::default().fg(FG_DARK),
     };
     match raw.split_once('│') {
         Some((gutter, code)) => {
             let marked = gutter.contains('▶');
-            let code_style = if marked { style.add_modifier(Modifier::BOLD).bg(Color::Indexed(236)) } else { style };
-            let gutter_style = if marked { Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD) } else { Style::default().fg(Color::DarkGray) };
-            Line::from(vec![Span::styled(gutter.to_string(), gutter_style), Span::styled(format!("│{code}"), code_style)])
+            let code_style = if marked {
+                style.add_modifier(Modifier::BOLD).bg(HIGHLIGHT)
+            } else {
+                style
+            };
+            let gutter_style = if marked {
+                Style::default().fg(YELLOW).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(COMMENT)
+            };
+            Line::from(vec![
+                Span::styled(gutter.to_string(), gutter_style),
+                Span::styled(format!("│{code}"), code_style),
+            ])
         }
         None => Line::styled(raw.to_string(), style),
     }
@@ -84,7 +96,7 @@ pub fn render_marked(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<usize
         }
     };
     let (mut in_code, mut in_diff) = (false, false);
-    let dim = Style::default().fg(Color::DarkGray);
+    let dim = Style::default().fg(COMMENT);
     for raw in text.lines() {
         let trimmed = raw.trim_start();
         if trimmed.starts_with("```") {
@@ -96,18 +108,29 @@ pub fn render_marked(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<usize
         } else if in_diff {
             lines.push(diff_line(raw, width));
         } else if in_code {
-            lines.push(Line::from(vec![Span::styled("▏ ", dim), Span::styled(cut(raw, width.saturating_sub(2)), Style::default().fg(Color::Cyan))]));
-        } else if let Some(level) = trimmed.strip_prefix('#').map(|_| trimmed.chars().take_while(|c| *c == '#').count())
+            lines.push(Line::from(vec![
+                Span::styled("▏ ", dim),
+                Span::styled(cut(raw, width.saturating_sub(2)), Style::default().fg(CYAN)),
+            ]));
+        } else if let Some(level) = trimmed
+            .strip_prefix('#')
+            .map(|_| trimmed.chars().take_while(|c| *c == '#').count())
         {
             mark(lines.len());
             let title = trimmed[level..].trim().to_string();
-            let color = if level <= 2 { Color::Magenta } else { Color::Blue };
-            lines.push(Line::from(inline(&title, Style::default().fg(color).add_modifier(Modifier::BOLD))));
+            let color = if level <= 2 { MAGENTA } else { BLUE };
+            lines.push(Line::from(inline(
+                &title,
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            )));
         } else if trimmed == "---" || trimmed == "***" {
             mark(lines.len());
-            lines.push(Line::styled("─".repeat(40), dim));
+            lines.push(Line::styled("─".repeat(40), Style::default().fg(LINE)));
         } else if let Some(quote) = trimmed.strip_prefix('>') {
-            lines.push(Line::from(inline(&format!("▎{quote}"), dim.add_modifier(Modifier::ITALIC))));
+            lines.push(Line::from(inline(
+                &format!("▎{quote}"),
+                dim.add_modifier(Modifier::ITALIC),
+            )));
         } else if trimmed.starts_with('<') && trimmed.ends_with('>') {
             lines.push(Line::styled(raw.to_string(), dim));
         } else {
@@ -130,13 +153,20 @@ mod tests {
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[2].spans[1].content, "let a");
         assert_eq!(lines[0].spans[0].content, "Title");
-        let spans: Vec<_> = lines[1].spans.iter().map(|s| s.content.to_string()).collect();
+        let spans: Vec<_> = lines[1]
+            .spans
+            .iter()
+            .map(|s| s.content.to_string())
+            .collect();
         assert_eq!(spans, vec!["use ", "x", " and ", "y"]);
     }
 
     #[test]
     fn marks_sections() {
-        let (_, marks) = render_marked("## T\ntext\n```diff\n+ 1▶│ a\n```\n---\n**Impact:** x\nplain **b**", 80);
+        let (_, marks) = render_marked(
+            "## T\ntext\n```diff\n+ 1▶│ a\n```\n---\n**Impact:** x\nplain **b**",
+            80,
+        );
         assert_eq!(marks, vec![0, 2, 3, 4]);
     }
 

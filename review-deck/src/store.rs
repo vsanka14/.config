@@ -51,12 +51,49 @@ impl Status {
     pub fn needs_you(self) -> bool {
         matches!(
             self,
-            Status::New | Status::Reviewed | Status::DraftReady | Status::Updated | Status::Replied | Status::Ready
+            Status::New
+                | Status::Reviewed
+                | Status::DraftReady
+                | Status::Updated
+                | Status::Replied
+                | Status::Ready
         )
     }
 
     pub fn done(self) -> bool {
         matches!(self, Status::Merged | Status::Closed)
+    }
+
+    /// The inbox group of a PR with this status.
+    pub fn group(self) -> Group {
+        match self {
+            Status::New => Group::New,
+            Status::Posted => Group::Waiting,
+            Status::Approved | Status::Merged | Status::Closed => Group::Done,
+            _ => Group::NeedsYou,
+        }
+    }
+}
+
+/// The inbox groups, in screen order: what each PR needs from you.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
+pub enum Group {
+    NeedsYou,
+    Waiting,
+    New,
+    Done,
+}
+
+impl Group {
+    pub const ALL: [Group; 4] = [Group::NeedsYou, Group::Waiting, Group::New, Group::Done];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Group::NeedsYou => "Needs you",
+            Group::Waiting => "Waiting on author",
+            Group::New => "New",
+            Group::Done => "Done",
+        }
     }
 }
 
@@ -108,11 +145,19 @@ pub enum Priority {
 }
 
 impl Priority {
-    const ALL: [Priority; 5] =
-        [Priority::Blocking, Priority::Suggestion, Priority::Question, Priority::Nit, Priority::Praise];
+    const ALL: [Priority; 5] = [
+        Priority::Blocking,
+        Priority::Suggestion,
+        Priority::Question,
+        Priority::Nit,
+        Priority::Praise,
+    ];
 
     fn parse(raw: &str) -> Self {
-        Self::ALL.into_iter().find(|p| p.label() == raw.to_lowercase()).unwrap_or_default()
+        Self::ALL
+            .into_iter()
+            .find(|p| p.label() == raw.to_lowercase())
+            .unwrap_or_default()
     }
 
     pub fn label(self) -> &'static str {
@@ -172,6 +217,8 @@ pub struct Draft {
     pub priority: Priority,
     pub body: String,
     pub include: bool,
+    /// The id of the finding that the comment is for; `None` for a general note.
+    pub finding: Option<u32>,
 }
 
 impl Default for Draft {
@@ -185,6 +232,7 @@ impl Default for Draft {
             priority: Priority::default(),
             body: String::new(),
             include: true,
+            finding: None,
         }
     }
 }
@@ -316,6 +364,19 @@ pub fn pr_key(repo: &str, number: u64) -> String {
 }
 
 impl Pr {
+    /// The index of the draft for the finding at `index`: linked by id, else a general draft on the same lines.
+    pub fn draft_for(&self, index: usize) -> Option<usize> {
+        let f = self.findings.get(index)?;
+        self.drafts
+            .iter()
+            .position(|d| d.finding == Some(f.id))
+            .or_else(|| {
+                self.drafts.iter().position(|d| {
+                    d.finding.is_none() && d.path == f.path && d.line.abs_diff(f.line) <= 3
+                })
+            })
+    }
+
     pub fn new(repo: &str, number: u64) -> Self {
         Pr {
             key: pr_key(repo, number),
@@ -339,11 +400,17 @@ impl Pr {
     }
 
     pub fn has_open_important(&self) -> bool {
-        self.findings.iter().any(|f| f.severity != Severity::Minor && f.decision != Decision::Invalid)
+        self.findings
+            .iter()
+            .any(|f| f.severity != Severity::Minor && f.decision != Decision::Invalid)
     }
 
     pub fn add_transcript(&mut self, role: Role, text: &str) {
-        self.transcript.push(Entry { role, text: text.into(), at: now_iso() });
+        self.transcript.push(Entry {
+            role,
+            text: text.into(),
+            at: now_iso(),
+        });
         let extra = self.transcript.len().saturating_sub(60);
         self.transcript.drain(..extra);
         self.touch();
@@ -398,14 +465,21 @@ impl Store {
                 .map_err(|e| format!("{} is not valid: {e}", path.display()))?,
             Err(_) => StateFile::default(),
         };
-        Ok(Store { path, prs: file.prs, lessons: file.lessons })
+        Ok(Store {
+            path,
+            prs: file.prs,
+            lessons: file.lessons,
+        })
     }
 
     pub fn save(&self) -> Result<(), String> {
         let dir = self.path.parent().unwrap_or(&self.path);
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let tmp = self.path.with_extension("tmp");
-        let file = StateFile { prs: self.prs.clone(), lessons: self.lessons.clone() };
+        let file = StateFile {
+            prs: self.prs.clone(),
+            lessons: self.lessons.clone(),
+        };
         let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
         fs::write(&tmp, text).map_err(|e| e.to_string())?;
         fs::rename(&tmp, &self.path).map_err(|e| e.to_string())
@@ -413,24 +487,40 @@ impl Store {
 
     /// Remember a finding that you marked not real (`add`), or forget it when you change your mind.
     pub fn learn(&mut self, repo: &str, f: &Finding, add: bool) {
-        self.lessons.retain(|l| !(l.repo == repo && l.title == f.title));
+        self.lessons
+            .retain(|l| !(l.repo == repo && l.title == f.title));
         if !add {
             return;
         }
-        self.lessons.push(Lesson { repo: repo.into(), title: f.title.clone(), summary: f.summary.clone(), at: now_iso() });
+        self.lessons.push(Lesson {
+            repo: repo.into(),
+            title: f.title.clone(),
+            summary: f.summary.clone(),
+            at: now_iso(),
+        });
         let count = self.lessons.iter().filter(|l| l.repo == repo).count();
         if count > LESSONS_PER_REPO {
-            let oldest = self.lessons.iter().position(|l| l.repo == repo).expect("count > 0");
+            let oldest = self
+                .lessons
+                .iter()
+                .position(|l| l.repo == repo)
+                .expect("count > 0");
             self.lessons.remove(oldest);
         }
     }
 
     pub fn lessons_for(&self, repo: &str) -> Vec<Lesson> {
-        self.lessons.iter().filter(|l| l.repo == repo).cloned().collect()
+        self.lessons
+            .iter()
+            .filter(|l| l.repo == repo)
+            .cloned()
+            .collect()
     }
 
     pub fn upsert(&mut self, repo: &str, number: u64) -> &mut Pr {
-        self.prs.entry(pr_key(repo, number)).or_insert_with(|| Pr::new(repo, number))
+        self.prs
+            .entry(pr_key(repo, number))
+            .or_insert_with(|| Pr::new(repo, number))
     }
 
     /// Keys in display order, grouped by repo. In each repo: started PRs that need you, new requests, waiting PRs,
@@ -464,9 +554,13 @@ fn fences(text: &str) -> Vec<(usize, usize, usize, usize)> {
     let mut from = 0;
     while let Some(rel) = text[from..].find(FENCE) {
         let start = from + rel;
-        let Some(nl) = text[start..].find('\n') else { break };
+        let Some(nl) = text[start..].find('\n') else {
+            break;
+        };
         let body = start + nl + 1;
-        let Some(close) = text[body..].find("\n```") else { break };
+        let Some(close) = text[body..].find("\n```") else {
+            break;
+        };
         let end = body + close;
         out.push((start, body, end, end + 4));
         from = end + 4;
@@ -495,7 +589,11 @@ pub fn strip_json(text: &str) -> String {
 }
 
 fn text(v: &Value, key: &str) -> String {
-    v.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string()
+    v.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 fn number(v: &Value, key: &str) -> Option<u32> {
@@ -507,7 +605,10 @@ fn number(v: &Value, key: &str) -> Option<u32> {
 }
 
 fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
-    v.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+    v.get(key)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
 }
 
 fn norm_finding(raw: &Value, index: u32) -> Finding {
@@ -526,7 +627,11 @@ fn norm_finding(raw: &Value, index: u32) -> Finding {
 
 fn confidence(raw: &str) -> String {
     let raw = raw.to_lowercase();
-    if ["high", "medium", "low"].contains(&raw.as_str()) { raw } else { String::new() }
+    if ["high", "medium", "low"].contains(&raw.as_str()) {
+        raw
+    } else {
+        String::new()
+    }
 }
 
 /// The overview block as Markdown: purpose, changed files, and a flow diagram.
@@ -544,7 +649,11 @@ pub fn render_overview(v: &Value) -> String {
         }
         out.push('\n');
     }
-    let diagram = v.get("diagram").and_then(Value::as_str).unwrap_or("").trim_end();
+    let diagram = v
+        .get("diagram")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim_end();
     if !diagram.trim().is_empty() {
         out.push_str(&format!("## Flow\n```text\n{diagram}\n```\n\n"));
     }
@@ -586,10 +695,15 @@ fn norm_draft(raw: &Value, index: u32) -> Draft {
         path: text(raw, "path"),
         line: number(raw, "line").unwrap_or(0),
         start_line: number(raw, "start_line").filter(|n| *n > 0),
-        side: if side.is_empty() { "RIGHT".into() } else { side },
+        side: if side.is_empty() {
+            "RIGHT".into()
+        } else {
+            side
+        },
         priority: Priority::parse(&text(raw, "priority")),
         body: text(raw, "body"),
         include: raw.get("include").and_then(Value::as_bool).unwrap_or(true),
+        finding: number(raw, "finding"),
     }
 }
 
@@ -625,14 +739,27 @@ pub fn apply_agent_json(pr: &mut Pr, data: &Value, kind: Kind) {
     }
     if let Some(reply) = data.get("reply").filter(|v| v.is_object()) {
         let (id, body) = (text(reply, "thread"), text(reply, "body"));
-        if let Some(t) = pr.threads.iter_mut().find(|t| t.id == id).filter(|_| !body.is_empty()) {
+        if let Some(t) = pr
+            .threads
+            .iter_mut()
+            .find(|t| t.id == id)
+            .filter(|_| !body.is_empty())
+        {
             t.reply = body;
         }
     }
     let head = text(data, "head_sha");
     if data.get("drafts").is_some() {
-        pr.drafts = list(data, "drafts").iter().enumerate().map(|(i, d)| norm_draft(d, i as u32 + 1)).collect();
-        pr.draft_sha = if head.is_empty() { pr.head_sha.clone() } else { head.clone() };
+        pr.drafts = list(data, "drafts")
+            .iter()
+            .enumerate()
+            .map(|(i, d)| norm_draft(d, i as u32 + 1))
+            .collect();
+        pr.draft_sha = if head.is_empty() {
+            pr.head_sha.clone()
+        } else {
+            head.clone()
+        };
         if !pr.drafts.is_empty() {
             pr.status = Status::DraftReady;
         }
@@ -641,11 +768,26 @@ pub fn apply_agent_json(pr: &mut Pr, data: &Value, kind: Kind) {
         pr.reviewed_sha = head;
     }
     match kind {
-        Kind::Review => pr.status = if pr.findings.is_empty() { Status::Ready } else { Status::Reviewed },
+        Kind::Review => {
+            pr.status = if pr.findings.is_empty() {
+                Status::Ready
+            } else {
+                Status::Reviewed
+            }
+        }
         Kind::Rereview => {
-            let ready = data.get("ready").and_then(Value::as_bool).unwrap_or(false) && !pr.has_open_important();
-            pr.verdict = Some(Verdict { ready, summary: text(data, "summary"), at: now_iso() });
-            pr.status = if ready { Status::Ready } else { Status::Reviewed };
+            let ready = data.get("ready").and_then(Value::as_bool).unwrap_or(false)
+                && !pr.has_open_important();
+            pr.verdict = Some(Verdict {
+                ready,
+                summary: text(data, "summary"),
+                at: now_iso(),
+            });
+            pr.status = if ready {
+                Status::Ready
+            } else {
+                Status::Reviewed
+            };
         }
         _ => {}
     }
@@ -654,7 +796,11 @@ pub fn apply_agent_json(pr: &mut Pr, data: &Value, kind: Kind) {
 pub fn mark_posted(pr: &mut Pr, url: &str) {
     let included: Vec<Draft> = pr.drafts.iter().filter(|d| d.include).cloned().collect();
     pr.posted.extend(included);
-    pr.posted_sha = if pr.draft_sha.is_empty() { pr.head_sha.clone() } else { pr.draft_sha.clone() };
+    pr.posted_sha = if pr.draft_sha.is_empty() {
+        pr.head_sha.clone()
+    } else {
+        pr.draft_sha.clone()
+    };
     pr.posted_at = now_iso();
     pr.posted_url = url.into();
     pr.drafts.clear();
@@ -691,11 +837,19 @@ pub fn apply_poll(pr: &mut Pr, info: &PrInfo, replies: usize) -> Option<&'static
     }
     if moved && matches!(pr.status, Status::Posted | Status::Ready | Status::Approved) {
         pr.status = Status::Updated;
-        pr.note = format!("new commits ({} → {})", short(&pr.reviewed_sha), short(&head));
+        pr.note = format!(
+            "new commits ({} → {})",
+            short(&pr.reviewed_sha),
+            short(&head)
+        );
         return Some("new commits");
     }
     if moved && matches!(pr.status, Status::Reviewed | Status::DraftReady) {
-        pr.note = format!("head moved since review ({} → {})", short(&pr.reviewed_sha), short(&head));
+        pr.note = format!(
+            "head moved since review ({} → {})",
+            short(&pr.reviewed_sha),
+            short(&head)
+        );
     }
     if pr.status == Status::Posted && replies > 0 {
         pr.status = Status::Replied;
@@ -710,6 +864,33 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn draft_for_prefers_the_link_then_the_place() {
+        let finding = |id, line| Finding {
+            id,
+            path: "a.js".into(),
+            line,
+            ..Default::default()
+        };
+        let draft = |finding, line| Draft {
+            finding,
+            path: "a.js".into(),
+            line,
+            ..Default::default()
+        };
+        let mut pr = Pr::new("o/r", 1);
+        pr.findings = vec![finding(1, 10), finding(2, 50), finding(3, 90)];
+        pr.drafts = vec![draft(None, 12), draft(Some(2), 10), draft(Some(9), 90)];
+        assert_eq!(pr.draft_for(0), Some(0), "no link: the nearby draft");
+        assert_eq!(pr.draft_for(1), Some(1), "the link wins over the place");
+        assert_eq!(
+            pr.draft_for(2),
+            None,
+            "a draft linked to another finding is not used"
+        );
+        assert_eq!(pr.draft_for(3), None);
+    }
+
     fn block(v: Value) -> String {
         format!("Summary text\n\n```review-deck-json\n{v}\n```")
     }
@@ -720,7 +901,11 @@ mod tests {
 
     #[test]
     fn extract_uses_last_valid_block() {
-        let text = format!("{}\n{}\n```review-deck-json\n{{bad\n```", block(json!({"a": 1})), block(json!({"a": 2})));
+        let text = format!(
+            "{}\n{}\n```review-deck-json\n{{bad\n```",
+            block(json!({"a": 1})),
+            block(json!({"a": 2}))
+        );
         assert_eq!(extract_json(&text), Some(json!({"a": 2})));
         assert_eq!(extract_json("no block"), None);
         assert_eq!(strip_json(&block(json!({"a": 1}))), "Summary text");
@@ -735,7 +920,10 @@ mod tests {
         apply_agent_json(&mut pr, &data, Kind::Review);
         assert_eq!(pr.status, Status::Reviewed);
         assert_eq!(pr.reviewed_sha, "abc");
-        assert_eq!(pr.findings.iter().map(|f| f.id).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(
+            pr.findings.iter().map(|f| f.id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
         assert_eq!(pr.findings[0].severity, Severity::Important);
         assert_eq!(pr.findings[0].line, 4);
     }
@@ -743,14 +931,19 @@ mod tests {
     #[test]
     fn review_without_findings_is_ready() {
         let mut pr = pr();
-        apply_agent_json(&mut pr, &json!({"head_sha": "abc", "findings": []}), Kind::Review);
+        apply_agent_json(
+            &mut pr,
+            &json!({"head_sha": "abc", "findings": []}),
+            Kind::Review,
+        );
         assert_eq!(pr.status, Status::Ready);
     }
 
     #[test]
     fn chat_keeps_decisions() {
         let mut pr = pr();
-        let f = json!({"findings": [{"id": 1, "severity": "important", "path": "a.js", "line": 1}]});
+        let f =
+            json!({"findings": [{"id": 1, "severity": "important", "path": "a.js", "line": 1}]});
         apply_agent_json(&mut pr, &f, Kind::Review);
         pr.findings[0].decision = Decision::Valid;
         apply_agent_json(&mut pr, &f, Kind::Chat);
@@ -777,8 +970,17 @@ mod tests {
     #[test]
     fn rereview_ready_and_not_ready() {
         let mut pr = pr();
-        pr.findings = vec![Finding { id: 1, severity: Severity::Important, decision: Decision::Valid, ..Default::default() }];
-        apply_agent_json(&mut pr, &json!({"head_sha": "h2", "ready": true, "summary": "ok", "findings": []}), Kind::Rereview);
+        pr.findings = vec![Finding {
+            id: 1,
+            severity: Severity::Important,
+            decision: Decision::Valid,
+            ..Default::default()
+        }];
+        apply_agent_json(
+            &mut pr,
+            &json!({"head_sha": "h2", "ready": true, "summary": "ok", "findings": []}),
+            Kind::Rereview,
+        );
         assert_eq!(pr.status, Status::Ready);
         assert_eq!(pr.reviewed_sha, "h2");
         assert!(pr.findings.is_empty());
@@ -799,15 +1001,26 @@ mod tests {
         };
         let mut old = t("b", false, false);
         old.reply = "my words".into();
-        let new = vec![t(CONVERSATION, false, false), t("a", true, false), t("c", false, true), t("b", false, false)];
-        let ids: Vec<String> = merge_threads(&[old], new).iter().map(|t| format!("{}:{}", t.id, t.reply)).collect();
+        let new = vec![
+            t(CONVERSATION, false, false),
+            t("a", true, false),
+            t("c", false, true),
+            t("b", false, false),
+        ];
+        let ids: Vec<String> = merge_threads(&[old], new)
+            .iter()
+            .map(|t| format!("{}:{}", t.id, t.reply))
+            .collect();
         assert_eq!(ids, ["b:my words", "conversation:", "c:", "a:"]);
     }
 
     #[test]
     fn agent_reply_goes_to_its_thread() {
         let mut pr = Pr::new("o/r", 1);
-        pr.threads = vec![Thread { id: "T1".into(), ..Default::default() }];
+        pr.threads = vec![Thread {
+            id: "T1".into(),
+            ..Default::default()
+        }];
         let data = serde_json::json!({"reply": {"thread": "T1", "body": "Thanks, fixed."}});
         apply_agent_json(&mut pr, &data, Kind::Reply);
         assert_eq!(pr.threads[0].reply, "Thanks, fixed.");
@@ -818,13 +1031,26 @@ mod tests {
         let mut pr = pr();
         pr.status = Status::Posted;
         pr.reviewed_sha = "h1".into();
-        let info = |head: &str, state: &str| PrInfo { head: head.into(), state: state.into(), ..Default::default() };
-        assert_eq!(apply_poll(&mut pr, &info("h1", "OPEN"), 1), Some("new replies"));
+        let info = |head: &str, state: &str| PrInfo {
+            head: head.into(),
+            state: state.into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            apply_poll(&mut pr, &info("h1", "OPEN"), 1),
+            Some("new replies")
+        );
         assert_eq!(pr.status, Status::Replied);
         pr.status = Status::Approved;
-        assert_eq!(apply_poll(&mut pr, &info("h2", "OPEN"), 0), Some("new commits"));
+        assert_eq!(
+            apply_poll(&mut pr, &info("h2", "OPEN"), 0),
+            Some("new commits")
+        );
         assert_eq!(pr.status, Status::Updated);
-        assert_eq!(apply_poll(&mut pr, &info("h2", "MERGED"), 0), Some("merged"));
+        assert_eq!(
+            apply_poll(&mut pr, &info("h2", "MERGED"), 0),
+            Some("merged")
+        );
         assert_eq!(apply_poll(&mut pr, &info("h2", "MERGED"), 0), None);
     }
 
@@ -854,7 +1080,11 @@ mod tests {
     #[test]
     fn overview_and_finding_meta() {
         let mut pr = Pr::new("o/r", 1);
-        pr.findings = vec![Finding { id: 2, title: "t".into(), ..Default::default() }];
+        pr.findings = vec![Finding {
+            id: 2,
+            title: "t".into(),
+            ..Default::default()
+        }];
         let data = json!({
             "overview": {"purpose": "Adds X.", "files": [{"path": "a.js", "change": "new helper"}], "diagram": "A ▶ B"},
             "finding_meta": [{"id": 2, "category": "Bug", "confidence": "HIGH"}, {"id": 9, "category": "rule"}]
@@ -863,13 +1093,26 @@ mod tests {
         assert!(pr.overview.starts_with("## What it does\nAdds X."));
         assert!(pr.overview.contains("- `a.js`  new helper"));
         assert!(pr.overview.contains("```text\nA ▶ B\n```"));
-        assert_eq!((pr.findings[0].category.as_str(), pr.findings[0].confidence.as_str()), ("bug", "high"));
+        assert_eq!(
+            (
+                pr.findings[0].category.as_str(),
+                pr.findings[0].confidence.as_str()
+            ),
+            ("bug", "high")
+        );
     }
 
     #[test]
     fn lessons_add_remove_and_cap() {
-        let mut store = Store { path: PathBuf::from("/tmp/x"), prs: BTreeMap::new(), lessons: Vec::new() };
-        let f = |t: &str| Finding { title: t.into(), ..Default::default() };
+        let mut store = Store {
+            path: PathBuf::from("/tmp/x"),
+            prs: BTreeMap::new(),
+            lessons: Vec::new(),
+        };
+        let f = |t: &str| Finding {
+            title: t.into(),
+            ..Default::default()
+        };
         store.learn("o/r", &f("a"), true);
         store.learn("o/r", &f("a"), true);
         store.learn("o/other", &f("b"), true);

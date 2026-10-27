@@ -10,20 +10,35 @@ use std::sync::OnceLock;
 
 pub fn run(args: &[&str], cwd: Option<&Path>, stdin: Option<&str>) -> Result<String, String> {
     let mut cmd = Command::new(args[0]);
-    cmd.args(&args[1..]).stdout(Stdio::piped()).stderr(Stdio::piped());
-    cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
+    cmd.args(&args[1..])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd.stdin(if stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
     let mut child = cmd.spawn().map_err(|e| format!("{}: {e}", args[0]))?;
     if let (Some(input), Some(mut pipe)) = (stdin, child.stdin.take()) {
-        pipe.write_all(input.as_bytes()).map_err(|e| e.to_string())?;
+        pipe.write_all(input.as_bytes())
+            .map_err(|e| e.to_string())?;
     }
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(if out.stderr.is_empty() { &out.stdout } else { &out.stderr });
+        let err = String::from_utf8_lossy(if out.stderr.is_empty() {
+            &out.stdout
+        } else {
+            &out.stderr
+        });
         let err = err.trim();
-        return Err(if err.is_empty() { format!("{} failed", args[0]) } else { err.to_string() });
+        return Err(if err.is_empty() {
+            format!("{} failed", args[0])
+        } else {
+            err.to_string()
+        });
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -67,7 +82,9 @@ pub fn me() -> Result<String, String> {
     if let Some(login) = LOGIN.get() {
         return Ok(login.clone());
     }
-    let login = run(&["gh", "api", "user", "-q", ".login"], None, None)?.trim().to_string();
+    let login = run(&["gh", "api", "user", "-q", ".login"], None, None)?
+        .trim()
+        .to_string();
     Ok(LOGIN.get_or_init(|| login).clone())
 }
 
@@ -83,9 +100,20 @@ pub struct Found {
 /// Open PRs that request your review: only direct requests, or also requests to your teams.
 pub fn review_requested(teams: bool) -> Result<Vec<Found>, String> {
     let mut args = vec![
-        "gh", "search", "prs", "--state=open", "--limit", "100", "--json", "number,title,author,url,isDraft,repository",
+        "gh",
+        "search",
+        "prs",
+        "--state=open",
+        "--limit",
+        "100",
+        "--json",
+        "number,title,author,url,isDraft,repository",
     ];
-    args.extend(if teams { ["--review-requested=@me"].as_slice() } else { ["--", "user-review-requested:@me"].as_slice() });
+    args.extend(if teams {
+        ["--review-requested=@me"].as_slice()
+    } else {
+        ["--", "user-review-requested:@me"].as_slice()
+    });
     let data = run_json(&args)?;
     Ok(data
         .as_array()
@@ -108,7 +136,14 @@ pub fn review_requested(teams: bool) -> Result<Vec<Found>, String> {
 pub fn pr_info(repo: &str, number: u64) -> Result<PrInfo, String> {
     let n = number.to_string();
     let v = run_json(&[
-        "gh", "pr", "view", &n, "-R", repo, "--json", "title,author,state,isDraft,headRefOid,baseRefName",
+        "gh",
+        "pr",
+        "view",
+        &n,
+        "-R",
+        repo,
+        "--json",
+        "title,author,state,isDraft,headRefOid,baseRefName",
     ])?;
     Ok(PrInfo {
         title: s(&v, &["title"]),
@@ -128,20 +163,33 @@ pub struct Activity {
 }
 
 /// Comments and reviews by other people after `since` (an ISO time). Bots (`svc-*`) are skipped.
-pub fn activity_since(repo: &str, number: u64, since: &str, login: &str) -> Result<Vec<Activity>, String> {
+pub fn activity_since(
+    repo: &str,
+    number: u64,
+    since: &str,
+    login: &str,
+) -> Result<Vec<Activity>, String> {
     if since.is_empty() {
         return Ok(Vec::new());
     }
     let mut items = Vec::new();
     for kind in ["pulls", "issues"] {
         for c in paginated(&format!("repos/{repo}/{kind}/{number}/comments"))? {
-            items.push(Activity { user: s(&c, &["user", "login"]), at: s(&c, &["created_at"]), body: s(&c, &["body"]) });
+            items.push(Activity {
+                user: s(&c, &["user", "login"]),
+                at: s(&c, &["created_at"]),
+                body: s(&c, &["body"]),
+            });
         }
     }
     for r in paginated(&format!("repos/{repo}/pulls/{number}/reviews"))? {
         let body = s(&r, &["body"]);
         if !body.is_empty() {
-            items.push(Activity { user: s(&r, &["user", "login"]), at: s(&r, &["submitted_at"]), body });
+            items.push(Activity {
+                user: s(&r, &["user", "login"]),
+                at: s(&r, &["submitted_at"]),
+                body,
+            });
         }
     }
     items.retain(|a| a.user != login && a.at.as_str() > since && !a.user.starts_with("svc-"));
@@ -149,7 +197,12 @@ pub fn activity_since(repo: &str, number: u64, since: &str, login: &str) -> Resu
 }
 
 /// Post the drafts as one COMMENT review. Return the review URL.
-pub fn post_review(repo: &str, number: u64, commit: &str, drafts: &[Draft]) -> Result<String, String> {
+pub fn post_review(
+    repo: &str,
+    number: u64,
+    commit: &str,
+    drafts: &[Draft],
+) -> Result<String, String> {
     let comments: Vec<Value> = drafts
         .iter()
         .map(|d| {
@@ -161,9 +214,14 @@ pub fn post_review(repo: &str, number: u64, commit: &str, drafts: &[Draft]) -> R
             c
         })
         .collect();
-    let payload = json!({"commit_id": commit, "event": "COMMENT", "comments": comments}).to_string();
+    let payload =
+        json!({"commit_id": commit, "event": "COMMENT", "comments": comments}).to_string();
     let path = format!("repos/{repo}/pulls/{number}/reviews");
-    let out = run(&["gh", "api", &path, "--method", "POST", "--input", "-"], None, Some(&payload))?;
+    let out = run(
+        &["gh", "api", &path, "--method", "POST", "--input", "-"],
+        None,
+        Some(&payload),
+    )?;
     let v: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
     Ok(s(&v, &["html_url"]))
 }
@@ -177,15 +235,26 @@ const THREADS_QUERY: &str = "query($owner: String!, $name: String!, $n: Int!) {
   } } }";
 
 fn comment(c: &Value, at: &str) -> Comment {
-    Comment { user: s(c, &["author", "login"]), at: s(c, &[at]), body: s(c, &["body"]).trim().to_string() }
+    Comment {
+        user: s(c, &["author", "login"]),
+        at: s(c, &[at]),
+        body: s(c, &["body"]).trim().to_string(),
+    }
 }
 
 /// The review threads and the top-level conversation of a PR. Threads with only `bot` comments are dropped, and
 /// so are bot comments in the conversation.
 pub fn threads(repo: &str, number: u64, bot: impl Fn(&str) -> bool) -> Result<Vec<Thread>, String> {
     let (owner, name) = repo.split_once('/').ok_or("bad repo name")?;
-    let (q, o, nm, n) = (format!("query={THREADS_QUERY}"), format!("owner={owner}"), format!("name={name}"), format!("n={number}"));
-    let v = run_json(&["gh", "api", "graphql", "-f", &q, "-f", &o, "-f", &nm, "-F", &n])?;
+    let (q, o, nm, n) = (
+        format!("query={THREADS_QUERY}"),
+        format!("owner={owner}"),
+        format!("name={name}"),
+        format!("n={number}"),
+    );
+    let v = run_json(&[
+        "gh", "api", "graphql", "-f", &q, "-f", &o, "-f", &nm, "-F", &n,
+    ])?;
     let pr = &v["data"]["repository"]["pullRequest"];
     let login = me()?;
     let nodes = |path: &[&str]| -> Vec<Value> {
@@ -197,31 +266,55 @@ pub fn threads(repo: &str, number: u64, bot: impl Fn(&str) -> bool) -> Result<Ve
     };
     let mention = format!("@{}", login.trim_end_matches("_LinkedIn"));
     let finish = |mut t: Thread| -> Option<Thread> {
-        t.comments.retain(|c| !c.body.is_empty() && !(t.id == CONVERSATION && bot(&c.user)));
+        t.comments
+            .retain(|c| !c.body.is_empty() && !(t.id == CONVERSATION && bot(&c.user)));
         let people: Vec<&Comment> = t.comments.iter().filter(|c| !bot(&c.user)).collect();
         t.last_is_mine = people.last().is_some_and(|c| c.user == login);
-        t.involved = t.comments.iter().any(|c| c.user == login || c.body.contains(&mention));
+        t.involved = t
+            .comments
+            .iter()
+            .any(|c| c.user == login || c.body.contains(&mention));
         (!people.is_empty()).then_some(t)
     };
     let mut out = Vec::new();
     for t in nodes(&["reviewThreads"]) {
-        let comments = t["comments"]["nodes"].as_array().cloned().unwrap_or_default();
-        let line = t["line"].as_u64().or(t["originalLine"].as_u64()).unwrap_or(0) as u32;
+        let comments = t["comments"]["nodes"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let line = t["line"]
+            .as_u64()
+            .or(t["originalLine"].as_u64())
+            .unwrap_or(0) as u32;
         out.extend(finish(Thread {
             id: s(&t, &["id"]),
             path: s(&t, &["path"]),
             line,
             resolved: t["isResolved"].as_bool().unwrap_or(false),
             outdated: t["isOutdated"].as_bool().unwrap_or(false),
-            reply_to: comments.first().and_then(|c| c["databaseId"].as_u64()).unwrap_or(0),
+            reply_to: comments
+                .first()
+                .and_then(|c| c["databaseId"].as_u64())
+                .unwrap_or(0),
             comments: comments.iter().map(|c| comment(c, "createdAt")).collect(),
             ..Default::default()
         }));
     }
-    let mut talk: Vec<Comment> = nodes(&["comments"]).iter().map(|c| comment(c, "createdAt")).collect();
-    talk.extend(nodes(&["reviews"]).iter().map(|r| comment(r, "submittedAt")));
+    let mut talk: Vec<Comment> = nodes(&["comments"])
+        .iter()
+        .map(|c| comment(c, "createdAt"))
+        .collect();
+    talk.extend(
+        nodes(&["reviews"])
+            .iter()
+            .map(|r| comment(r, "submittedAt")),
+    );
     talk.sort_by(|a, b| a.at.cmp(&b.at));
-    out.extend(finish(Thread { id: CONVERSATION.into(), comments: talk, ..Default::default() }));
+    out.extend(finish(Thread {
+        id: CONVERSATION.into(),
+        comments: talk,
+        ..Default::default()
+    }));
     Ok(out)
 }
 
@@ -230,21 +323,60 @@ pub fn reply(repo: &str, number: u64, thread: &Thread, body: &str) -> Result<(),
     let path = if thread.conversation() {
         format!("repos/{repo}/issues/{number}/comments")
     } else {
-        format!("repos/{repo}/pulls/{number}/comments/{}/replies", thread.reply_to)
+        format!(
+            "repos/{repo}/pulls/{number}/comments/{}/replies",
+            thread.reply_to
+        )
     };
     let payload = json!({ "body": body }).to_string();
-    run(&["gh", "api", &path, "--method", "POST", "--input", "-"], None, Some(&payload)).map(|_| ())
+    run(
+        &["gh", "api", &path, "--method", "POST", "--input", "-"],
+        None,
+        Some(&payload),
+    )
+    .map(|_| ())
 }
 
 /// Resolve a review thread, or open it again.
 pub fn resolve(thread_id: &str, resolve: bool) -> Result<(), String> {
-    let op = if resolve { "resolveReviewThread" } else { "unresolveReviewThread" };
+    let op = if resolve {
+        "resolveReviewThread"
+    } else {
+        "unresolveReviewThread"
+    };
     let q = format!("query=mutation($id: ID!) {{ {op}(input: {{threadId: $id}}) {{ thread {{ isResolved }} }} }}");
-    run(&["gh", "api", "graphql", "-f", &q, "-f", &format!("id={thread_id}")], None, None).map(|_| ())
+    run(
+        &[
+            "gh",
+            "api",
+            "graphql",
+            "-f",
+            &q,
+            "-f",
+            &format!("id={thread_id}"),
+        ],
+        None,
+        None,
+    )
+    .map(|_| ())
 }
 
 pub fn approve(repo: &str, number: u64, body: &str) -> Result<String, String> {
-    run(&["gh", "pr", "review", &number.to_string(), "-R", repo, "--approve", "--body", body], None, None)
+    run(
+        &[
+            "gh",
+            "pr",
+            "review",
+            &number.to_string(),
+            "-R",
+            repo,
+            "--approve",
+            "--body",
+            body,
+        ],
+        None,
+        None,
+    )
 }
 
 pub fn in_tmux() -> bool {

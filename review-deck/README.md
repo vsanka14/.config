@@ -6,7 +6,8 @@ has one persistent Copilot session, so you can open the same session in tmux at 
 Start it with `review-deck` (the launcher is `~/.config/bin/review-deck`). The launcher builds the release binary when
 the binary is missing or older than the source.
 
-The layout is a centered column with no frames, like Zen mode in nvim. Set `width` in `config.toml`.
+The layout is a centered column with no frames, like Zen mode in nvim. Set `width` in `config.toml`. The colors are
+the Tokyo Night palette (`src/theme.rs`).
 
 ## Worktrees
 
@@ -26,11 +27,13 @@ PR repo. When two clones have the same origin, the folder with the repo name win
 2. `R` runs the local multi-agent review (the `code-review` plugin, skill `linkedin-code-review-copilot`). The review
    is local only. It posts nothing to GitHub. The review also writes an overview (purpose, changed files, and a text
    diagram of the flow), and gives each finding a category and a confidence.
-3. `e` explains a finding: a one-line summary, a text diagram, an example, the code, a fix, and a verdict. You mark
-   the finding `v` (real) or `x` (not real). A finding that you mark `x` goes to the lessons for that repo. Later
-   reviews of the repo get the lessons, so they do not raise the same kind of finding again.
-4. `d` drafts comments for the `v` findings in your style (`style.md`). Edit a draft with `enter`.
-5. `P` posts the included drafts as one `COMMENT` review. The app asks for `y` first.
+3. Each finding is one card: the title, the place, a short summary, and the code. `e` opens the full explanation
+   in the card: a one-line summary, a text diagram, an example, the code, a fix, and a verdict. You mark the finding
+   `v` (real) or `x` (not real). A finding that you mark `x` goes to the lessons for that repo. Later reviews of the repo get the lessons, so they do not raise the same kind of finding again.
+4. `d` drafts comments for the `v` findings in your style (`style.md`). Each comment shows in the card of its
+   finding. Edit it there with `enter`.
+5. After the last finding, `j` goes to the Submit card (or press `s`). It shows your decisions and all comments.
+   `P` posts the included comments as one `COMMENT` review. The app asks for `y` first.
 6. The poll finds new commits and replies. `R` then runs an incremental re-review. `3` shows the threads on the PR.
    A thread needs you when it is open, you are in it, and a person other than you wrote last. `d` drafts a reply
    in your style, `enter` edits it, `P` posts it, and `s` resolves the thread. Each post or resolve asks for `y`.
@@ -40,16 +43,18 @@ PR repo. When two clones have the same origin, the folder with the repo name win
 
 Press `?` in the app for the keys of the current screen.
 
-- Main list: `enter` open, `R` review, `r` poll now, `a` add a PR, `w` browser, `X` untrack, `q` quit. The list
-  groups PRs by repo.
-- Filter: `/` filters by title, repo, author, number, or status. `f` shows all, need you, started, or new PRs. `esc`
-  shows all again.
-- PR view: one finding at a time. The top line shows the steps (0 Overview, 1 Findings, 2 Drafts, 3 Threads), and
-  the Next line tells you what to do. `0` overview (the agent writes one if there is none), `1` findings, `2` drafts,
-  `3` threads, `j`/`k` next or previous item, `tab` Problem or Explanation,
-  `J`/`K` next or previous section (In short, Picture, Example, and so on), mouse wheel or `ctrl-d`/`ctrl-u` scroll,
-  `t` log, `esc` back. The app reads the mouse, so hold `option` (or `shift`) to select text.
-- Drafts: `space` include or exclude, `p` priority, `enter`/`E` edit in `$EDITOR`.
+- Inbox: the PRs are in groups by what they need: Needs you, Waiting on author, New, and Done. New and Done are
+  closed at the start. `enter` or `space` on a group opens or closes it. `enter` open, `R` review, `r` poll now,
+  `a` add a PR, `w` browser, `X` untrack, `q` quit.
+- Filter: `/` filters by title, repo, author, number, or status, and opens all groups. `esc` clears it.
+- PR view: one card at a time. The top line shows a mark for each finding (`✓` real, `✗` not real, `·` undecided)
+  and the current card. The bottom line tells you what to do. `j`/`k` next or previous finding, then the Submit
+  card. `v` real, `x` not real, `e` explanation on or off, `d` draft comments, `s` submit, `0` overview, `1`
+  findings, `3` threads, `J`/`K` next or previous section (In short, Picture, Example, and so on), mouse wheel or
+  `ctrl-d`/`ctrl-u` scroll, `t` log, `esc` back. The app reads the mouse, so hold `option` (or `shift`) to select
+  text.
+- Comments: on a finding card or the Submit card, `enter`/`E` edits the comment in `$EDITOR`, `space` includes or
+  excludes it, and `p` changes its priority.
 - Threads: `d` agent reply, `enter`/`E` edit the reply in `$EDITOR`, `P` post the reply, `s` resolve or reopen,
   `r` get the threads again. Threads with only bot comments are hidden.
 - Chat: `i` chat in the PR session, `I` write the message in `$EDITOR`.
