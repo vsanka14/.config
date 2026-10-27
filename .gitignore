@@ -15,3 +15,4 @@ tmux/plugins/agent-radar/bin/agent-radar
 tmux/plugins/agent-radar/bin/agent-radar-hook
 ./claude/
 review-deck/target/
+gcloud/
