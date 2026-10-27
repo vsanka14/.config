@@ -105,8 +105,7 @@ grep -Fxq -- '-n M-c new-window' "$temp_dir/foreign/bindings" &&
     printf 'not ok - a key bound to something else was unbound\n' >&2
     exit 1
   }
-grep -Fq -- '-n M-Space run-shell -C display-popup #{E:@agent-radar-sidebar-open}' "$temp_dir/state/bindings" &&
-  grep -Fq -- "-w '#{?#{==:#{@agent-radar-sidebar-preview},on},85%,60}'" "$temp_dir/state/_agent-radar-sidebar-open" || {
+grep -Eq -- '^-n M-Space display-popup .* -w 60 .*AGENT_RADAR_SEARCH=0 ' "$temp_dir/state/bindings" || {
     printf 'not ok - the agents panel binding was not configured\n' >&2
     exit 1
   }

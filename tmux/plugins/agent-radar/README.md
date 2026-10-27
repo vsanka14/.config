@@ -84,7 +84,6 @@ Keys (the panel has no mouse support):
 - `a`, `w`, `d`, `i`: show only awaiting, working, done, or idle agents. Press
   the same key again to show all.
 - `/`: search the agents of all sessions (see below). `r`: rescan. `q`, `Esc`, or `M-Space`: close.
-- `p`: pane preview on or off (see below).
 - `?`: zen view on or off. Zen view (the default) hides the git branch, the rule, and the key hints. The choice is
   kept in `@agent-radar-sidebar-zen`.
 
@@ -100,21 +99,10 @@ project folders. The search is fuzzy, as in fzf. It matches the agent title, the
 Agents that contain all the words of the query show first, then the other fuzzy matches, best match first. The matched
 characters of the title show in orange. An empty query shows all agents in the panel order.
 
-- Type to search. `p`, digits, and `?` are part of the query. `Ctrl-u`: clear. `Ctrl-w`: delete a word.
+- Type to search. Digits and `?` are part of the query. `Ctrl-u`: clear. `Ctrl-w`: delete a word.
 - `Ctrl-n`/`Ctrl-p`, `Ctrl-j`/`Ctrl-k`, or arrows: move.
 - `Enter`: jump to the agent and close the panel.
 - `Esc`, or `Backspace` on an empty query: back to the agents. `M-Space` or `Ctrl-c`: close.
-
-### Pane preview
-
-Press `p` in the agents view to show a preview of the selected pane at the right of the list. For an agent, the
-preview shows the agent pane. For a session, it shows the active pane of the session. The preview updates when the
-selection changes, when the panel updates, and every second. It stays on during the agent search. The preview is off
-by default. The choice is kept in `@agent-radar-sidebar-preview` (`on` or `off`).
-
-A tmux popup cannot change its size. Thus the panel closes and opens again at the new size when you press `p`, with
-the same item selected. While the preview is on, the panel is 85% of the client wide
-(`@agent-radar-sidebar-preview-width`).
 
 ### Search
 

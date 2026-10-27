@@ -5,7 +5,6 @@ use crate::{RadarConfig, Status};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Line;
 use std::path::PathBuf;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -37,8 +36,6 @@ const COLLAPSED_ICON: &str = "\u{f0142}";
 const EXPANDED_ICON: &str = "\u{f0140}";
 const SEARCH_ICON: &str = "\u{f0349}";
 const PROJECT_ICON: &str = "\u{f0256}";
-/// The preview shows only when it gets at least this many columns.
-const MIN_PREVIEW: u16 = 20;
 
 #[derive(Clone, Debug)]
 pub struct Palette {
@@ -186,10 +183,6 @@ pub struct ViewState {
     pub search: Option<String>,
     /// The search lists only agents, best fuzzy match first, instead of sessions and projects.
     pub agent_search: bool,
-    /// The captured lines of the selected pane while the preview is on; `None` when it is off.
-    pub preview: Option<Vec<Line<'static>>>,
-    /// The list width when the preview shows at its right.
-    pub list_width: u16,
     /// The sidebar pane has keyboard focus.
     pub focused: bool,
     /// Hide the branch, the rule, and the key hints.
@@ -479,22 +472,6 @@ pub fn render(
         return;
     }
     let selected = state.selected.clone();
-    let area = match &state.preview {
-        Some(lines) if state.list_width > 0 && area.width >= state.list_width + MIN_PREVIEW => {
-            let side = Rect {
-                x: area.x + state.list_width,
-                width: area.width - state.list_width,
-                ..area
-            };
-            let note = !matches!(selected, Some(Item::Agent(_) | Item::Session(_)));
-            render_preview(buf, side, lines, note, palette);
-            Rect {
-                width: state.list_width,
-                ..area
-            }
-        }
-        _ => area,
-    };
     let (focused, frame) = (state.focused, state.frame);
     let background = |item: &Item, active: bool| {
         if focused && selected.as_ref() == Some(item) {
@@ -726,7 +703,6 @@ pub fn render(
                 ("/", "search"),
                 ("o", more),
                 ("a/w/d/i", "filter"),
-                ("p", "preview"),
                 ("?", "zen"),
             ]
         };
@@ -793,41 +769,6 @@ fn render_filter(
         &count.to_string(),
         Style::default().fg(palette.detail),
     );
-}
-
-/// The pane preview at the right of the list, after a thin rule. The last lines show when they do not fit.
-fn render_preview(
-    buf: &mut Buffer,
-    area: Rect,
-    lines: &[Line<'static>],
-    note: bool,
-    palette: &Palette,
-) {
-    for y in area.top()..area.bottom() {
-        put(buf, area.x, y, 1, "│", Style::default().fg(palette.rule));
-    }
-    let inner = Rect {
-        x: area.x + 2,
-        width: area.width.saturating_sub(3),
-        ..area
-    };
-    if note {
-        put(
-            buf,
-            inner.x,
-            inner.y,
-            inner.width,
-            "select an agent or a session",
-            Style::default()
-                .fg(palette.overlay)
-                .add_modifier(Modifier::DIM),
-        );
-        return;
-    }
-    let start = lines.len().saturating_sub(inner.height as usize);
-    for (y, line) in (inner.y..).zip(&lines[start..]) {
-        buf.set_line(inner.x, y, line, inner.width);
-    }
 }
 
 /// The search line: an icon, the query and a cursor, or a hint while the query is empty.
@@ -1102,7 +1043,6 @@ mod tests {
                     branch: Some("main".into()),
                     status: Some(Status::Awaiting),
                     current: true,
-                    active_pane: None,
                 },
                 SessionEntry {
                     name: "notes".into(),
@@ -1110,7 +1050,6 @@ mod tests {
                     branch: None,
                     status: None,
                     current: false,
-                    active_pane: None,
                 },
             ],
             agents: vec![AgentEntry {
@@ -1178,7 +1117,6 @@ mod tests {
             branch: None,
             status: None,
             current: false,
-            active_pane: None,
         });
         let area = Rect::new(0, 0, 30, 16);
         let palette = Palette::from_theme(&RadarConfig::default());
@@ -1238,7 +1176,6 @@ mod tests {
             branch: None,
             status: Some(Status::Idle),
             current: false,
-            active_pane: None,
         });
         let area = Rect::new(0, 0, 30, 12);
         let palette = Palette::from_theme(&RadarConfig::default());
@@ -1360,31 +1297,6 @@ mod tests {
             .map(|x| buf[(x, row as u16)].symbol().to_owned())
             .collect();
         assert_eq!(marked, "sidebar");
-    }
-
-    #[test]
-    fn the_preview_shows_the_last_lines_at_the_right_of_the_list() {
-        let area = Rect::new(0, 0, 60, 8);
-        let palette = Palette::from_theme(&RadarConfig::default());
-        let mut state = ViewState {
-            selected: Some(Item::Agent("%1".into())),
-            list_width: 30,
-            preview: Some((1..=9).map(|n| Line::raw(format!("line {n}"))).collect()),
-            ..ViewState::default()
-        };
-        let mut buf = Buffer::empty(area);
-        render(area, &mut buf, &snapshot(), &mut state, &palette);
-        let text = lines(&buf);
-        assert!(text[0].starts_with(" 1  api"), "{text:?}");
-        assert_eq!(buf[(30, 0)].symbol(), "│");
-        assert!(text[0].ends_with("│ line 2"), "{text:?}");
-        assert!(text[7].ends_with("│ line 9"), "{text:?}");
-
-        // Too narrow: the list keeps the whole width.
-        let narrow = Rect::new(0, 0, 40, 8);
-        let mut buf = Buffer::empty(narrow);
-        render(narrow, &mut buf, &snapshot(), &mut state, &palette);
-        assert!(lines(&buf).iter().all(|line| !line.contains("line")));
     }
 
     #[test]

@@ -130,8 +130,6 @@ pub struct SessionEntry {
     /// Rolled-up agent status; `None` when the session has no agents.
     pub status: Option<Status>,
     pub current: bool,
-    /// The pane the session shows, for the preview.
-    pub active_pane: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -291,7 +289,6 @@ pub fn build(
                     .map(|agent| agent.status)
                     .min_by_key(|status| attention(*status)),
                 current: mine.is_some_and(|mine| &mine.session == name),
-                active_pane: active.map(|pane| pane.pane_id.clone()),
             }
         })
         .collect();
@@ -345,7 +342,6 @@ mod tests {
         assert_eq!(api.status, Some(Status::Done));
         // The sidebar is active, so the last active pane names the branch.
         assert_eq!(api.branch.as_deref(), Some("branch:/src/api"));
-        assert_eq!(api.active_pane.as_deref(), Some("%1"));
         assert_eq!(
             snapshot.sessions[1].branch.as_deref(),
             Some("branch:/src/web\twith tab")
