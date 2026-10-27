@@ -39,7 +39,9 @@ Press `?` in the app for the full list.
   groups PRs by repo.
 - Filter: `/` filters by title, repo, author, number, or status. `f` shows all, need you, started, or new PRs. `esc`
   shows all again.
-- PR view: `j`/`k` move, `tab` findings or drafts, `J`/`K` scroll, `t` transcript, `esc` back.
+- PR view: one finding at a time. The top line shows the steps (1 Findings, 2 Drafts, 3 Post), and the Next line
+  tells you what to do. `1` findings, `2` drafts, `j`/`k` next or previous item, `tab` Problem or Explanation,
+  `J`/`K` scroll, `}`/`{` (or `]`/`[`) next or previous section, `t` log, `esc` back.
 - Drafts: `space` include or exclude, `p` priority, `enter`/`E` edit in `$EDITOR`.
 - Chat: `i` chat in the PR session, `I` write the message in `$EDITOR`.
 - Worktree and tmux: `n` CodeDiff in nvim with the Copilot session in a split, `f` CodeDiff for only the file of

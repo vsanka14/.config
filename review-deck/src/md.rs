@@ -40,7 +40,14 @@ fn inline(text: &str, base: Style) -> Vec<Span<'static>> {
 }
 
 /// A diff line: `+` green, `-` red, `@` dim, and the marked line (`▶`) bold on a dark background.
-fn diff_line(raw: &str) -> Line<'static> {
+fn diff_line(raw: &str, width: usize) -> Line<'static> {
+    let cut;
+    let raw = if raw.chars().count() > width && width > 1 {
+        cut = format!("{}…", raw.chars().take(width - 1).collect::<String>());
+        cut.as_str()
+    } else {
+        raw
+    };
     let style = match raw.chars().next() {
         Some('+') => Style::default().fg(Color::Green),
         Some('-') => Style::default().fg(Color::Red),
@@ -59,38 +66,54 @@ fn diff_line(raw: &str) -> Line<'static> {
 }
 
 pub fn render(text: &str) -> Vec<Line<'static>> {
+    render_marked(text, usize::MAX).0
+}
+
+/// The lines, and the index of each line that starts a section: a heading, a rule, a diff, or a line that starts
+/// with bold text (for example `**Impact:**`). Diff lines longer than `width` are cut, so they do not wrap.
+pub fn render_marked(text: &str, width: usize) -> (Vec<Line<'static>>, Vec<usize>) {
     let mut lines = Vec::new();
+    let mut marks: Vec<usize> = Vec::new();
+    let mut mark = |at: usize| {
+        if marks.last() != Some(&at) {
+            marks.push(at);
+        }
+    };
     let (mut in_code, mut in_diff) = (false, false);
     let dim = Style::default().fg(Color::DarkGray);
     for raw in text.lines() {
         let trimmed = raw.trim_start();
         if trimmed.starts_with("```") {
-            let was_diff = in_diff;
             in_code = !in_code;
             in_diff = in_code && trimmed == "```diff";
-            if !in_diff && !was_diff {
-                lines.push(Line::styled(raw.to_string(), dim));
+            if in_diff {
+                mark(lines.len());
             }
         } else if in_diff {
-            lines.push(diff_line(raw));
+            lines.push(diff_line(raw, width));
         } else if in_code {
-            lines.push(Line::styled(raw.to_string(), Style::default().fg(Color::Cyan)));
+            lines.push(Line::from(vec![Span::styled("▏ ", dim), Span::styled(raw.to_string(), Style::default().fg(Color::Cyan))]));
         } else if let Some(level) = trimmed.strip_prefix('#').map(|_| trimmed.chars().take_while(|c| *c == '#').count())
         {
+            mark(lines.len());
             let title = trimmed[level..].trim().to_string();
             let color = if level <= 2 { Color::Magenta } else { Color::Blue };
             lines.push(Line::from(inline(&title, Style::default().fg(color).add_modifier(Modifier::BOLD))));
         } else if trimmed == "---" || trimmed == "***" {
+            mark(lines.len());
             lines.push(Line::styled("─".repeat(40), dim));
         } else if let Some(quote) = trimmed.strip_prefix('>') {
             lines.push(Line::from(inline(&format!("▎{quote}"), dim.add_modifier(Modifier::ITALIC))));
         } else if trimmed.starts_with('<') && trimmed.ends_with('>') {
             lines.push(Line::styled(raw.to_string(), dim));
         } else {
+            if trimmed.starts_with("**") {
+                mark(lines.len());
+            }
             lines.push(Line::from(inline(raw, Style::default())));
         }
     }
-    lines
+    (lines, marks)
 }
 
 #[cfg(test)]
@@ -100,10 +123,17 @@ mod tests {
     #[test]
     fn renders_inline_and_blocks() {
         let lines = render("## Title\nuse `x` and **y**\n```js\nlet a\n```");
-        assert_eq!(lines.len(), 5);
+        assert_eq!(lines.len(), 3);
+        assert_eq!(lines[2].spans[1].content, "let a");
         assert_eq!(lines[0].spans[0].content, "Title");
         let spans: Vec<_> = lines[1].spans.iter().map(|s| s.content.to_string()).collect();
         assert_eq!(spans, vec!["use ", "x", " and ", "y"]);
+    }
+
+    #[test]
+    fn marks_sections() {
+        let (_, marks) = render_marked("## T\ntext\n```diff\n+ 1▶│ a\n```\n---\n**Impact:** x\nplain **b**", 80);
+        assert_eq!(marks, vec![0, 2, 3, 4]);
     }
 
     #[test]
@@ -111,5 +141,11 @@ mod tests {
         let lines = render("```diff\n+  120▶│ a\n-  119 │ b\n```\nafter");
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[0].spans[0].content, "+  120▶");
+    }
+
+    #[test]
+    fn long_diff_lines_are_cut() {
+        let (lines, _) = render_marked("```diff\n+  1 │ abcdefghij\n```", 10);
+        assert_eq!(lines[0].width(), 10);
     }
 }

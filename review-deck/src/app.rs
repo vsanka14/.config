@@ -101,6 +101,13 @@ pub enum Pane {
     Drafts,
 }
 
+/// The tab of the finding card.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Section {
+    Problem,
+    Explanation,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub enum View {
     Main,
@@ -137,9 +144,12 @@ pub struct App {
     pub filter_input: bool,
     /// Diff excerpts for findings, by "key|finding id|path:line".
     hunks: RefCell<HashMap<String, String>>,
+    /// Scroll offsets of the sections in the detail text, from the last render.
+    pub sections: RefCell<Vec<u16>>,
     /// The file for the next CodeDiff window; `None` shows the full PR.
     diff_path: Option<String>,
     pub pane: Pane,
+    pub section: Section,
     pub f_sel: usize,
     pub d_sel: usize,
     pub scroll: u16,
@@ -254,7 +264,9 @@ impl App {
             filter_input: false,
             hunks: RefCell::new(HashMap::new()),
             diff_path: None,
+            sections: RefCell::new(Vec::new()),
             pane: Pane::Findings,
+            section: Section::Problem,
             f_sel: 0,
             d_sel: 0,
             scroll: 0,
@@ -311,6 +323,11 @@ impl App {
             View::Pr(key) => self.store.prs.get(key),
             View::Main => None,
         }
+    }
+
+    /// True when the PR view shows the drafts step. It needs drafts, or a draft turn that runs.
+    pub fn drafts_mode(&self, pr: &Pr) -> bool {
+        self.pane == Pane::Drafts && (!pr.drafts.is_empty() || self.busy.contains_key(&pr.key))
     }
 
     /// Keys that the main list shows, after `show` and the `/` filter.
@@ -1109,6 +1126,7 @@ impl App {
                 }
                 self.view = View::Pr(key);
                 self.pane = Pane::Findings;
+                self.section = Section::Problem;
                 (self.f_sel, self.d_sel, self.scroll) = (0, 0, 0);
                 self.transcript = false;
                 self.chat.clear();
@@ -1127,6 +1145,7 @@ impl App {
     fn pr_key(&mut self, key: &str, k: KeyEvent, ctrl: bool) {
         let Some(pr) = self.store.prs.get(key) else { return };
         let (nf, nd) = (pr.findings.len(), pr.drafts.len());
+        let drafts = self.drafts_mode(pr);
         let has_explanation = pr.findings.get(self.f_sel).is_some_and(|f| !f.explanation.is_empty());
         let moved = |app: &mut App| {
             app.scroll = 0;
@@ -1135,25 +1154,51 @@ impl App {
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('h') | KeyCode::Left => self.view = View::Main,
             KeyCode::Char('j') | KeyCode::Down => {
-                match self.pane {
-                    Pane::Findings => self.f_sel = (self.f_sel + 1).min(nf.saturating_sub(1)),
-                    Pane::Drafts => self.d_sel = (self.d_sel + 1).min(nd.saturating_sub(1)),
+                if drafts {
+                    self.d_sel = (self.d_sel + 1).min(nd.saturating_sub(1));
+                } else {
+                    self.f_sel = (self.f_sel + 1).min(nf.saturating_sub(1));
+                    self.section = Section::Problem;
                 }
                 moved(self);
             }
             KeyCode::Char('k') | KeyCode::Up => {
-                match self.pane {
-                    Pane::Findings => self.f_sel = self.f_sel.saturating_sub(1),
-                    Pane::Drafts => self.d_sel = self.d_sel.saturating_sub(1),
+                if drafts {
+                    self.d_sel = self.d_sel.saturating_sub(1);
+                } else {
+                    self.f_sel = self.f_sel.saturating_sub(1);
+                    self.section = Section::Problem;
                 }
                 moved(self);
             }
-            KeyCode::Tab | KeyCode::BackTab => {
-                self.pane = if self.pane == Pane::Findings { Pane::Drafts } else { Pane::Findings };
+            KeyCode::Tab | KeyCode::BackTab if !drafts => {
+                self.section = match self.section {
+                    Section::Problem => Section::Explanation,
+                    Section::Explanation => Section::Problem,
+                };
                 moved(self);
             }
+            KeyCode::Char('1') => {
+                self.pane = Pane::Findings;
+                moved(self);
+            }
+            KeyCode::Char('2') if nd > 0 => {
+                self.pane = Pane::Drafts;
+                moved(self);
+            }
+            KeyCode::Char('2') => self.notify("There are no drafts yet. Press d to write them.", true),
             KeyCode::Char('d') if ctrl => self.scroll = self.scroll.saturating_add(15),
             KeyCode::Char('u') if ctrl => self.scroll = self.scroll.saturating_sub(15),
+            KeyCode::Char('}') | KeyCode::Char(']') => {
+                let next = self.sections.borrow().iter().copied().find(|&s| s > self.scroll);
+                if let Some(next) = next {
+                    self.scroll = next;
+                }
+            }
+            KeyCode::Char('{') | KeyCode::Char('[') => {
+                let prev = self.sections.borrow().iter().copied().filter(|&s| s < self.scroll).last();
+                self.scroll = prev.unwrap_or(0);
+            }
             KeyCode::Char('J') | KeyCode::PageDown => self.scroll = self.scroll.saturating_add(3),
             KeyCode::Char('K') | KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(3),
             KeyCode::Char('t') => {
@@ -1162,8 +1207,11 @@ impl App {
             }
             KeyCode::Char('?') => self.modal = Some(Modal::Help),
             KeyCode::Char('R') => self.start_review(key),
-            KeyCode::Enter if self.pane == Pane::Drafts => self.edit_draft(key),
-            KeyCode::Enter if has_explanation => {}
+            KeyCode::Enter if drafts => self.edit_draft(key),
+            KeyCode::Enter if has_explanation => {
+                self.section = Section::Explanation;
+                moved(self);
+            }
             KeyCode::Char('e') | KeyCode::Enter => self.explain(key),
             KeyCode::Char('v') => self.decide(key, Decision::Valid),
             KeyCode::Char('x') => self.decide(key, Decision::Invalid),
@@ -1189,7 +1237,7 @@ impl App {
                 }
             }
             KeyCode::Char('f') => {
-                let path = (self.pane == Pane::Findings).then(|| pr.findings.get(self.f_sel)).flatten();
+                let path = (!drafts).then(|| pr.findings.get(self.f_sel)).flatten();
                 match path.map(|x| x.path.clone()) {
                     Some(path) if gh::in_tmux() => {
                         self.diff_path = Some(path);
@@ -1210,6 +1258,7 @@ impl App {
         let Some(f) = self.store.prs.get(key).and_then(|pr| pr.findings.get(self.f_sel)).cloned() else { return };
         self.transcript = false;
         self.scroll = 0;
+        self.section = Section::Explanation;
         let label = format!("Explain #{}: {}", f.id, f.title);
         self.agent_turn(key, Kind::Explain, PromptSpec::Text(prompts::explain(&f)), &label, Some(f.id));
     }

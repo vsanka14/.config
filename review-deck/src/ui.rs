@@ -1,6 +1,6 @@
 //! Rendering. Reads the app state and never changes it.
 
-use crate::app::{App, Modal, Pane, Show, View};
+use crate::app::{App, Modal, Section, Show, View};
 use crate::md;
 use crate::store::{Decision, Pr, Priority, Role, Severity, Status};
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
@@ -46,7 +46,7 @@ fn file_line(path: &str, line: u32) -> String {
 }
 
 fn first_line(s: &str) -> String {
-    s.trim().lines().next().unwrap_or("").to_string()
+    s.trim().lines().next().unwrap_or("").replace("**", "").replace('`', "")
 }
 
 fn tail(s: &str, width: usize) -> String {
@@ -222,14 +222,12 @@ fn pad(text: &str, width: usize) -> String {
     }
 }
 
-fn section(title: &str, count: usize, focused: bool) -> Line<'static> {
-    let style = if focused { Style::default().fg(Color::Cyan).bold() } else { dim().bold() };
-    Line::from(vec![Span::styled(title.to_string(), style), Span::styled(format!(" {count}"), dim())])
-}
-
 fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     let chat_height = if app.chat_focus { 2 } else { 1 };
-    let [title, _, body, _, status, help] = Layout::vertical([
+    let [title, _, steps, next, _, body, _, status, help] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(4),
@@ -242,7 +240,7 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     let mut spans = vec![
         Span::styled(format!("#{} ", pr.number), Style::default().fg(Color::Cyan).bold()),
         Span::styled(pr.title.clone(), Style::default().bold()),
-        Span::styled(format!("  {}", pr.author), dim()),
+        Span::styled(format!("  {}", pr.author.trim_end_matches("_LinkedIn")), dim()),
     ];
     if pr.is_draft {
         spans.push(Span::styled("  draft", dim()));
@@ -250,27 +248,21 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     spans.push(Span::styled(format!("  ● {}", pr.status.label()), status_style(pr.status)));
     f.render_widget(Paragraph::new(Line::from(spans)), title);
 
-    let (nf, nd) = (pr.findings.len(), pr.drafts.len());
-    let detail_area = if nf + nd > 0 {
-        let list_h = (nf.max(1) + 1 + if nd > 0 { nd + 2 } else { 0 }) as u16;
-        let list_h = list_h.min(body.height * 2 / 5).max(2);
-        let [list, rule, rest] =
-            Layout::vertical([Constraint::Length(list_h), Constraint::Length(3), Constraint::Fill(1)]).areas(body);
-        list_column(f, app, pr, list);
-        let line = "─".repeat(rule.width as usize);
-        f.render_widget(Line::styled(line, Style::default().fg(Color::Rgb(60, 64, 80))), Rect { y: rule.y + 1, height: 1, ..rule });
-        rest
-    } else {
-        body
-    };
+    let drafts = app.drafts_mode(pr);
+    let log = app.transcript || (pr.findings.is_empty() && pr.drafts.is_empty());
+    f.render_widget(steps_line(pr, drafts, log), steps);
+    f.render_widget(
+        Line::from(vec![Span::styled("Next  ", dim().bold()), Span::styled(next_step(app, pr), Style::default().fg(Color::Yellow))]),
+        next,
+    );
 
-    let (heading, text) = detail(app, pr);
-    let head_h = if heading.is_empty() { 0 } else { 2 };
-    let [head_area, text_area] = Layout::vertical([Constraint::Length(head_h), Constraint::Fill(1)]).areas(detail_area);
-    let head_style = if app.transcript { Style::default().fg(Color::Cyan).bold() } else { dim().bold() };
-    f.render_widget(Line::styled(heading, head_style), head_area);
-    let para = Paragraph::new(md::render(&text)).wrap(Wrap { trim: false }).scroll((app.scroll, 0));
-    f.render_widget(para, text_area);
+    if log {
+        scrolled(f, app, &transcript(pr), body);
+    } else if drafts {
+        drafts_view(f, app, pr, body);
+    } else {
+        finding_card(f, app, pr, body);
+    }
 
     if app.chat_focus {
         let width = status.width.saturating_sub(4) as usize * 2;
@@ -283,107 +275,237 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
 
     let pairs: &[(&str, &str)] = if app.chat_focus {
         &[("enter", "send"), ("esc", "leave"), ("ctrl-e", "$EDITOR"), ("ctrl-u", "clear"), ("ctrl-w", "word")]
-    } else if pr.findings.is_empty() && pr.drafts.is_empty() {
-        &[("R", "review"), ("i", "chat"), ("n", "diff"), ("o", "session"), ("w", "browser"), ("esc", "back"), ("?", "help")]
-    } else if app.pane == Pane::Findings {
-        &[("e", "explain"), ("v", "real"), ("x", "drop"), ("d", "draft"), ("i", "chat"), ("tab", "drafts"), ("t", "log"), ("R", "re-review"), ("A", "approve"), ("n", "diff"), ("f", "file diff"), ("?", "help")]
+    } else if app.transcript {
+        &[("t", "close log"), ("J/K", "scroll"), ("i", "chat"), ("esc", "back"), ("?", "all keys")]
+    } else if log {
+        &[("R", "review"), ("i", "chat"), ("A", "approve"), ("w", "browser"), ("esc", "back"), ("?", "all keys")]
+    } else if drafts {
+        &[("j/k", "draft"), ("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("1", "findings"), ("J/K", "scroll"), ("esc", "back"), ("?", "all keys")]
     } else {
-        &[("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("i", "chat"), ("tab", "findings"), ("t", "log"), ("A", "approve"), ("?", "help")]
+        &[("j/k", "finding"), ("tab", "problem/explanation"), ("v", "real"), ("x", "not real"), ("e", "explain"), ("d", "draft"), ("2", "drafts"), ("J/K", "scroll"), ("esc", "back"), ("?", "all keys")]
     };
     f.render_widget(keys_line(pairs), help);
 }
 
-fn list_column(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
-    let (nf, nd) = (pr.findings.len(), pr.drafts.len());
-    let findings_h = if nd == 0 { area.height } else { (nf.max(1) as u16 + 1).min(area.height * 3 / 5) };
-    let [f_area, _, d_area] =
-        Layout::vertical([Constraint::Length(findings_h), Constraint::Length(u16::from(nd > 0)), Constraint::Fill(1)]).areas(area);
-
-    let [f_head, f_rows] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(f_area);
-    let focused = app.pane == Pane::Findings && !app.transcript;
-    f.render_widget(section("Findings", nf, focused), f_head);
-    if nf == 0 {
-        f.render_widget(Line::styled("  none yet", dim()), f_rows);
-    } else {
-        let rows = pr.findings.iter().map(|x| {
-            let decision = match x.decision {
-                Decision::Valid => Span::styled("✓", Style::default().fg(Color::Green)),
-                Decision::Invalid => Span::styled("✗", Style::default().fg(Color::Red)),
-                Decision::Undecided => Span::styled("·", dim()),
-            };
-            let title = if x.decision == Decision::Invalid { Span::styled(x.title.clone(), dim()) } else { Span::raw(x.title.clone()) };
-            Row::new(vec![
-                Cell::from(decision),
-                Cell::from(Span::styled("●", severity_style(x.severity))),
-                Cell::from(title),
-                Cell::from(Span::styled(file_line(&x.path, x.line), dim())),
-            ])
-        });
-        let table = Table::new(rows, [Constraint::Length(1), Constraint::Length(1), Constraint::Fill(3), Constraint::Fill(2)])
-            .highlight_symbol(if focused { "▌" } else { " " })
-            .highlight_spacing(HighlightSpacing::Always)
-            .row_highlight_style(if focused { SELECTED } else { Style::default() });
-        let mut state = TableState::default().with_selected(Some(app.f_sel));
-        f.render_stateful_widget(table, f_rows, &mut state);
+/// The review steps. The current step is bright; a done step has a check mark.
+fn steps_line(pr: &Pr, drafts: bool, log: bool) -> Line<'static> {
+    let decided = pr.findings.iter().filter(|x| x.decision != Decision::Undecided).count();
+    let included = pr.drafts.iter().filter(|d| d.include).count();
+    let posted = matches!(pr.status, Status::Posted | Status::Replied | Status::Updated | Status::Ready | Status::Approved);
+    let steps = [
+        (format!("1 Findings  {decided}/{} decided", pr.findings.len()), !drafts && !log, !pr.findings.is_empty() && decided == pr.findings.len()),
+        (format!("2 Drafts  {included}/{} included", pr.drafts.len()), drafts && !log, posted),
+        (format!("3 Post  {}", if posted { pr.status.label() } else { "not yet" }), false, pr.status == Status::Approved),
+    ];
+    let mut spans = Vec::new();
+    for (i, (text, current, done)) in steps.into_iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::styled("   ›   ", dim()));
+        }
+        let style = if current {
+            Style::default().fg(Color::Cyan).bold().underlined()
+        } else if done {
+            Style::default().fg(Color::Green)
+        } else {
+            dim()
+        };
+        spans.push(Span::styled(if done { format!("✓ {text}") } else { text }, style));
     }
+    if log {
+        spans.push(Span::styled("   ·   Log", Style::default().fg(Color::Cyan).bold()));
+    }
+    Line::from(spans)
+}
 
+/// One sentence that tells you what to do now.
+fn next_step(app: &App, pr: &Pr) -> String {
+    if app.busy.contains_key(&pr.key) {
+        return "Wait for the agent to finish.".into();
+    }
+    if app.transcript {
+        return "Read the log. Press t to close it.".into();
+    }
+    let undecided = pr.findings.iter().filter(|x| x.decision == Decision::Undecided).count();
+    let real = pr.findings.iter().filter(|x| x.decision == Decision::Valid).count();
+    match pr.status {
+        Status::Merged | Status::Closed => return "Nothing to do. The PR is closed.".into(),
+        Status::Approved => return "Nothing to do. You approved this PR.".into(),
+        Status::Updated | Status::Replied => return "The PR changed. Press R to review the new commits.".into(),
+        Status::Ready => return "The re-review found no problems. Press A to approve.".into(),
+        Status::Posted => return "Your comments are posted. review-deck tells you about replies and new commits.".into(),
+        _ => {}
+    }
+    if pr.findings.is_empty() && pr.drafts.is_empty() {
+        return if pr.transcript.is_empty() {
+            "Press R to run the local review.".into()
+        } else {
+            "The review has no findings. Press A to approve, or i to ask the agent.".into()
+        };
+    }
+    if undecided > 0 {
+        return format!("Decide each finding: v if it is real, x if not ({undecided} left). Press e if you need an explanation.");
+    }
+    if pr.drafts.is_empty() {
+        return if real > 0 {
+            format!("Press d to draft comments for the {real} real finding(s).")
+        } else {
+            "No finding is real. Press A to approve.".into()
+        };
+    }
+    if app.drafts_mode(pr) {
+        "Check each draft (enter to edit, space to include), then press P to post.".into()
+    } else {
+        "Press 2 to check the drafts.".into()
+    }
+}
+
+fn decision_mark(d: Decision) -> (&'static str, Style) {
+    match d {
+        Decision::Valid => ("✓", Style::default().fg(Color::Green)),
+        Decision::Invalid => ("✗", Style::default().fg(Color::Red)),
+        Decision::Undecided => ("·", dim()),
+    }
+}
+
+/// A row of numbered items with a mark each. The current item is in reverse video.
+fn strip(label: String, marks: Vec<(&'static str, Style)>, current: usize) -> Line<'static> {
+    let mut spans = vec![Span::styled(label, Style::default().bold()), Span::raw("   ")];
+    for (i, (mark, style)) in marks.into_iter().enumerate() {
+        let text = format!(" {} {mark} ", i + 1);
+        let style = if i == current { style.add_modifier(Modifier::REVERSED | Modifier::BOLD) } else { style };
+        spans.push(Span::styled(text, style));
+        spans.push(Span::raw(" "));
+    }
+    Line::from(spans)
+}
+
+fn finding_card(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
+    let Some(x) = pr.findings.get(app.f_sel) else { return };
+    let heading = Line::from(vec![
+        Span::styled(format!("{} ", x.severity.label()), severity_style(x.severity).bold()),
+        Span::styled(x.title.clone(), Style::default().bold()),
+    ]);
+    let heading_h = (Paragraph::new(heading.clone()).wrap(Wrap { trim: false }).line_count(area.width) as u16).clamp(1, 3);
+    let [strip_area, _, head, meta, _, tabs, _, content] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(heading_h),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    let marks = pr.findings.iter().map(|x| decision_mark(x.decision)).collect();
+    f.render_widget(strip(format!("Finding {} of {}", app.f_sel + 1, pr.findings.len()), marks, app.f_sel), strip_area);
+    f.render_widget(Paragraph::new(heading).wrap(Wrap { trim: false }), head);
+    let decision = match x.decision {
+        Decision::Valid => Span::styled("✓ real, will be drafted", Style::default().fg(Color::Green)),
+        Decision::Invalid => Span::styled("✗ not real, dropped", Style::default().fg(Color::Red)),
+        Decision::Undecided => Span::styled("not decided", Style::default().fg(Color::Yellow)),
+    };
+    f.render_widget(
+        Line::from(vec![
+            Span::styled(format!("{}:{}", x.path, x.line), Style::default().fg(Color::Yellow)),
+            Span::styled("   Your decision: ", dim()),
+            decision,
+        ]),
+        meta,
+    );
+    let tab = |name: &str, on: bool| {
+        if on {
+            Span::styled(name.to_string(), Style::default().fg(Color::Cyan).bold().underlined())
+        } else {
+            Span::styled(name.to_string(), dim())
+        }
+    };
+    let problem = app.section == Section::Problem;
+    let explanation_name = if x.explanation.is_empty() { "Explanation (none yet)" } else { "Explanation" };
+    f.render_widget(
+        Line::from(vec![tab("Problem", problem), Span::raw("    "), tab(explanation_name, !problem), Span::styled("    tab switches", dim())]),
+        tabs,
+    );
+    let text = if problem {
+        let diff = match app.hunk(pr, &x.path, x.line, x.id) {
+            Some(hunk) if !hunk.is_empty() => hunk,
+            Some(_) => "The PR does not show this line.".into(),
+            None => "The code shows here when the PR worktree is ready.".into(),
+        };
+        format!("{}\n\n{diff}", x.summary)
+    } else if x.explanation.is_empty() {
+        "No explanation yet. Press **e** and the agent explains this finding with an example.".into()
+    } else {
+        x.explanation.clone()
+    };
+    scrolled(f, app, &text, content);
+}
+
+fn drafts_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
+    let nd = pr.drafts.len();
+    let list_h = (nd as u16).min(area.height / 3).max(1);
+    let [strip_area, _, list, _, meta, _, content] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(list_h),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
     if nd == 0 {
+        f.render_widget(Line::styled("The agent is writing the drafts…", dim()), strip_area);
         return;
     }
-    let [d_head, d_rows] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(d_area);
-    let focused = app.pane == Pane::Drafts && !app.transcript;
-    f.render_widget(section("Drafts", nd, focused), d_head);
+    let marks = pr
+        .drafts
+        .iter()
+        .map(|d| if d.include { ("✓", Style::default().fg(Color::Green)) } else { ("·", dim()) })
+        .collect();
+    f.render_widget(strip(format!("Draft {} of {nd}", app.d_sel + 1), marks, app.d_sel), strip_area);
     let rows = pr.drafts.iter().map(|d| {
-        let mark = if d.include { Span::styled("✓", Style::default().fg(Color::Green)) } else { Span::styled("·", dim()) };
+        let (mark, style) = if d.include { ("✓", Style::default().fg(Color::Green)) } else { ("·", dim()) };
         let prio = if d.priority == Priority::Blocking { Style::default().fg(Color::Red) } else { dim() };
         Row::new(vec![
-            Cell::from(mark),
+            Cell::from(Span::styled(mark, style)),
             Cell::from(first_line(&d.body)),
+            Cell::from(Span::styled(file_line(&d.path, d.line), dim())),
             Cell::from(Span::styled(d.priority.label(), prio)),
         ])
     });
-    let table = Table::new(rows, [Constraint::Length(1), Constraint::Fill(1), Constraint::Length(10)])
-        .highlight_symbol(if focused { "▌" } else { " " })
+    let table = Table::new(rows, [Constraint::Length(1), Constraint::Fill(3), Constraint::Fill(1), Constraint::Length(10)])
+        .highlight_symbol("▌")
         .highlight_spacing(HighlightSpacing::Always)
-        .row_highlight_style(if focused { SELECTED } else { Style::default() });
+        .row_highlight_style(SELECTED);
     let mut state = TableState::default().with_selected(Some(app.d_sel));
-    f.render_stateful_widget(table, d_rows, &mut state);
+    f.render_stateful_widget(table, list, &mut state);
+    let Some(d) = pr.drafts.get(app.d_sel) else { return };
+    let included = if d.include {
+        Span::styled("✓ included, P posts it", Style::default().fg(Color::Green))
+    } else {
+        Span::styled("not included, space includes it", Style::default().fg(Color::Yellow))
+    };
+    f.render_widget(
+        Line::from(vec![
+            Span::styled(format!("{}:{}", d.path, d.line), Style::default().fg(Color::Yellow)),
+            Span::styled(format!("   {}   ", d.priority.label()), dim()),
+            included,
+        ]),
+        meta,
+    );
+    scrolled(f, app, &d.body, content);
 }
 
-fn detail(app: &App, pr: &Pr) -> (String, String) {
-    if app.transcript || (pr.findings.is_empty() && pr.drafts.is_empty()) {
-        return ("Log".into(), transcript(pr));
-    }
-    if app.pane == Pane::Drafts {
-        if let Some(d) = pr.drafts.get(app.d_sel) {
-            let included = if d.include { "Included" } else { "**Not included**" };
-            let text = format!("## Draft {} · {} · `{}:{}`\n\n{included}\n\n---\n\n{}", d.id, d.priority.label(), d.path, d.line, d.body);
-            return (String::new(), text);
-        }
-    }
-    let Some(x) = pr.findings.get(app.f_sel) else { return ("Log".into(), transcript(pr)) };
-    let decision = match x.decision {
-        Decision::Valid => "✅ post",
-        Decision::Invalid => "❌ drop",
-        Decision::Undecided => "undecided",
-    };
-    let explanation =
-        if x.explanation.is_empty() { "_Press **e** for an explanation with an example._" } else { &x.explanation };
-    let diff = match app.hunk(pr, &x.path, x.line, x.id) {
-        Some(hunk) if !hunk.is_empty() => format!("\n\n{hunk}"),
-        Some(_) => String::new(),
-        None => "\n\n_No diff yet: the PR worktree is not ready._".into(),
-    };
-    let text = format!(
-        "## #{} [{}] {}\n\n`{}:{}` · {decision}{diff}\n\n{}\n\n---\n\n{explanation}",
-        x.id,
-        x.severity.label(),
-        x.title,
-        x.path,
-        x.line,
-        x.summary
-    );
-    (String::new(), text)
+/// Markdown in `area` at the current scroll. It records the section offsets for `}` and `{`.
+fn scrolled(f: &mut Frame, app: &App, text: &str, area: Rect) {
+    let (lines, marks) = md::render_marked(text, area.width as usize);
+    let offsets = marks
+        .iter()
+        .map(|&m| Paragraph::new(lines[..m].to_vec()).wrap(Wrap { trim: false }).line_count(area.width) as u16)
+        .collect();
+    *app.sections.borrow_mut() = offsets;
+    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((app.scroll, 0)), area);
 }
 
 fn transcript(pr: &Pr) -> String {
@@ -420,7 +542,9 @@ enter open · R review or re-review · r poll now · a add PR · w browser · X 
 f show all → need you → started → new · esc shows all again
 
 ## PR view
-j/k move · tab findings ↔ drafts · J/K or ctrl-d/ctrl-u scroll the right pane · t log · esc back
+The top line shows the steps: 1 Findings › 2 Drafts › 3 Post. The Next line tells you what to do now.
+1 findings · 2 drafts · j/k next or previous finding (or draft) · tab Problem ↔ Explanation
+J/K or ctrl-d/ctrl-u scroll · } { next or previous section · t log · esc back
 
 ## Review loop
 R  run the local review (incremental re-review after you post)
@@ -441,7 +565,7 @@ fn modal_view(f: &mut Frame, modal: &Modal) {
     let area = f.area();
     match modal {
         Modal::Help => {
-            let rect = centered(area, 100, 26);
+            let rect = centered(area, 100, 28);
             f.render_widget(Clear, rect);
             let block = Block::bordered().border_type(BorderType::Rounded).title(" Keys ").border_style(dim());
             f.render_widget(Paragraph::new(md::render(HELP)).wrap(Wrap { trim: false }).block(block), rect);
