@@ -2,11 +2,11 @@ mod config;
 mod hooks;
 mod model;
 mod notify;
+mod panel;
 mod refresh;
 mod render;
 mod scan;
 mod setup;
-mod sidebar;
 mod state;
 mod tmux;
 
@@ -23,9 +23,9 @@ pub mod boundary {
     pub use crate::config::Config;
     pub use crate::hooks::hook;
     pub use crate::notify::notification_text;
+    pub use crate::panel::{cycle, poke as panel_poke, run as panel, Cycle};
     pub use crate::refresh::refresh;
     pub use crate::scan::{rows_text, RowMode};
     pub use crate::setup::{doctor_default, install_default};
-    pub use crate::sidebar::{cycle, poke as sidebar_poke, run as sidebar, Cycle};
     pub use crate::state::{acknowledge, valid_pane_id};
 }

@@ -12,7 +12,7 @@ enum Command {
     Hook(Option<String>),
     SetupInstall,
     SetupDoctor,
-    Sidebar,
+    Panel,
     Cycle(Cycle, String),
 }
 
@@ -23,7 +23,7 @@ const USAGE: &str = "usage: agent-radar <command>
   refresh [--notify]                 render the status bar text again
   hook [EVENT]                       read a Copilot hook event on stdin
   setup install|doctor               install or check the Copilot hook
-  sidebar                            open the agents panel
+  panel                              open the agents panel
   cycle next|prev|attention PANE_ID  go to another agent";
 
 fn parse_command(args: &[String]) -> Result<Command, String> {
@@ -41,7 +41,7 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
         [command, event] if command == "hook" => Ok(Command::Hook(Some(event.clone()))),
         [command, action] if command == "setup" && action == "install" => Ok(Command::SetupInstall),
         [command, action] if command == "setup" && action == "doctor" => Ok(Command::SetupDoctor),
-        [command] if command == "sidebar" => Ok(Command::Sidebar),
+        [command] if command == "panel" => Ok(Command::Panel),
         [command, cycle, pane] if command == "cycle" => match Cycle::parse(cycle) {
             Some(cycle) if boundary::valid_pane_id(pane) => Ok(Command::Cycle(cycle, pane.clone())),
             _ => Err("usage: agent-radar cycle <next|prev|attention> PANE_ID".into()),
@@ -67,7 +67,7 @@ fn dispatch(command: Command, config: &Config) -> Result<(), String> {
             if boundary::acknowledge(config, &pane).map_err(|error| error.to_string())? {
                 boundary::refresh(config, true).map_err(|error| error.to_string())?;
             } else {
-                boundary::sidebar_poke(config);
+                boundary::panel_poke(config);
             }
             Ok(())
         }
@@ -84,7 +84,7 @@ fn dispatch(command: Command, config: &Config) -> Result<(), String> {
             println!("installed {}", descriptor.display());
             Ok(())
         }
-        Command::Sidebar => boundary::sidebar(config),
+        Command::Panel => boundary::panel(config),
         Command::Cycle(cycle, pane) => boundary::cycle(config, cycle, &pane),
         Command::SetupDoctor => {
             let (output, ok) = boundary::doctor_default(config)?;
@@ -124,9 +124,9 @@ mod tests {
         assert!(parse_command(&["--refresh".into()]).is_err());
         assert!(parse_command(&["list".into(), "--order".into(), "f".into()]).is_err());
         assert!(parse_command(&["ack".into(), "3".into()]).is_err());
-        assert_eq!(parse_command(&["sidebar".into()]), Ok(Command::Sidebar));
-        assert!(parse_command(&["sidebar".into(), "toggle".into()]).is_err());
-        assert!(parse_command(&["sidebar".into(), "open".into()]).is_err());
+        assert_eq!(parse_command(&["panel".into()]), Ok(Command::Panel));
+        assert!(parse_command(&["panel".into(), "toggle".into()]).is_err());
+        assert!(parse_command(&["panel".into(), "open".into()]).is_err());
         assert_eq!(
             parse_command(&["cycle".into(), "attention".into(), "%3".into()]),
             Ok(Command::Cycle(Cycle::Attention, "%3".into()))

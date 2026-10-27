@@ -105,7 +105,7 @@ pub enum Item {
     Project(PathBuf),
 }
 
-/// How much the sidebar shows about sessions other than the current one.
+/// How much the panel shows about sessions other than the current one.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Expand {
     /// One summary line.
@@ -183,7 +183,7 @@ pub struct ViewState {
     pub search: Option<String>,
     /// The search lists only agents, best fuzzy match first, instead of sessions and projects.
     pub agent_search: bool,
-    /// The sidebar pane has keyboard focus.
+    /// The panel has keyboard focus.
     pub focused: bool,
     /// Hide the branch, the rule, and the key hints.
     pub zen: bool,

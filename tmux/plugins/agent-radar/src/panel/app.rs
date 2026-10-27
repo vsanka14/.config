@@ -9,9 +9,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 const RESCAN: Duration = Duration::from_secs(2);
-const SORT_OPTION: &str = "@agent-radar-sidebar-sort";
-const EXPAND_OPTION: &str = "@agent-radar-sidebar-expand";
-const ZEN_OPTION: &str = "@agent-radar-sidebar-zen";
+const SORT_OPTION: &str = "@agent-radar-panel-sort";
+const EXPAND_OPTION: &str = "@agent-radar-panel-expand";
+const ZEN_OPTION: &str = "@agent-radar-panel-zen";
 const PROJECTS_OPTION: &str = "@agent-radar-projects";
 const NEW_SESSION_OPTION: &str = "@agent-radar-new-session";
 const DEFAULT_PROJECTS: &str = "~/code/*";

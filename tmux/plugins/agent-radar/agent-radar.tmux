@@ -88,9 +88,9 @@ tmux set-option -gqu @agent-radar-popup-key
 
 # A floating panel on the left: the current session first, other sessions on demand.
 # The search key opens the same panel ready to type: sessions, agents, and project folders.
-sidebar_key=$(option @agent-radar-sidebar-key 'M-Space')
+panel_key=$(option @agent-radar-panel-key 'M-Space')
 search_key=$(option @agent-radar-search-key 'M-s')
-sidebar_width=$(option @agent-radar-sidebar-width '60')
+panel_width=$(option @agent-radar-panel-width '60')
 search_width=$(option @agent-radar-search-width '80')
 search_height=$(option @agent-radar-search-height '60%')
 # panel KEY SEARCH TITLE POSITION...
@@ -99,9 +99,9 @@ panel() {
   shift 3
   tmux bind-key -n "$key" display-popup -E -b rounded "$@" \
     -S 'fg=#3b4261' -T "#[fg=#7aa2f7,bold] $title " -e 'AGENT_RADAR_PANE=#{pane_id}' -e "AGENT_RADAR_SEARCH=$search" \
-    "$engine_command sidebar"
+    "$engine_command panel"
 }
-panel "$sidebar_key" 0 '󰚩 agents' -x 0 -y 0 -w "$sidebar_width" -h 100%
+panel "$panel_key" 0 '󰚩 agents' -x 0 -y 0 -w "$panel_width" -h 100%
 [ -n "$search_key" ] && panel "$search_key" 1 '󰍉 search' -w "$search_width" -h "$search_height"
 
 # Global keys that move between agents: the next one that needs you, and the next or previous one.
@@ -120,7 +120,7 @@ for pane in $(tmux list-panes -a -F '#{?#{@agent-radar-sidebar-pane},#{pane_id},
   tmux kill-pane -t "$pane"
 done
 
-fragment='#{@agent-radar-status}'
+fragment='#{@agent-radar-status-text}'
 status_right=$(tmux show-option -gqv status-right)
 previous_fragment=$(tmux show-option -gqv @agent-radar-fragment)
 if [ -n "$previous_fragment" ]; then

@@ -27,7 +27,7 @@ bash -n \
 for test in \
   entrypoint-test.sh \
   navigation-test.sh \
-  sidebar-test.sh \
+  panel-test.sh \
   cycle-test.sh \
   boundary-test.sh
 do

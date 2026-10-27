@@ -10,10 +10,10 @@ use std::sync::mpsc::{self, Receiver};
 const MAX_SOCKET_PATH: usize = 100;
 
 fn directory(config: &Config) -> PathBuf {
-    config.state_dir.join(".sidebars")
+    config.state_dir.join(".panels")
 }
 
-/// Wakes running sidebars so they rescan at once instead of on their next poll.
+/// Wakes open panels so they rescan at once instead of on their next poll.
 pub struct Listener {
     path: PathBuf,
     wakes: Receiver<()>,

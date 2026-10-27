@@ -47,14 +47,14 @@ pub(crate) fn refresh_excluding(
     } else {
         let _ = Tmux::new(config.tmux.clone()).run(&["refresh-client", "-S"]);
     }
-    crate::sidebar::poke(config);
+    crate::panel::poke(config);
     if pending.exists() || notify_pending.exists() || state::has_excluded_panes(&directory)? {
         refresh(config, false)?;
     }
     Ok(())
 }
 
-/// Sets the session option `@agent-radar-status` to the rendered status text of each session.
+/// Sets the session option `@agent-radar-status-text` to the rendered status text of each session.
 fn publish(config: &Config, excluded_panes: &BTreeSet<String>) -> io::Result<()> {
     let tmux = Tmux::new(config.tmux.clone());
     let sessions = tmux.sessions()?;
@@ -66,7 +66,7 @@ fn publish(config: &Config, excluded_panes: &BTreeSet<String>) -> io::Result<()>
             "-q",
             "-t",
             session,
-            "@agent-radar-status",
+            "@agent-radar-status-text",
             &rendered,
         ]);
     }

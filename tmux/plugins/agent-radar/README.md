@@ -16,7 +16,7 @@ tmux, and jumping to them from a floating agents panel.
   lifecycle, status publication, and installation workflows.
 - `src/state.rs` and `src/tmux.rs` isolate filesystem, tmux, and process
   integration. `src/lib.rs` exports only the `boundary` module, which `src/main.rs` uses.
-- `src/sidebar/` holds the ratatui agents panel: `model.rs` builds a snapshot,
+- `src/panel/` holds the ratatui agents panel: `model.rs` builds a snapshot,
   `view.rs` draws it, `app.rs` runs the keyboard loop, and `poke.rs` wakes open
   panels after each status refresh.
 - The previous shell implementation is preserved on the
@@ -38,14 +38,15 @@ run-shell ~/.config/tmux/plugins/agent-radar/agent-radar.tmux
 Supported options include:
 
 ```tmux
-set -g @agent-radar-sidebar-key 'M-Space'
-set -g @agent-radar-status 'on'
+set -g @agent-radar-panel-key 'M-Space'
+set -g @agent-radar-status 'on' # 'off' removes the status-right fragment
 set -g @agent-radar-done-ttl '3' # external notification duration
 set -g @agent-radar-state-dir '/absolute/path/to/agent-radar'
 ```
 
 Colors are configurable through the `@agent-radar-color-*` options defined in
-`agent-radar.tmux`. The status fragment shows only the numbered sessions, coloured by
+`agent-radar.tmux`. The status fragment is `#{@agent-radar-status-text}`. `refresh` sets this session option. It shows
+only the numbered sessions, coloured by
 agent status. The current session is a badge on `@agent-radar-color-pill-bg`.
 Completed panes remain `done` in the tmux status bar and the agents panel until their next
 lifecycle event or until the pane is visited.
@@ -62,7 +63,7 @@ descriptor uses the same directory.
 layouts. It shows the current session first: its number and name in green, and its Copilot agents with status,
 pane, and age. One line below sums up the other sessions with status counts (for example
 `▸ 3 other sessions ●2 ⠋1`). Press `o` to show one line for each other session that has agents. Press `o` again to
-show every session and its agents. The level is kept in `@agent-radar-sidebar-expand`. The panel updates live while
+show every session and its agents. The level is kept in `@agent-radar-panel-expand`. The panel updates live while
 it is open, but the order of agents and sessions does not change; new ones go at the end.
 
 All rows use one grid: the session number is at the left edge, session names and agent icons align in one column,
@@ -79,14 +80,14 @@ Keys (the panel has no mouse support):
 - `Enter` or `l`: jump to the agent or session and close the panel. On the summary line, open or close it.
 - `1`–`9`, `0`: jump to a session and close the panel.
 - `s`: sort agents by priority or group them by session. The choice is kept in
-  `@agent-radar-sidebar-sort`.
+  `@agent-radar-panel-sort`.
 - `a`, `w`, `d`, `i`: show only awaiting, working, done, or idle agents. Press
   the same key again to show all.
 - `/`: search the agents of all sessions (see below). `r`: rescan. `q`, `Esc`, or `M-Space`: close.
 - `?`: zen view on or off. Zen view (the default) hides the git branch, the rule, and the key hints. The choice is
-  kept in `@agent-radar-sidebar-zen`.
+  kept in `@agent-radar-panel-zen`.
 
-The panel is 60 columns wide (`@agent-radar-sidebar-width`). Set `@agent-radar-sidebar-key` to change the key.
+The panel is 60 columns wide (`@agent-radar-panel-width`). Set `@agent-radar-panel-key` to change the key.
 
 Earlier versions opened an fzf popup with `M-c`. That popup is removed. When the plugin loads, it unbinds `M-c` and
 `@agent-radar-popup-key`, but only if they still run agent-radar.
@@ -169,10 +170,10 @@ Extension SDK's session `abort` event and forwards root-turn cancellation to
 agent-radar list                               print the detected agents (for debugging)
 agent-radar notifications                      print the agents that need attention, for sketchybar
 agent-radar ack PANE_ID                        mark the done agent in PANE_ID as seen (focus hooks)
-agent-radar refresh [--notify]                 set @agent-radar-status for each session (session hooks)
+agent-radar refresh [--notify]                 set @agent-radar-status-text for each session (session hooks)
 agent-radar hook [EVENT]                       read a Copilot hook event on stdin
 agent-radar setup install|doctor               install or check the Copilot hook
-agent-radar sidebar                            open the agents panel; AGENT_RADAR_PANE names the target pane
+agent-radar panel                              open the agents panel; AGENT_RADAR_PANE names the target pane
 agent-radar cycle next|prev|attention PANE_ID  go to another agent
 ```
 

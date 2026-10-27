@@ -81,7 +81,7 @@ status_file=$temp_dir/state/status-right
   exit 1
 }
 
-count=$(grep -oF '#{@agent-radar-status}' "$status_file" | wc -l | tr -d ' ')
+count=$(grep -oF '#{@agent-radar-status-text}' "$status_file" | wc -l | tr -d ' ')
 [ "$count" = 1 ] || {
   printf 'not ok - direct status fragment was injected %s times\n' "$count" >&2
   exit 1

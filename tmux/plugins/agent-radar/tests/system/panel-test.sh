@@ -5,7 +5,7 @@ set -euo pipefail
 plugin_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 engine=${AGENT_RADAR_BIN:-$plugin_dir/bin/agent-radar}
 temp_dir=$(mktemp -d)
-server=agent-radar-sidebar-$$
+server=agent-radar-panel-$$
 trap 'tmux -L "$server" kill-server 2>/dev/null || true; rm -rf "$temp_dir"' EXIT
 
 mkdir -p "$temp_dir/bin" "$temp_dir/state"
@@ -35,7 +35,7 @@ t set-option -g @agent-radar-runtime-command \
 # The view runs in a popup in real use; a window stands in for the popup here.
 view() {
   t new-window -d -t main:9 -e "AGENT_RADAR_PANE=$first" -e "AGENT_RADAR_SEARCH=${1:-0}" \
-    "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH AGENT_RADAR_STATE_DIR=$temp_dir/state TMUX_AGENT_ENGINE_PS_FILE=$temp_dir/processes $engine sidebar"
+    "env REAL_TMUX=$real_tmux TEST_SERVER=$server PATH=$temp_dir/bin:$PATH AGENT_RADAR_STATE_DIR=$temp_dir/state TMUX_AGENT_ENGINE_PS_FILE=$temp_dir/processes $engine panel"
   t display-message -p -t main:9 '#{pane_id}'
 }
 
@@ -64,14 +64,14 @@ wait_for_text "$pane" '1 other session'
 t capture-pane -p -t "$pane" | grep -Fq jump && fail 'zen view, the default, must hide the key hints'
 t send-keys -t "$pane" '?'
 wait_for_text "$pane" 'jump'
-[ "$(t show-option -gqv @agent-radar-sidebar-zen)" = off ] || fail '? did not keep the zen choice'
+[ "$(t show-option -gqv @agent-radar-panel-zen)" = off ] || fail '? did not keep the zen choice'
 [ "$(t list-panes -a | wc -l | tr -d ' ')" = 4 ] || fail 'the view must not add panes to the user windows'
 printf 'ok - the view shows the current session first, in zen view until ? is pressed\n'
 
 t send-keys -t "$pane" o
 wait_for_text "$pane" 'other'
 attempt=0
-until [ "$(t show-option -gqv @agent-radar-sidebar-expand)" = sessions ]; do
+until [ "$(t show-option -gqv @agent-radar-panel-expand)" = sessions ]; do
   [ "$attempt" -lt 60 ] || fail 'o did not keep the expand level'
   sleep 0.05
   attempt=$((attempt + 1))

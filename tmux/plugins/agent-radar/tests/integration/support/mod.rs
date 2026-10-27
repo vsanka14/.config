@@ -427,7 +427,7 @@ case "$command" in
       case "$1" in
         -q) shift ;;
         -t) session=$2; shift 2 ;;
-        @agent-radar-status)
+        @agent-radar-status-text)
           printf '%s' "$2" >"$FIXTURE_DIR/options/$session"
           exit 0
           ;;

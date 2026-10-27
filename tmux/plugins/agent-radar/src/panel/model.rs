@@ -2,7 +2,7 @@ use super::projects::Project;
 use crate::{clean_field, clean_title, PaneRow, Status};
 
 /// One `list-panes -a` line per pane; the path is last so it may contain tabs.
-pub const PANE_INFO_FORMAT: &str = "#{pane_id}\t#{session_name}\t#{window_id}\t#{window_active}\t#{pane_active}\t#{pane_last}\t#{@agent-radar-sidebar-pane}\t#{pane_current_path}";
+pub const PANE_INFO_FORMAT: &str = "#{pane_id}\t#{session_name}\t#{window_id}\t#{window_active}\t#{pane_active}\t#{pane_last}\t#{pane_current_path}";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Sort {
@@ -96,7 +96,6 @@ pub struct PaneInfo {
     pub window_active: bool,
     pub pane_active: bool,
     pub pane_last: bool,
-    pub sidebar: bool,
     pub path: String,
 }
 
@@ -104,8 +103,8 @@ pub fn parse_pane_info(input: &str) -> Vec<PaneInfo> {
     input
         .lines()
         .filter_map(|line| {
-            let values: Vec<_> = line.splitn(8, '\t').collect();
-            if values.len() != 8 || !crate::valid_pane_id(values[0]) {
+            let values: Vec<_> = line.splitn(7, '\t').collect();
+            if values.len() != 7 || !crate::valid_pane_id(values[0]) {
                 return None;
             }
             Some(PaneInfo {
@@ -115,8 +114,7 @@ pub fn parse_pane_info(input: &str) -> Vec<PaneInfo> {
                 window_active: values[3] == "1",
                 pane_active: values[4] == "1",
                 pane_last: values[5] == "1",
-                sidebar: values[6] == "1",
-                path: values[7].into(),
+                path: values[6].into(),
             })
         })
         .collect()
@@ -142,7 +140,7 @@ pub struct AgentEntry {
     pub title: String,
     pub status: Status,
     pub since: i64,
-    /// The pane the user works in, or worked in last when the sidebar has focus.
+    /// The active pane in the window of the pane that opened the panel.
     pub focused: bool,
 }
 
@@ -221,7 +219,7 @@ impl Snapshot {
     }
 }
 
-/// Builds the sidebar view of the tmux server from `me`'s point of view.
+/// Builds the panel view of the tmux server from `me`'s point of view.
 pub fn build(
     rows: &[PaneRow],
     sessions: &[String],
@@ -232,9 +230,7 @@ pub fn build(
 ) -> Snapshot {
     let mine = me.and_then(|me| panes.iter().find(|pane| pane.pane_id == me));
     let focused = mine.and_then(|mine| {
-        let window = panes
-            .iter()
-            .filter(|pane| pane.window_id == mine.window_id && !pane.sidebar);
+        let window = panes.iter().filter(|pane| pane.window_id == mine.window_id);
         let window: Vec<_> = window.collect();
         window
             .iter()
@@ -266,10 +262,7 @@ pub fn build(
         .iter()
         .enumerate()
         .map(|(index, name)| {
-            let candidates: Vec<_> = panes
-                .iter()
-                .filter(|pane| &pane.session == name && !pane.sidebar)
-                .collect();
+            let candidates: Vec<_> = panes.iter().filter(|pane| &pane.session == name).collect();
             let active = candidates
                 .iter()
                 .find(|pane| pane.window_active && pane.pane_active)
@@ -318,29 +311,28 @@ mod tests {
 
     fn panes() -> Vec<PaneInfo> {
         parse_pane_info(concat!(
-            "%1\tapi\t@1\t1\t0\t1\t\t/src/api\n",
-            "%2\tapi\t@1\t1\t0\t0\t\t/src/api/sub\n",
-            "%9\tapi\t@1\t1\t1\t0\t1\t/\n",
-            "%3\tweb\t@2\t1\t1\t0\t\t/src/web\twith tab\n",
+            "%1\tapi\t@1\t1\t1\t0\t/src/api\n",
+            "%2\tapi\t@1\t1\t0\t1\t/src/api/sub\n",
+            "%3\tweb\t@2\t1\t1\t0\t/src/web\twith tab\n",
         ))
     }
 
     #[test]
-    fn rolls_up_sessions_and_tracks_focus_while_the_sidebar_is_active() {
+    fn rolls_up_sessions_and_tracks_the_focused_pane() {
         let rows = vec![
             row("%1", "api", "1", "1", Status::Working),
             row("%2", "api", "1", "2", Status::Done),
             row("%3", "web", "1", "1", Status::Idle),
         ];
         let sessions = vec!["api".to_owned(), "web".to_owned(), "notes".to_owned()];
-        let snapshot = build(&rows, &sessions, &panes(), Some("%9"), 0, |path| {
+        let snapshot = build(&rows, &sessions, &panes(), Some("%2"), 0, |path| {
             Some(format!("branch:{path}"))
         });
 
         let api = &snapshot.sessions[0];
         assert!(api.current);
         assert_eq!(api.status, Some(Status::Done));
-        // The sidebar is active, so the last active pane names the branch.
+        // The active pane names the branch.
         assert_eq!(api.branch.as_deref(), Some("branch:/src/api"));
         assert_eq!(
             snapshot.sessions[1].branch.as_deref(),
