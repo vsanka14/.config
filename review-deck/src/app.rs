@@ -10,7 +10,7 @@ use crate::store::{
     Role, Status, Store,
 };
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
@@ -147,6 +147,8 @@ pub struct App {
     hunks: RefCell<HashMap<String, String>>,
     /// Scroll offsets of the sections in the detail text, from the last render.
     pub sections: RefCell<Vec<u16>>,
+    /// The largest useful scroll of the detail text, from the last render.
+    pub max_scroll: Cell<u16>,
     /// The file and line for the next CodeDiff window; `None` shows the full PR.
     diff_path: Option<(String, u32)>,
     pub pane: Pane,
@@ -282,6 +284,7 @@ impl App {
             filter_input: false,
             hunks: RefCell::new(HashMap::new()),
             diff_path: None,
+            max_scroll: Cell::new(u16::MAX),
             sections: RefCell::new(Vec::new()),
             pane: Pane::Findings,
             section: Section::Problem,
@@ -380,6 +383,7 @@ impl App {
         let (nf, nd) = self.current_pr().map(|pr| (pr.findings.len(), pr.drafts.len())).unwrap_or((0, 0));
         fit(&mut self.f_sel, nf);
         fit(&mut self.d_sel, nd);
+        self.scroll = self.scroll.min(self.max_scroll.get());
         if let View::Pr(key) = &self.view {
             if !self.store.prs.contains_key(key) {
                 self.view = View::Main;
@@ -1010,6 +1014,19 @@ impl App {
         }
     }
 
+    /// The mouse wheel scrolls the text in the PR view and a confirm box, and moves the cursor in the list.
+    pub fn on_wheel(&mut self, down: bool) {
+        let step = |n: u16| if down { n.saturating_add(3) } else { n.saturating_sub(3) };
+        match (&mut self.modal, &self.view) {
+            (Some(Modal::Confirm { scroll, .. }), _) => *scroll = step(*scroll),
+            (Some(_), _) => {}
+            (None, View::Pr(_)) => self.scroll = step(self.scroll),
+            (None, View::Main) => {
+                self.main_sel = if down { self.main_sel + 1 } else { self.main_sel.saturating_sub(1) };
+            }
+        }
+    }
+
     pub fn on_key(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && k.code == KeyCode::Char('c') {
@@ -1235,18 +1252,16 @@ impl App {
             KeyCode::Char('2') => self.notify("There are no drafts yet. Press d to write them.", true),
             KeyCode::Char('d') if ctrl => self.scroll = self.scroll.saturating_add(15),
             KeyCode::Char('u') if ctrl => self.scroll = self.scroll.saturating_sub(15),
-            KeyCode::Char('}') | KeyCode::Char(']') => {
+            KeyCode::Char('J') | KeyCode::Char('}') | KeyCode::Char(']') => {
                 let next = self.sections.borrow().iter().copied().find(|&s| s > self.scroll);
-                if let Some(next) = next {
-                    self.scroll = next;
-                }
+                self.scroll = next.unwrap_or(self.scroll.saturating_add(5));
             }
-            KeyCode::Char('{') | KeyCode::Char('[') => {
+            KeyCode::Char('K') | KeyCode::Char('{') | KeyCode::Char('[') => {
                 let prev = self.sections.borrow().iter().copied().filter(|&s| s < self.scroll).last();
                 self.scroll = prev.unwrap_or(0);
             }
-            KeyCode::Char('J') | KeyCode::PageDown => self.scroll = self.scroll.saturating_add(3),
-            KeyCode::Char('K') | KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(3),
+            KeyCode::PageDown => self.scroll = self.scroll.saturating_add(15),
+            KeyCode::PageUp => self.scroll = self.scroll.saturating_sub(15),
             KeyCode::Char('t') => {
                 self.transcript = !self.transcript;
                 self.scroll = 0;

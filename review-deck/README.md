@@ -45,7 +45,8 @@ Press `?` in the app for the full list.
 - PR view: one finding at a time. The top line shows the steps (0 Overview, 1 Findings, 2 Drafts, 3 Post), and the
   Next line tells you what to do. `0` overview (the agent writes one if there is none), `1` findings, `2` drafts,
   `j`/`k` next or previous item, `tab` Problem or Explanation,
-  `J`/`K` scroll, `}`/`{` (or `]`/`[`) next or previous section, `t` log, `esc` back.
+  `J`/`K` next or previous section (In short, Picture, Example, and so on), mouse wheel or `ctrl-d`/`ctrl-u` scroll,
+  `t` log, `esc` back. The app reads the mouse, so hold `option` (or `shift`) to select text.
 - Drafts: `space` include or exclude, `p` priority, `enter`/`E` edit in `$EDITOR`.
 - Chat: `i` chat in the PR session, `I` write the message in `$EDITOR`.
 - Worktree and tmux: `n` CodeDiff in nvim with the Copilot session in a split, `f` CodeDiff for only the file of

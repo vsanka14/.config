@@ -280,15 +280,15 @@ fn pr_view(f: &mut Frame, app: &App, pr: &Pr, area: Rect) {
     let pairs: &[(&str, &str)] = if app.chat_focus {
         &[("enter", "send"), ("esc", "leave"), ("ctrl-e", "$EDITOR"), ("ctrl-u", "clear"), ("ctrl-w", "word")]
     } else if app.transcript {
-        &[("t", "close log"), ("J/K", "scroll"), ("i", "chat"), ("esc", "back"), ("?", "all keys")]
+        &[("t", "close log"), ("J/K", "section"), ("i", "chat"), ("esc", "back"), ("?", "all keys")]
     } else if log {
         &[("R", "review"), ("i", "chat"), ("A", "approve"), ("w", "browser"), ("esc", "back"), ("?", "all keys")]
     } else if overview {
-        &[("j/k", "scroll"), ("}/{", "section"), ("enter", "findings"), ("i", "chat"), ("esc", "back"), ("?", "all keys")]
+        &[("j/k", "scroll"), ("J/K", "section"), ("enter", "findings"), ("i", "chat"), ("esc", "back"), ("?", "all keys")]
     } else if drafts {
-        &[("j/k", "draft"), ("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("1", "findings"), ("J/K", "scroll"), ("esc", "back"), ("?", "all keys")]
+        &[("j/k", "draft"), ("enter", "edit"), ("space", "include"), ("p", "priority"), ("P", "post"), ("1", "findings"), ("J/K", "section"), ("esc", "back"), ("?", "all keys")]
     } else {
-        &[("j/k", "finding"), ("tab", "problem/explanation"), ("v", "real"), ("x", "not real"), ("e", "explain"), ("d", "draft"), ("2", "drafts"), ("J/K", "scroll"), ("esc", "back"), ("?", "all keys")]
+        &[("j/k", "finding"), ("tab", "problem/explanation"), ("v", "real"), ("x", "not real"), ("e", "explain"), ("d", "draft"), ("2", "drafts"), ("J/K", "section"), ("esc", "back"), ("?", "all keys")]
     };
     f.render_widget(keys_line(pairs), help);
 }
@@ -533,7 +533,9 @@ fn scrolled(f: &mut Frame, app: &App, text: &str, area: Rect) {
         .map(|&m| Paragraph::new(lines[..m].to_vec()).wrap(Wrap { trim: false }).line_count(area.width) as u16)
         .collect();
     *app.sections.borrow_mut() = offsets;
-    f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((app.scroll, 0)), area);
+    let text = Paragraph::new(lines).wrap(Wrap { trim: false });
+    app.max_scroll.set((text.line_count(area.width) as u16).saturating_sub(area.height));
+    f.render_widget(text.scroll((app.scroll, 0)), area);
 }
 
 fn transcript(pr: &Pr) -> String {
@@ -573,7 +575,7 @@ f show all → need you → started → new · esc shows all again
 Steps: 0 Overview › 1 Findings › 2 Drafts › 3 Post. The Next line tells you what to do.
 0 overview (asks the agent if there is none) · 1 findings · 2 drafts · j/k next or previous item
 tab Problem ↔ Explanation · x (not real) also stops later reviews of this repo from raising it
-J/K or ctrl-d/ctrl-u scroll · } { next or previous section · t log · esc back
+J/K next or previous section · mouse wheel, ctrl-d/ctrl-u, PgDn/PgUp scroll · t log · esc back
 
 ## Review loop
 R  run the local review (incremental re-review after you post)
