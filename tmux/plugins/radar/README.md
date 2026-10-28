@@ -3,8 +3,8 @@
 Local tmux plugin that manages your sessions and watches your Copilot CLI agents. It has three parts:
 
 - **Sessions.** Radar numbers the sessions in creation order. You go to a session by its number, by previous and
-  next, or by search. The search also lists project folders, and Enter on a folder makes a session for it. Radar
-  replaces the `ts` sessionizer script.
+  next, or by search. The search also lists project folders, and Enter on a folder makes a session for it. From a
+  plain terminal, `~/.config/bin/ts` starts or attaches to tmux and opens this search.
 - **Agents.** Copilot hooks tell Radar the status of each Copilot pane: working, awaiting you, done, or idle. You go
   to an agent from a panel or with global keys.
 - **Status bar.** `status-right` shows the session numbers. The color of each number is the most urgent status of
