@@ -485,12 +485,13 @@ pub fn render(
 
     let zen = state.zen;
     let header = if let Some(query) = &state.search {
-        let hint = if state.agent_search {
-            "agents"
+        // The M-s popup shows the search icon in its border title, so only agent search draws it here.
+        let (hint, icon) = if state.agent_search {
+            ("agents", true)
         } else {
-            "sessions, agents, projects"
+            ("sessions, agents, projects", false)
         };
-        render_prompt(buf, area, query, hint, palette);
+        render_prompt(buf, area, query, hint, icon, palette);
         true
     } else if let Some(status) = state.filter.status() {
         let count = snapshot.visible_agents(state.sort, state.filter).len();
@@ -772,17 +773,28 @@ fn render_filter(
 }
 
 /// The search line: an icon, the query and a cursor, or a hint while the query is empty.
-fn render_prompt(buf: &mut Buffer, area: Rect, query: &str, hint: &str, palette: &Palette) {
-    let x = put(
-        buf,
-        area.x + 1,
-        area.y,
-        3,
-        &format!("{SEARCH_ICON} "),
-        Style::default()
-            .fg(palette.accent)
-            .add_modifier(Modifier::BOLD),
-    );
+fn render_prompt(
+    buf: &mut Buffer,
+    area: Rect,
+    query: &str,
+    hint: &str,
+    icon: bool,
+    palette: &Palette,
+) {
+    let x = if icon {
+        put(
+            buf,
+            area.x + 1,
+            area.y,
+            3,
+            &format!("{SEARCH_ICON} "),
+            Style::default()
+                .fg(palette.accent)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        area.x
+    };
     let room = area.right().saturating_sub(x + 2);
     let width = query.width() as u16;
     // Keep the end of a long query, where the user types, in view.
