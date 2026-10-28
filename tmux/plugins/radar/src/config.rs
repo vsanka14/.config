@@ -1,0 +1,104 @@
+use std::env;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RadarConfig {
+    pub color_awaiting: String,
+    pub color_working: String,
+    pub color_done: String,
+    pub color_idle: String,
+    pub color_accent: String,
+    pub color_muted: String,
+    pub color_dim: String,
+    pub color_pill_bg: String,
+    pub color_status_bg: String,
+}
+
+impl Default for RadarConfig {
+    fn default() -> Self {
+        Self {
+            color_awaiting: "#f7768e".into(),
+            color_working: "#e0af68".into(),
+            color_done: "#3fb950".into(),
+            color_idle: "#9ece6a".into(),
+            color_accent: "#7dcfff".into(),
+            color_muted: "#565f89".into(),
+            color_dim: "#414868".into(),
+            color_pill_bg: "#292e42".into(),
+            color_status_bg: "#050505".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub state_dir: PathBuf,
+    pub tmux: String,
+    pub now: i64,
+    pub now_overridden: bool,
+    pub done_ttl: i64,
+    pub lock_stale: i64,
+    pub process_snapshot: Option<PathBuf>,
+    pub theme: RadarConfig,
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        let state_dir = env_path("RADAR_STATE_DIR").unwrap_or_else(|| {
+            PathBuf::from(env::var("XDG_STATE_HOME").unwrap_or_else(|_| {
+                format!("{}/.local/state", env::var("HOME").unwrap_or_default())
+            }))
+            .join("radar")
+        });
+        let now_overridden = env::var_os("RADAR_NOW").is_some();
+        let mut theme = RadarConfig::default();
+        set_color(&mut theme.color_awaiting, "RADAR_COLOR_AWAITING");
+        set_color(&mut theme.color_working, "RADAR_COLOR_WORKING");
+        set_color(&mut theme.color_done, "RADAR_COLOR_DONE");
+        set_color(&mut theme.color_idle, "RADAR_COLOR_IDLE");
+        set_color(&mut theme.color_accent, "RADAR_COLOR_ACCENT");
+        set_color(&mut theme.color_muted, "RADAR_COLOR_MUTED");
+        set_color(&mut theme.color_dim, "RADAR_COLOR_DIM");
+        set_color(&mut theme.color_pill_bg, "RADAR_COLOR_PILL_BG");
+        set_color(&mut theme.color_status_bg, "RADAR_COLOR_STATUS_BG");
+        Self {
+            state_dir,
+            tmux: env::var("RADAR_TMUX_BIN").unwrap_or_else(|_| "tmux".into()),
+            now: env_i64("RADAR_NOW").unwrap_or_else(epoch_now),
+            now_overridden,
+            done_ttl: env_i64("RADAR_DONE_TTL").unwrap_or(3),
+            lock_stale: env_i64("RADAR_LOCK_STALE").unwrap_or(30),
+            process_snapshot: env_path("RADAR_PS_FILE"),
+            theme,
+        }
+    }
+
+    /// Holds the refresh lock and the markers for refresh work that is pending.
+    pub fn refresh_dir(&self) -> PathBuf {
+        self.state_dir.join(".refresh")
+    }
+}
+
+pub(crate) fn env_path(name: &str) -> Option<PathBuf> {
+    env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+pub(crate) fn env_i64(name: &str) -> Option<i64> {
+    env::var(name).ok()?.parse().ok()
+}
+
+fn set_color(destination: &mut String, name: &str) {
+    if let Ok(value) = env::var(name) {
+        *destination = value;
+    }
+}
+
+pub fn epoch_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}

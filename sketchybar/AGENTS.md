@@ -25,13 +25,13 @@ The `agent` item propagates Copilot agent status from tmux to the menu bar as an
 inline label next to the agent icon (no popup). It is intentionally a thin
 consumer:
 
-- **Producer**: `../tmux/plugins/agent-radar/` runs the generic command in
-  `@agent-radar-on-change` on real status transitions and polling-driven changes.
-  This dotfiles config sets it to `sketchybar --trigger agent_notify`; Agent Radar
+- **Producer**: `../tmux/plugins/radar/` runs the generic command in
+  `@radar-on-change` on real status transitions and polling-driven changes.
+  This dotfiles config sets it to `sketchybar --trigger agent_notify`; Radar
   itself does not know about SketchyBar.
 - **Source of truth**: `plugins/agent.sh` re-derives the icon colour and the
   notable session counts from
-  `../tmux/plugins/agent-radar/bin/agent-radar notifications` (which
+  `../tmux/plugins/radar/bin/radar notifications` (which
   reuses the tmux pill/radar scan and priority folding, emitting one `LINE` per
   session). Do **not** reimplement the pane scan in the plugin — extend
   `notifications` instead so the bar and tmux stay in lockstep.
@@ -59,8 +59,8 @@ consumer:
   background tint. Idle/working-only agents are not notable, so the item is
   hidden for them.
 
-If the `agent_notify` contract changes, update Agent Radar's `notifications`
-API, the `@agent-radar-on-change` setting, and `plugins/agent.sh`.
+If the `agent_notify` contract changes, update Radar's `notifications`
+API, the `@radar-on-change` setting, and `plugins/agent.sh`.
 
 ## Event and Animation Architecture
 
@@ -187,9 +187,9 @@ transparent, and the focused icon should settle at `y_offset=0`.
 For the agent notification feature:
 
 ```bash
-bash -n tmux/plugins/agent-radar/bin/* sketchybar/plugins/agent.sh
-bash tmux/plugins/agent-radar/tests/engine-test.sh
-tmux/plugins/agent-radar/bin/agent-radar notifications
+bash -n tmux/plugins/radar/bin/* sketchybar/plugins/agent.sh
+bash tmux/plugins/radar/tests/engine-test.sh
+tmux/plugins/radar/bin/radar notifications
 sketchybar --reload
 sketchybar --trigger agent_notify
 sketchybar --query agent                      # drawing reflects tracked agents
