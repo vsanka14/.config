@@ -283,8 +283,8 @@ impl App {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
                 KeyCode::Char('c') => return Flow::Quit,
-                KeyCode::Char('n' | 'j') => self.step(1),
-                KeyCode::Char('p' | 'k') => self.step(-1),
+                KeyCode::Char('j') => self.step(1),
+                KeyCode::Char('k') => self.step(-1),
                 KeyCode::Char('u') => self.set_search(Some(String::new())),
                 KeyCode::Char('w') => {
                     let trimmed = query.trim_end();

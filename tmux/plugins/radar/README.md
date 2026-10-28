@@ -55,7 +55,7 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 | `Tab`                 | Agents under sessions: none, matching, all         |
 | `Ctrl-x`              | Kill the selected session                          |
 | `Ctrl-u` / `Ctrl-w`   | Clear / delete a word                              |
-| `Ctrl-j` / `Ctrl-k`   | Move down / up (also `Ctrl-n` / `Ctrl-p`, arrows)  |
+| `Ctrl-j` / `Ctrl-k`   | Move down / up (arrows also work)                  |
 | `1`–`9` (empty query) | Go to that session                                 |
 
 Folders show after you type, or at once when no session exists.
