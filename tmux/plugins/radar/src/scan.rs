@@ -64,25 +64,24 @@ pub(crate) fn rows_excluding(
         .iter()
         .filter(|pane| live.contains(&pane.pid) && !excluded_panes.contains(&pane.pane_id))
     {
-        let state = crate::read_state(
-            &config
-                .state_dir
-                .join(format!("{}.json", &pane.pane_id[1..])),
-            Some(&pane.pane_id),
-            config.now,
-        )?;
+        let path = config
+            .state_dir
+            .join(format!("{}.json", &pane.pane_id[1..]));
+        let state = crate::read_state(&path, Some(&pane.pane_id), config.now)?;
         let since = state.as_ref().map_or(0, |state| state.updated_epoch);
-        let status = state
-            .as_ref()
-            .map(|state| {
-                effective_status(
-                    state,
-                    config.now,
-                    state::acknowledged(config, &pane.pane_id).as_deref(),
-                    mode == RowMode::Notify,
-                )
-            })
-            .unwrap_or(Status::Unknown);
+        let status = match state.as_ref() {
+            Some(state) => effective_status(
+                state,
+                config.now,
+                state::acknowledged(config, &pane.pane_id).as_deref(),
+                mode == RowMode::Notify,
+            ),
+            None => match std::fs::symlink_metadata(&path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Status::Idle,
+                Err(error) => return Err(error),
+                Ok(_) => Status::Unknown,
+            },
+        };
         result.push(PaneRow {
             pane_id: pane.pane_id.clone(),
             session: clean_field(&pane.session),

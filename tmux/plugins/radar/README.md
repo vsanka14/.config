@@ -74,6 +74,9 @@ Folders show after you type, or at once when no session exists.
 A session shows its most urgent status: awaiting, then done, then working. Done stays until you go to the pane.
 Numbers show only when there are two or more sessions.
 
+A live Copilot pane with no hook state starts as idle until its first hook arrives. An invalid state file shows
+unknown. Radar does not write an initial state file, so a scan cannot overwrite a hook update.
+
 ## Setup
 
 ```tmux

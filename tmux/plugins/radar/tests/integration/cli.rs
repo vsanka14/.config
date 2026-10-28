@@ -38,6 +38,39 @@ fn list_prunes_state_for_panes_that_no_longer_exist() {
 }
 
 #[test]
+fn live_pane_without_hook_state_is_idle_until_a_prompt_arrives() {
+    let scenario = Scenario::new("cli-initial-idle")
+        .session("alpha", 100)
+        .copilot_pane("%1", "alpha", 1, 1, 1000, "Agent")
+        .build();
+
+    let rows = parse_rows(&scenario.run_text(&["list"]));
+
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "✓ idle");
+    assert!(!scenario.state_path("%1").exists());
+    assert!(!scenario.run_text(&["notifications"]).contains("LINE\t"));
+
+    scenario.hook("%1", "userPromptSubmitted", serde_json::json!({}));
+
+    let rows = parse_rows(&scenario.run_text(&["list"]));
+    assert_eq!(rows[0].label, "⚙ working");
+}
+
+#[test]
+fn invalid_hook_state_stays_unknown() {
+    let scenario = Scenario::new("cli-invalid-state")
+        .session("alpha", 100)
+        .copilot_pane("%1", "alpha", 1, 1, 1000, "Agent")
+        .build();
+    std::fs::write(scenario.state_path("%1"), b"{invalid").expect("write invalid state");
+
+    let rows = parse_rows(&scenario.run_text(&["list"]));
+
+    assert_eq!(rows[0].label, "? unknown");
+}
+
+#[test]
 fn invalid_command_returns_usage_error() {
     let scenario = Scenario::new("cli-invalid").build();
 
