@@ -14,5 +14,4 @@ tmux/plugins/radar/bin/radar
 # Current Copilot sessions may retain the pre-consolidation hook path.
 tmux/plugins/radar/bin/radar-hook
 ./claude/
-review-deck/target/
 gcloud/

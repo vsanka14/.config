@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# Launch review-deck, the PR review TUI. Builds the release binary when it is missing or older than the source.
-set -euo pipefail
-ROOT="$HOME/.config/review-deck"
-BIN="$ROOT/target/release/review-deck"
-if [[ ! -x "$BIN" ]] || [[ -n "$(find "$ROOT/src" "$ROOT/Cargo.toml" -newer "$BIN" 2>/dev/null | head -1)" ]]; then
-  cargo build --release --quiet --manifest-path "$ROOT/Cargo.toml"
-fi
-exec "$BIN" "$@"
