@@ -438,7 +438,7 @@ case "$command" in
   show-option)
     [ -z "${SETUP_STATE_OPTION:-}" ] || printf '%s\n' "$SETUP_STATE_OPTION"
     ;;
-  switch-client|select-pane|run-shell|refresh-client)
+  switch-client|select-pane|run-shell|refresh-client|display-message|send-keys)
     ;;
   *)
     printf 'unsupported fake tmux command: %s\n' "$command" >&2

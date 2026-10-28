@@ -5,6 +5,7 @@ use super::projects::{self, Project};
 use super::view::{self, Expand, Item, Palette, ViewState};
 use crate::{epoch_now, rows, Config, RowMode, Status, Tmux};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use std::cell::RefCell;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,17 @@ struct App {
     search_only: bool,
     /// Agent order, fixed while the panel is open so rows do not move under the cursor.
     agent_order: Vec<String>,
+    /// The panel runs in a plain terminal, not in a tmux popup: there is no client to switch.
+    outside: bool,
+    /// Outside tmux, the target to attach to after the panel closes.
+    attach: RefCell<Option<Target>>,
+}
+
+/// Where the panel moves the client: a session by name, or an agent by pane ID.
+#[derive(Clone)]
+enum Target {
+    Session(String),
+    Pane(String),
 }
 
 /// Scans tmux and the process table on a background thread, so keys never wait for them.
@@ -78,7 +90,7 @@ fn scan(config: &mut Config, tmux: &Tmux, me: Option<&str>) -> Result<Snapshot, 
     let (rows, lists) = std::thread::scope(|scope| {
         let rows = scope.spawn(|| rows(config, RowMode::Full).map_err(|error| error.to_string()));
         let lists = tmux.sessions().and_then(|sessions| {
-            let panes = tmux.output(&["list-panes", "-a", "-F", PANE_INFO_FORMAT])?;
+            let panes = tmux.all_panes(PANE_INFO_FORMAT)?;
             Ok((sessions, model::parse_pane_info(&panes)))
         });
         let rows = rows
@@ -184,24 +196,34 @@ impl App {
         let _ = self.tmux.run(&["set-option", "-g", ZEN_OPTION, value]);
     }
 
-    fn activate(&self) {
-        let _ = match &self.state.selected {
-            Some(Item::Agent(pane)) => self.tmux.run(&[
+    /// Move the client to `target`. Outside tmux, keep it for `attach` after the panel closes.
+    fn go(&self, target: Target) -> std::io::Result<()> {
+        if self.outside {
+            *self.attach.borrow_mut() = Some(target);
+            return Ok(());
+        }
+        match target {
+            Target::Pane(pane) => self.tmux.run(&[
                 "switch-client",
                 "-t",
-                pane,
+                &pane,
                 ";",
                 "select-window",
                 "-t",
-                pane,
+                &pane,
                 ";",
                 "select-pane",
                 "-t",
-                pane,
+                &pane,
             ]),
-            Some(Item::Session(name)) => {
-                self.tmux.run(&["switch-client", "-t", &format!("={name}")])
-            }
+            Target::Session(name) => self.tmux.run(&["switch-client", "-t", &format!("={name}")]),
+        }
+    }
+
+    fn activate(&self) {
+        let _ = match &self.state.selected {
+            Some(Item::Agent(pane)) => self.go(Target::Pane(pane.clone())),
+            Some(Item::Session(name)) => self.go(Target::Session(name.clone())),
             Some(Item::Project(dir)) => self.open_project(dir),
             Some(Item::Others) | None => Ok(()),
         };
@@ -221,8 +243,7 @@ impl App {
                 .arg(&project.dir)
                 .status()?;
         }
-        self.tmux
-            .run(&["switch-client", "-t", &format!("={}", project.session)])
+        self.go(Target::Session(project.session.clone()))
     }
 
     fn set_search(&mut self, search: Option<String>) {
@@ -331,9 +352,7 @@ impl App {
             .map_or(0, |n| if n == 0 { 10 } else { n as usize });
         match self.snapshot.sessions.iter().find(|s| s.number == number) {
             Some(session) => {
-                let _ = self
-                    .tmux
-                    .run(&["switch-client", "-t", &format!("={}", session.name)]);
+                let _ = self.go(Target::Session(session.name.clone()));
                 Flow::Quit
             }
             None => Flow::Continue,
@@ -433,7 +452,8 @@ fn target_pane(tmux: &Tmux) -> Option<String> {
 
 pub fn run(config: &Config) -> Result<(), String> {
     let tmux = Tmux::new(config.tmux.clone());
-    let me = target_pane(&tmux);
+    let outside = std::env::var_os("TMUX").is_none();
+    let me = if outside { None } else { target_pane(&tmux) };
     let scanner = Scanner::spawn(config.clone(), tmux.clone(), me);
     let [sort, expand, projects, new_session, zen] = read_options(
         &tmux,
@@ -462,6 +482,8 @@ pub fn run(config: &Config) -> Result<(), String> {
         new_session: or(new_session, DEFAULT_NEW_SESSION),
         search_only,
         agent_order: Vec::new(),
+        outside,
+        attach: RefCell::new(None),
         palette: Palette::from_theme(&config.theme),
         tmux,
         snapshot: Snapshot::default(),
@@ -523,5 +545,34 @@ pub fn run(config: &Config) -> Result<(), String> {
     };
     ratatui::restore();
     drop(listener);
-    result
+    result?;
+    match app.attach.into_inner() {
+        Some(target) => attach(&config.tmux, target),
+        None => Ok(()),
+    }
+}
+
+/// Replace this process with a tmux client attached to `target`.
+fn attach(bin: &str, target: Target) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let mut command = std::process::Command::new(bin);
+    // `radar` turned exit-empty off to keep a server with no sessions alive while the search was open.
+    command.args(["set-option", "-s", "exit-empty", "on", ";"]);
+    match target {
+        Target::Session(name) => command.args(["attach-session", "-t", &format!("={name}")]),
+        Target::Pane(pane) => command.args([
+            "select-window",
+            "-t",
+            &pane,
+            ";",
+            "select-pane",
+            "-t",
+            &pane,
+            ";",
+            "attach-session",
+            "-t",
+            &pane,
+        ]),
+    };
+    Err(format!("cannot run {bin}: {}", command.exec()))
 }

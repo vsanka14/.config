@@ -379,8 +379,9 @@ fn search_rows<'a>(snapshot: &'a Snapshot, query: &str, shown: SearchAgents) -> 
             SearchAgents::All => rows.extend(agents().map(Row::Agent)),
         }
     }
-    // Folders join the list only after the user types, as in a launcher.
-    if !query.trim().is_empty() {
+    // Folders join the list only after the user types, as in a launcher. With no sessions, such as when `radar`
+    // starts tmux, the folders are the only choices, so they show at once.
+    if typed || snapshot.sessions.is_empty() {
         rows.extend(
             snapshot
                 .projects
@@ -1246,6 +1247,17 @@ mod tests {
         );
         state.search = Some("zzz".into());
         assert!(items(&snapshot, &state).is_empty());
+
+        snapshot.sessions.clear();
+        snapshot.agents.clear();
+        state.search = Some(String::new());
+        assert_eq!(
+            items(&snapshot, &state),
+            vec![
+                Item::Project(PathBuf::from("/code/api")),
+                Item::Project(PathBuf::from("/code/web.app"))
+            ]
+        );
     }
 
     #[test]

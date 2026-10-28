@@ -86,7 +86,7 @@ pub fn run(config: &Config, cycle: Cycle, pane: &str) -> Result<(), String> {
     let rows = rows(config, RowMode::Full).map_err(|error| error.to_string())?;
     let sessions = tmux.sessions().map_err(|error| error.to_string())?;
     let panes = tmux
-        .output(&["list-panes", "-a", "-F", PANE_INFO_FORMAT])
+        .all_panes(PANE_INFO_FORMAT)
         .map_err(|error| error.to_string())?;
     let panes = model::parse_pane_info(&panes);
     let snapshot = model::build(&rows, &sessions, &panes, Some(pane), epoch_now(), |_| None);

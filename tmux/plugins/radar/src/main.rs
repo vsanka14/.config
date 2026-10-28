@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Command {
+    Search,
     List,
     Notifications,
     Ack(String),
@@ -17,7 +18,8 @@ enum Command {
     Session(SessionMove, String),
 }
 
-const USAGE: &str = "usage: radar <command>
+const USAGE: &str = "usage: radar [command]
+  (no command)                       search sessions and project folders; attaches when outside tmux
   list                               print the detected agents
   notifications                      print the agents that need attention, one per line
   ack PANE_ID                        mark the done agent in PANE_ID as seen
@@ -30,6 +32,7 @@ const USAGE: &str = "usage: radar <command>
 
 fn parse_command(args: &[String]) -> Result<Command, String> {
     match args {
+        [] => Ok(Command::Search),
         [command] if command == "list" => Ok(Command::List),
         [command] if command == "notifications" => Ok(Command::Notifications),
         [command, pane] if command == "ack" && boundary::valid_pane_id(pane) => {
@@ -58,6 +61,7 @@ fn parse_command(args: &[String]) -> Result<Command, String> {
 
 fn dispatch(command: Command, config: &Config) -> Result<(), String> {
     match command {
+        Command::Search => boundary::panel(config),
         Command::List => print_line(
             boundary::rows_text(
                 config,
@@ -109,9 +113,90 @@ fn print_line(value: String) -> Result<(), String> {
     Ok(())
 }
 
+/// The tmux options that `radar.tmux` passes to the runtime as `RADAR_*` variables.
+const OPTION_ENV: [(&str, &str); 12] = [
+    ("@radar-state-dir", "RADAR_STATE_DIR"),
+    ("@radar-done-ttl", "RADAR_DONE_TTL"),
+    ("@radar-on-change", "RADAR_ON_CHANGE"),
+    ("@radar-color-awaiting", "RADAR_COLOR_AWAITING"),
+    ("@radar-color-working", "RADAR_COLOR_WORKING"),
+    ("@radar-color-done", "RADAR_COLOR_DONE"),
+    ("@radar-color-idle", "RADAR_COLOR_IDLE"),
+    ("@radar-color-accent", "RADAR_COLOR_ACCENT"),
+    ("@radar-color-muted", "RADAR_COLOR_MUTED"),
+    ("@radar-color-dim", "RADAR_COLOR_DIM"),
+    ("@radar-color-pill-bg", "RADAR_COLOR_PILL_BG"),
+    ("@radar-color-status-bg", "RADAR_COLOR_STATUS_BG"),
+];
+
+/// When you run `radar` yourself, no `RADAR_*` variables are set: read them from the tmux options with one call.
+/// Key bindings and Copilot hooks always set `RADAR_STATE_DIR`, so they do not pay for this call.
+fn env_from_tmux_options(tmux: &str) {
+    if env::var_os("RADAR_STATE_DIR").is_some() {
+        return;
+    }
+    let format = OPTION_ENV
+        .map(|(option, _)| format!("#{{{option}}}"))
+        .join("\t");
+    let Ok(output) = std::process::Command::new(tmux)
+        .args(["display-message", "-p", &format])
+        .output()
+    else {
+        return;
+    };
+    if !output.status.success() {
+        return;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for ((_, name), value) in OPTION_ENV
+        .iter()
+        .zip(text.trim_end_matches('\n').split('\t'))
+    {
+        if !value.is_empty() && env::var_os(name).is_none() {
+            env::set_var(name, value);
+        }
+    }
+}
+
+/// Plain `radar`: inside tmux, press the search key for this client. Outside tmux, start the server (it loads
+/// tmux.conf), keep it alive with no sessions, and show the search here. The panel attaches to the selection.
+fn search(tmux: &str) -> Result<(), String> {
+    let run = |args: &[&str]| {
+        std::process::Command::new(tmux)
+            .args(args)
+            .output()
+            .map_err(|error| format!("cannot run {tmux}: {error}"))
+    };
+    if env::var_os("TMUX").is_some() {
+        let key = run(&["display-message", "-p", "#{@radar-search-key}"])?;
+        let key = String::from_utf8_lossy(&key.stdout).trim().to_owned();
+        let sent = run(&["send-keys", "-K", if key.is_empty() { "M-s" } else { &key }])?;
+        return if sent.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&sent.stderr).trim().to_owned())
+        };
+    }
+    run(&["start-server", ";", "set-option", "-s", "exit-empty", "off"])?;
+    env_from_tmux_options(tmux);
+    env::set_var("RADAR_SEARCH", "1");
+    let result = boundary::panel(&Config::from_env());
+    // The panel returns only when you close it without a selection: let an empty server exit again.
+    let _ = run(&["set-option", "-s", "exit-empty", "on"]);
+    result
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    match parse_command(&args).and_then(|command| dispatch(command, &Config::from_env())) {
+    let tmux = env::var("RADAR_TMUX_BIN").unwrap_or_else(|_| "tmux".into());
+    let result = parse_command(&args).and_then(|command| match command {
+        Command::Search => search(&tmux),
+        command => {
+            env_from_tmux_options(&tmux);
+            dispatch(command, &Config::from_env())
+        }
+    });
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("radar: {message}");
@@ -126,7 +211,7 @@ mod tests {
 
     #[test]
     fn accepts_the_complete_contract_command_shape() {
-        assert!(parse_command(&[]).is_err());
+        assert_eq!(parse_command(&[]), Ok(Command::Search));
         assert!(parse_command(&["preview".into(), "%1".into()]).is_err());
         assert!(parse_command(&["--refresh".into()]).is_err());
         assert!(parse_command(&["list".into(), "--order".into(), "f".into()]).is_err());

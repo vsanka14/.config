@@ -3,12 +3,15 @@
 Local tmux plugin that manages your sessions and watches your Copilot CLI agents. It has three parts:
 
 - **Sessions.** Radar numbers the sessions in creation order. You go to a session by its number, by previous and
-  next, or by search. The search also lists project folders, and Enter on a folder makes a session for it. From a
-  plain terminal, `~/.config/bin/ts` starts or attaches to tmux and opens this search.
+  next, or by search. The search also lists project folders, and Enter on a folder makes a session for it.
 - **Agents.** Copilot hooks tell Radar the status of each Copilot pane: working, awaiting you, done, or idle. You go
   to an agent from a panel or with global keys.
 - **Status bar.** `status-right` shows the session numbers. The color of each number is the most urgent status of
   the agents in that session. SketchyBar can show the same status in the macOS menu bar.
+
+Run `radar` with no command to search. In a plain terminal, it starts tmux if needed, shows the search full
+screen, and attaches to the session, agent, or folder that you select. Inside tmux, it opens the `M-s` popup.
+`~/.config/bin/radar` links to `bin/radar`, so the command is on your `PATH`.
 
 Radar is not a daemon. Each key, hook, or focus change runs one short `radar` process.
 
@@ -193,6 +196,7 @@ sends the cancellation of a root turn to `radar hook abort`.
 ## Commands
 
 ```text
+radar                                    search; outside tmux, attach to the selection
 radar list                               print the detected agents (for debugging)
 radar notifications                      print the agents that need attention, for sketchybar
 radar ack PANE_ID                        mark the done agent in PANE_ID as seen (focus hooks)
@@ -203,6 +207,9 @@ radar panel                              open the agents panel; RADAR_PANE names
 radar cycle next|prev|attention PANE_ID  go to another agent
 radar session next|prev|NUMBER PANE_ID   go to another session, in panel order
 ```
+
+When `RADAR_STATE_DIR` is not set, for example when you run `radar` yourself, the binary reads the
+`@radar-*` options with one tmux call. Key bindings and Copilot hooks set the variables, so they skip this call.
 
 External consumers use these commands. They do not scan panes or compute status precedence again.
 

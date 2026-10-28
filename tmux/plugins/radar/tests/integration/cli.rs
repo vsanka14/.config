@@ -52,15 +52,22 @@ fn invalid_command_returns_usage_error() {
 }
 
 #[test]
-fn no_arguments_return_the_usage_error_and_open_nothing() {
+fn no_arguments_inside_tmux_press_the_search_key() {
     let scenario = Scenario::new("cli-no-arguments")
         .session("alpha", 100)
         .copilot_pane("%1", "alpha", 1, 1, 1000, "Agent")
         .build();
 
-    let output = scenario.command().output().expect("run without arguments");
+    let output = scenario
+        .command()
+        .env("TMUX", "/tmp/fake,1,0")
+        .output()
+        .expect("run without arguments");
 
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("usage: radar"));
-    assert!(scenario.tmux_calls().is_empty());
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(scenario.tmux_calls().contains("send-keys -K M-s"));
 }

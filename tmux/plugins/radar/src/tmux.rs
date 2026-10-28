@@ -144,18 +144,23 @@ impl Tmux {
         self.output(args).map(|_| ())
     }
 
+    /// `list-panes -a` with `format`. A server with no sessions has no panes; tmux reports "no current target".
+    pub fn all_panes(&self, format: &str) -> io::Result<String> {
+        match self.output(&["list-panes", "-a", "-F", format]) {
+            Err(error) if error.to_string().contains("no current target") => Ok(String::new()),
+            result => result,
+        }
+    }
+
     pub fn panes(&self) -> io::Result<Vec<TmuxPane>> {
-        Ok(parse_panes(&self.output(&[
-            "list-panes",
-            "-a",
-            "-F",
+        Ok(parse_panes(&self.all_panes(
             "#{pane_id}\t#{session_name}\t#{window_index}\t#{pane_index}\t#{pane_pid}\t#{pane_title}",
-        ])?))
+        )?))
     }
 
     pub fn pane_roots(&self) -> io::Result<BTreeMap<u32, String>> {
         Ok(self
-            .output(&["list-panes", "-a", "-F", "#{pane_id}\t#{pane_pid}"])?
+            .all_panes("#{pane_id}\t#{pane_pid}")?
             .lines()
             .filter_map(|line| {
                 let (pane, pid) = line.split_once('\t')?;
