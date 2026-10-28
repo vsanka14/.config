@@ -9,6 +9,8 @@ A tmux plugin that manages sessions and watches Copilot CLI agents.
 
 Radar is not a daemon. Each key, hook, or focus change runs one short `radar` process.
 
+For diagrams of all features, open [`docs/index.html`](docs/index.html) (`open docs/index.html`).
+
 ## Start
 
 ```sh
