@@ -27,11 +27,27 @@ const SPINNER: [&str; 14] = [
 ];
 /// Session names, agent icons, and project names start here; numbers sit right-aligned before it.
 const NAME_X: u16 = 4;
-/// Agent titles and their detail lines start here.
+/// Agent titles and their detail lines start here, after the icon at `NAME_X`.
 const TITLE_X: u16 = 7;
 const BRANCH_ICON: &str = "\u{e725}";
 const PANE_ICON: &str = "\u{f489}";
-const CLOCK_ICON: &str = "\u{f0150}";
+const SELECTION_BAR: &str = "▌";
+/// The status column holds the longest status word.
+const STATUS_W: u16 = 8;
+/// The age column at the right edge; ages are right-aligned in it.
+const AGE_W: u16 = 3;
+
+/// The left columns of the status and the age in `rect`.
+fn columns(rect: Rect) -> (u16, u16) {
+    let age_x = rect.right().saturating_sub(AGE_W + 1);
+    (age_x.saturating_sub(STATUS_W + 1), age_x)
+}
+
+/// Counts start at the status column, or further left when they do not fit.
+fn counts_x(rect: Rect, counts: &[usize; 4]) -> u16 {
+    let (status_x, _) = columns(rect);
+    status_x.min(rect.right().saturating_sub(counts_width(counts) + 1))
+}
 const COLLAPSED_ICON: &str = "\u{f0142}";
 const EXPANDED_ICON: &str = "\u{f0140}";
 const SEARCH_ICON: &str = "\u{f0349}";
@@ -187,6 +203,8 @@ pub struct ViewState {
     pub focused: bool,
     /// Hide the branch, the rule, and the key hints.
     pub zen: bool,
+    /// Show the key list instead of the agents.
+    pub help: bool,
     /// Which agents search lists below each session.
     pub search_agents: SearchAgents,
     /// Scroll the selection into view on the next render.
@@ -198,9 +216,14 @@ pub struct ViewState {
 }
 
 enum Row<'a> {
+    /// One line; the selected agent adds its pane on a second line.
     Agent(&'a AgentEntry),
+    /// An agent of another session that awaits the user or is done, with its session.
+    Attention(&'a AgentEntry),
     /// An agent search result and the matched characters of its title.
     Found(&'a AgentEntry, Vec<usize>),
+    /// A section title.
+    Header(&'static str),
     Note(&'static str),
     Gap,
     Others(usize, [usize; 4]),
@@ -212,16 +235,19 @@ enum Row<'a> {
 }
 
 impl Row<'_> {
-    fn height(&self) -> u16 {
+    fn height(&self, selected: Option<&Item>) -> u16 {
         match self {
-            Row::Agent(_) | Row::Found(..) => 2,
+            Row::Attention(_) | Row::Found(..) => 2,
+            Row::Agent(_) if selected.is_some() && self.item().as_ref() == selected => 2,
             _ => 1,
         }
     }
 
     fn item(&self) -> Option<Item> {
         match self {
-            Row::Agent(agent) | Row::Found(agent, _) => Some(Item::Agent(agent.pane_id.clone())),
+            Row::Agent(agent) | Row::Attention(agent) | Row::Found(agent, _) => {
+                Some(Item::Agent(agent.pane_id.clone()))
+            }
             Row::Others(..) => Some(Item::Others),
             Row::Session(session, _) => Some(Item::Session(session.name.clone())),
             Row::Project(project) => Some(Item::Project(project.dir.clone())),
@@ -325,6 +351,20 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
         return rows;
     }
     if current.is_some() {
+        // Agents that need the user show at once, without `o`. With `Expand::Agents` they show in their sessions.
+        if state.expand != Expand::Agents {
+            let attention: Vec<_> = visible
+                .iter()
+                .copied()
+                .filter(|agent| current.is_none_or(|c| c.name != agent.session))
+                .filter(|agent| matches!(agent.status, Status::Awaiting | Status::Done))
+                .collect();
+            if !attention.is_empty() {
+                rows.push(Row::Gap);
+                rows.push(Row::Header("needs attention"));
+                rows.extend(attention.into_iter().map(Row::Attention));
+            }
+        }
         rows.push(Row::Gap);
         let total = visible
             .iter()
@@ -472,6 +512,10 @@ pub fn render(
         );
         return;
     }
+    if state.help {
+        render_help(buf, area, palette);
+        return;
+    }
     let selected = state.selected.clone();
     let (focused, frame) = (state.focused, state.frame);
     let background = |item: &Item, active: bool| {
@@ -513,13 +557,26 @@ pub fn render(
     }
 
     let footer_y = area.bottom() - 1;
-    let top = if header { area.y + 2 } else { area.y };
-    let filtered = state.filter != Filter::All && state.search.is_none();
+    let mut top = if header { area.y + 2 } else { area.y };
+    if state.search.is_none() {
+        let line = Rect::new(area.x, top, area.width, 1);
+        let style = Style::default()
+            .fg(palette.overlay)
+            .add_modifier(Modifier::BOLD);
+        put(buf, line.x, top, 2, " #", style);
+        let (status_x, age_x) = columns(line);
+        let room = status_x.saturating_sub(line.x + NAME_X + 1);
+        put(buf, line.x + NAME_X, top, room, "session · agent", style);
+        put(buf, status_x, top, STATUS_W, "status", style);
+        put(buf, age_x, top, AGE_W, "age", style);
+        top += 1;
+    }
     let hints = focused && !zen;
     let bottom = if hints { footer_y - 1 } else { area.bottom() };
     let body = Rect::new(area.x, top, area.width, bottom.saturating_sub(top));
     let rows = rows(snapshot, state);
-    let heights: Vec<u16> = rows.iter().map(Row::height).collect();
+    let open = selected.as_ref().filter(|_| focused);
+    let heights: Vec<u16> = rows.iter().map(|row| row.height(open)).collect();
     let reveal = state.reveal.then(|| {
         selected.as_ref().and_then(|item| {
             rows.iter()
@@ -534,151 +591,203 @@ pub fn render(
         &mut state.scroll,
         reveal.flatten(),
         palette,
-        |buf, rect, index| match &rows[index] {
-            Row::Agent(agent) => {
-                let item = Item::Agent(agent.pane_id.clone());
-                render_agent(
-                    buf,
-                    rect,
-                    !filtered,
-                    agent,
-                    None,
-                    snapshot.now,
-                    frame,
-                    background(&item, agent.focused),
-                    palette,
-                );
-            }
-            Row::Found(agent, marks) => {
-                let item = Item::Agent(agent.pane_id.clone());
-                render_agent(
-                    buf,
-                    rect,
-                    true,
-                    agent,
-                    Some(marks),
-                    snapshot.now,
-                    frame,
-                    background(&item, agent.focused),
-                    palette,
-                );
-            }
-            Row::Note(text) => {
-                put(
-                    buf,
-                    rect.x,
-                    rect.y,
-                    rect.width,
-                    text,
-                    Style::default()
-                        .fg(palette.overlay)
-                        .add_modifier(Modifier::DIM),
-                );
-            }
-            Row::Gap => {}
-            Row::Branch(name) => {
-                put(
-                    buf,
-                    rect.x + NAME_X,
-                    rect.y,
-                    rect.width.saturating_sub(NAME_X + 1),
-                    &format!("{BRANCH_ICON} {name}"),
-                    Style::default().fg(palette.branch),
-                );
-            }
-            Row::Others(count, counts) => {
-                if let Some(color) = background(&Item::Others, false) {
-                    buf.set_style(rect, Style::default().bg(color));
+        |buf, rect, index| {
+            match &rows[index] {
+                Row::Agent(agent) => {
+                    let item = Item::Agent(agent.pane_id.clone());
+                    render_agent(
+                        buf,
+                        rect,
+                        agent,
+                        None,
+                        false,
+                        snapshot.now,
+                        frame,
+                        background(&item, agent.focused),
+                        palette,
+                    );
                 }
-                let chevron = if expand == Expand::Summary {
-                    COLLAPSED_ICON
-                } else {
-                    EXPANDED_ICON
-                };
-                let noun = if *count == 1 { "session" } else { "sessions" };
-                let label = format!("{chevron}  {count} other {noun}");
-                let width = counts_width(counts);
-                put(
-                    buf,
-                    rect.x + 1,
-                    rect.y,
-                    rect.width.saturating_sub(width + 2),
-                    &label,
-                    Style::default()
-                        .fg(palette.subtext)
-                        .add_modifier(Modifier::BOLD),
-                );
-                render_counts(buf, rect, counts, frame, palette);
-            }
-            Row::Session(session, counts) => {
-                let item = Item::Session(session.name.clone());
-                if let Some(color) = background(&item, false) {
-                    buf.set_style(rect, Style::default().bg(color));
+                Row::Found(agent, marks) => {
+                    let item = Item::Agent(agent.pane_id.clone());
+                    render_agent(
+                        buf,
+                        rect,
+                        agent,
+                        Some(marks),
+                        true,
+                        snapshot.now,
+                        frame,
+                        background(&item, agent.focused),
+                        palette,
+                    );
                 }
-                let width = counts_width(counts);
-                let number = if session.number < 100 {
-                    format!("{:>2}", session.number)
-                } else {
-                    String::new()
-                };
-                let (number_style, name_color) = if session.current {
-                    (
+                Row::Attention(agent) => {
+                    let item = Item::Agent(agent.pane_id.clone());
+                    render_agent(
+                        buf,
+                        rect,
+                        agent,
+                        None,
+                        true,
+                        snapshot.now,
+                        frame,
+                        background(&item, false),
+                        palette,
+                    );
+                }
+                Row::Header(text) => {
+                    put(
+                        buf,
+                        rect.x + 1,
+                        rect.y,
+                        rect.width.saturating_sub(2),
+                        text,
                         Style::default()
-                            .fg(palette.done)
+                            .fg(palette.subtext)
                             .add_modifier(Modifier::BOLD),
-                        palette.done,
-                    )
-                } else {
-                    (Style::default().fg(palette.detail), palette.text)
-                };
-                put(buf, rect.x, rect.y, 2, &number, number_style);
-                put(
-                    buf,
-                    rect.x + NAME_X,
-                    rect.y,
-                    rect.width.saturating_sub(NAME_X + 2 + width),
-                    &session.name,
-                    Style::default().fg(name_color).add_modifier(Modifier::BOLD),
-                );
-                render_counts(buf, rect, counts, frame, palette);
-            }
-            Row::Project(project) => {
-                let item = Item::Project(project.dir.clone());
-                if let Some(color) = background(&item, false) {
-                    buf.set_style(rect, Style::default().bg(color));
+                    );
                 }
-                put(
-                    buf,
-                    rect.x + 1,
-                    rect.y,
-                    2,
-                    PROJECT_ICON,
-                    Style::default().fg(palette.branch),
-                );
-                put(
-                    buf,
-                    rect.x + NAME_X,
-                    rect.y,
-                    rect.width.saturating_sub(NAME_X + 1),
-                    &project.label,
-                    Style::default().fg(palette.detail),
-                );
+                Row::Note(text) => {
+                    put(
+                        buf,
+                        rect.x,
+                        rect.y,
+                        rect.width,
+                        text,
+                        Style::default()
+                            .fg(palette.overlay)
+                            .add_modifier(Modifier::DIM),
+                    );
+                }
+                Row::Gap => {}
+                Row::Branch(name) => {
+                    put(
+                        buf,
+                        rect.x + NAME_X,
+                        rect.y,
+                        rect.width.saturating_sub(NAME_X + 1),
+                        &format!("{BRANCH_ICON} {name}"),
+                        Style::default().fg(palette.branch),
+                    );
+                }
+                Row::Others(count, counts) => {
+                    if let Some(color) = background(&Item::Others, false) {
+                        buf.set_style(rect, Style::default().bg(color));
+                    }
+                    let chevron = if expand == Expand::Summary {
+                        COLLAPSED_ICON
+                    } else {
+                        EXPANDED_ICON
+                    };
+                    let noun = if *count == 1 { "session" } else { "sessions" };
+                    let label = format!("{chevron}  {count} other {noun}");
+                    put(
+                        buf,
+                        rect.x + 1,
+                        rect.y,
+                        counts_x(rect, counts).saturating_sub(rect.x + 3),
+                        &label,
+                        Style::default()
+                            .fg(palette.subtext)
+                            .add_modifier(Modifier::BOLD),
+                    );
+                    render_counts(buf, rect, counts, frame, palette);
+                }
+                Row::Session(session, counts) => {
+                    let item = Item::Session(session.name.clone());
+                    if let Some(color) = background(&item, false) {
+                        buf.set_style(rect, Style::default().bg(color));
+                    }
+                    let number = if session.number < 100 {
+                        format!("{:>2}", session.number)
+                    } else {
+                        String::new()
+                    };
+                    // Accent, not the done green, so the current session never looks like a status.
+                    let (number_style, name_color) = if session.current {
+                        (
+                            Style::default()
+                                .fg(palette.accent)
+                                .add_modifier(Modifier::BOLD),
+                            palette.accent,
+                        )
+                    } else {
+                        (Style::default().fg(palette.detail), palette.text)
+                    };
+                    put(buf, rect.x, rect.y, 2, &number, number_style);
+                    let room = counts_x(rect, counts).saturating_sub(rect.x + NAME_X + 1);
+                    let end = put(
+                        buf,
+                        rect.x + NAME_X,
+                        rect.y,
+                        room,
+                        &session.name,
+                        Style::default().fg(name_color).add_modifier(Modifier::BOLD),
+                    );
+                    let tag = "current";
+                    if session.current && end + 2 + tag.width() as u16 <= rect.x + NAME_X + room {
+                        put(
+                            buf,
+                            end + 2,
+                            rect.y,
+                            tag.width() as u16,
+                            tag,
+                            Style::default().fg(palette.overlay),
+                        );
+                    }
+                    render_counts(buf, rect, counts, frame, palette);
+                }
+                Row::Project(project) => {
+                    let item = Item::Project(project.dir.clone());
+                    if let Some(color) = background(&item, false) {
+                        buf.set_style(rect, Style::default().bg(color));
+                    }
+                    put(
+                        buf,
+                        rect.x + 1,
+                        rect.y,
+                        2,
+                        PROJECT_ICON,
+                        Style::default().fg(palette.branch),
+                    );
+                    put(
+                        buf,
+                        rect.x + NAME_X,
+                        rect.y,
+                        rect.width.saturating_sub(NAME_X + 1),
+                        &project.label,
+                        Style::default().fg(palette.detail),
+                    );
+                }
+                Row::Quiet(count) => {
+                    put(
+                        buf,
+                        rect.x,
+                        rect.y,
+                        rect.width,
+                        &format!(
+                            "{:width$}+ {count} without agents",
+                            "",
+                            width = NAME_X as usize
+                        ),
+                        Style::default()
+                            .fg(palette.overlay)
+                            .add_modifier(Modifier::DIM),
+                    );
+                }
             }
-            Row::Quiet(count) => {
-                put(
-                    buf,
-                    rect.x,
-                    rect.y,
-                    rect.width,
-                    &format!(
-                        "{:width$}+ {count} without agents",
-                        "",
-                        width = NAME_X as usize
-                    ),
-                    Style::default()
-                        .fg(palette.overlay)
-                        .add_modifier(Modifier::DIM),
-                );
+            let row = &rows[index];
+            if focused && row.item().is_some() && row.item() == selected {
+                for y in rect.y..rect.bottom() {
+                    put(
+                        buf,
+                        rect.x,
+                        y,
+                        1,
+                        SELECTION_BAR,
+                        Style::default().fg(palette.accent),
+                    );
+                }
             }
         },
     );
@@ -705,7 +814,7 @@ pub fn render(
                 ("/", "search"),
                 ("o", more),
                 ("a/w/d/i", "filter"),
-                ("?", "zen"),
+                ("?", "help"),
             ]
         };
         let mut x = area.x + 1;
@@ -733,6 +842,71 @@ pub fn render(
                 Style::default().fg(palette.detail),
             ) + 2;
         }
+        let mode = "grouped";
+        let mode_x = area.right().saturating_sub(mode.width() as u16 + 1);
+        if state.sort == Sort::Grouped && state.search.is_none() && x <= mode_x {
+            put(
+                buf,
+                mode_x,
+                footer_y,
+                mode.width() as u16,
+                mode,
+                Style::default().fg(palette.branch),
+            );
+        }
+    }
+}
+
+/// The key list, shown by `?`. Any key closes it.
+fn render_help(buf: &mut Buffer, area: Rect, palette: &Palette) {
+    const KEYS: [(&str, &str); 11] = [
+        ("j k g G", "move, first, last"),
+        ("↵ l", "go to the selection"),
+        ("1-9 0", "go to session"),
+        ("o O", "more or fewer other sessions"),
+        ("a w d i", "filter: awaiting, working, done, idle"),
+        ("s", "sort by priority or by session"),
+        ("/", "search agents"),
+        ("z", "zen view"),
+        ("r", "rescan"),
+        ("q esc", "close"),
+        ("?", "close this help"),
+    ];
+    put(
+        buf,
+        area.x + 1,
+        area.y,
+        area.width.saturating_sub(2),
+        "keys",
+        Style::default()
+            .fg(palette.subtext)
+            .add_modifier(Modifier::BOLD),
+    );
+    let key_width = KEYS.iter().map(|(key, _)| key.width()).max().unwrap_or(0) as u16;
+    for (row, (key, word)) in KEYS.iter().enumerate() {
+        let y = area.y + 2 + row as u16;
+        if y >= area.bottom() {
+            break;
+        }
+        put(
+            buf,
+            area.x + 1,
+            y,
+            key_width,
+            key,
+            Style::default()
+                .fg(palette.accent)
+                .add_modifier(Modifier::BOLD),
+        );
+        let x = area.x + 3 + key_width;
+        put(
+            buf,
+            x,
+            y,
+            area.right().saturating_sub(x + 1),
+            word,
+            Style::default().fg(palette.detail),
+        );
     }
 }
 
@@ -853,7 +1027,7 @@ fn render_counts(
     frame: usize,
     palette: &Palette,
 ) {
-    let mut x = rect.right().saturating_sub(counts_width(counts) + 1);
+    let mut x = counts_x(rect, counts);
     for (status, count) in COUNTED.iter().zip(counts) {
         if *count == 0 {
             continue;
@@ -924,9 +1098,9 @@ fn render_list(
 fn render_agent(
     buf: &mut Buffer,
     rect: Rect,
-    show_status: bool,
     agent: &AgentEntry,
     marks: Option<&[usize]>,
+    session: bool,
     now: i64,
     frame: usize,
     background: Option<Color>,
@@ -935,22 +1109,23 @@ fn render_agent(
     if let Some(color) = background {
         buf.set_style(rect, Style::default().bg(color));
     }
-    let status_color = palette.status(agent.status);
-    let label = if show_status {
-        status_text(agent.status)
-    } else {
-        ""
-    };
-    let label_x = rect.right().saturating_sub(label.width() as u16 + 1);
+    let (status_x, age_x) = columns(rect);
     put(
         buf,
-        label_x,
+        status_x,
         rect.y,
-        rect.right() - label_x,
-        label,
-        Style::default()
-            .fg(status_color)
-            .add_modifier(Modifier::BOLD),
+        STATUS_W,
+        status_text(agent.status),
+        Style::default().fg(palette.status(agent.status)),
+    );
+    let age = crate::render::age(now, agent.since);
+    put(
+        buf,
+        age_x + AGE_W.saturating_sub(age.width() as u16),
+        rect.y,
+        AGE_W,
+        &age,
+        Style::default().fg(palette.detail),
     );
     put(
         buf,
@@ -966,7 +1141,7 @@ fn render_agent(
     } else {
         palette.subtext
     };
-    let room = label_x.saturating_sub(x + 2);
+    let room = status_x.saturating_sub(x + 2);
     let end = put(
         buf,
         x + 1,
@@ -993,16 +1168,11 @@ fn render_agent(
         }
     }
     if rect.height > 1 {
-        let age = crate::render::age(now, agent.since);
-        // Search results come from every session, so they name theirs.
-        let location = match marks {
-            Some(_) => format!("{}:{}", agent.session, agent.location()),
-            None => agent.location(),
-        };
-        let detail = if age.is_empty() {
-            format!("{PANE_ICON} {location}")
+        // Rows outside their session block name the session.
+        let detail = if session {
+            format!("{PANE_ICON} {}:{}", agent.session, agent.location())
         } else {
-            format!("{PANE_ICON} {location}  {CLOCK_ICON} {age}")
+            format!("{PANE_ICON} {}", agent.location())
         };
         put(
             buf,
@@ -1095,7 +1265,7 @@ mod tests {
 
     #[test]
     fn every_session_uses_one_grid_and_the_current_one_comes_first() {
-        let area = Rect::new(0, 0, 30, 16);
+        let area = Rect::new(0, 0, 40, 16);
         let mut buf = Buffer::empty(area);
         let mut state = ViewState::default();
         let palette = Palette::from_theme(&RadarConfig::default());
@@ -1103,15 +1273,23 @@ mod tests {
         render(area, &mut buf, &snapshot(), &mut state, &palette);
         let text = lines(&buf);
 
-        assert!(text[0].starts_with(" 1  api"));
-        assert!(text[0].ends_with("\u{f03e6} 1"));
-        assert_eq!(text[1], "    \u{e725} main");
-        assert!(text[2].starts_with("    \u{f03e6}  Refactor"));
-        assert!(text[2].ends_with("awaiting"));
-        assert_eq!(text[3], "       \u{f489} 1.2  \u{f0150} 2m");
+        assert!(text[1].starts_with(" 1  api"));
+        assert!(text[1].ends_with("\u{f03e6} 1"));
+        assert_eq!(text[2], "    \u{e725} main");
+        assert!(text[1].contains("api  current"));
+        assert!(text[3].starts_with("    \u{f03e6}  Refactor"), "{text:?}");
+        assert!(text[3].ends_with("awaiting  2m"), "{text:?}");
         assert_eq!(text[4], "");
         assert_eq!(text[5], " \u{f0142}  1 other session");
-        assert_eq!(buf[(20, 2)].bg, palette.active_bg);
+        assert!(text[0].starts_with(" #  session"));
+        assert!(text[0].ends_with("status   age"), "{text:?}");
+        // Statuses and ages line up under their headers.
+        let (status_x, age_x) = columns(area);
+        assert_eq!(buf[(status_x, 0)].symbol(), "s");
+        assert_eq!(buf[(status_x, 3)].symbol(), "a");
+        assert_eq!(buf[(age_x, 0)].symbol(), "a");
+        assert_eq!(buf[(age_x + 1, 3)].symbol(), "2");
+        assert_eq!(buf[(20, 3)].bg, palette.active_bg);
     }
 
     #[test]
@@ -1131,7 +1309,7 @@ mod tests {
             status: None,
             current: false,
         });
-        let area = Rect::new(0, 0, 30, 16);
+        let area = Rect::new(0, 0, 40, 16);
         let palette = Palette::from_theme(&RadarConfig::default());
         let mut state = ViewState::default();
         let text = |state: &mut ViewState| {
@@ -1140,20 +1318,37 @@ mod tests {
             lines(&buf)
         };
 
+        // An awaiting agent of another session shows without `o`, with its session.
         let summary = text(&mut state);
-        assert!(summary[5].starts_with(" \u{f0142}  2 other sessions"));
-        assert!(summary[5].ends_with("\u{f03e6} 1"));
+        assert_eq!(summary[5], " needs attention");
+        assert!(
+            summary[6].starts_with("    \u{f03e6}  Write notes"),
+            "{summary:#?}"
+        );
+        assert_eq!(summary[7], "       \u{f489} notes:1.2");
+        assert!(summary[9].starts_with(" \u{f0142}  2 other sessions"));
+        assert!(summary[9].ends_with("\u{f03e6} 1"));
+        assert_eq!(
+            items(&snapshot, &state),
+            vec![
+                Item::Session("api".into()),
+                Item::Agent("%1".into()),
+                Item::Agent("%9".into()),
+                Item::Others,
+            ]
+        );
         state.expand = Expand::Sessions;
         let sessions = text(&mut state);
-        assert!(sessions[5].starts_with(" \u{f0140}  2 other sessions"));
-        assert!(sessions[6].starts_with(" 2  notes"));
-        assert_eq!(sessions[7], "    + 1 without agents");
+        assert!(sessions[9].starts_with(" \u{f0140}  2 other sessions"));
+        assert!(sessions[10].starts_with(" 2  notes"));
+        assert_eq!(sessions[11], "    + 1 without agents");
+        // Every agent shows in its session, so the attention section goes away.
         state.expand = Expand::Agents;
         let agents = text(&mut state);
+        assert!(agents.iter().all(|line| line != " needs attention"));
         assert!(agents[6].starts_with(" 2  notes"));
         assert!(agents[7].starts_with("    \u{f03e6}  Write notes"));
-        assert_eq!(agents[8], "       \u{f489} 1.2  \u{f0150} 2m");
-        assert_eq!(agents[9], " 3  empty");
+        assert_eq!(agents[8], " 3  empty");
         assert_eq!(
             items(&snapshot, &state),
             vec![
@@ -1206,8 +1401,8 @@ mod tests {
             vec![Item::Session("notes".into()), Item::Agent("%8".into())]
         );
         assert!(text[0].contains("working  1"));
-        assert!(text[2].starts_with(" 2  notes"));
-        assert!(text[3].ends_with("Build"));
+        assert!(text[3].starts_with(" 2  notes"));
+        assert!(text[4].contains("Build") && text[4].ends_with("2m"));
         state.filter = Filter::Done;
         assert!(items(&snapshot, &state).is_empty());
     }
@@ -1353,6 +1548,12 @@ mod tests {
             .position(|line| line.contains("agent 12"))
             .expect("selected agent is visible");
         assert_eq!(buf[(5, row as u16)].bg, palette.selection_bg);
+        assert_eq!(buf[(0, row as u16)].symbol(), SELECTION_BAR);
+        assert!(
+            text[row + 1].contains("1.2"),
+            "the selected agent shows its pane"
+        );
+        assert!(!text[row - 1].contains("1.2"), "other agents use one line");
         assert!(text[15].starts_with(" ↵ jump  / search  o more"));
         assert!(["│", "┃"].contains(&buf[(29, row as u16)].symbol()));
     }
@@ -1375,6 +1576,23 @@ mod tests {
         assert!(!text.contains('─'));
         assert!(!text.contains("jump"));
         assert!(!text.contains("main"), "zen hides the branch");
-        assert!(lines(&buf)[1].contains("Refactor"));
+        assert!(lines(&buf)[2].contains("Refactor"));
+    }
+
+    #[test]
+    fn help_lists_the_keys_instead_of_the_agents() {
+        let area = Rect::new(0, 0, 50, 16);
+        let mut buf = Buffer::empty(area);
+        let mut state = ViewState {
+            help: true,
+            ..ViewState::default()
+        };
+        let palette = Palette::from_theme(&RadarConfig::default());
+
+        render(area, &mut buf, &snapshot(), &mut state, &palette);
+        let text = lines(&buf).join("\n");
+
+        assert!(text.contains("zen view"));
+        assert!(!text.contains("Refactor"));
     }
 }

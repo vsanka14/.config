@@ -376,6 +376,13 @@ impl App {
         if self.state.search.is_some() {
             return self.search_key(key);
         }
+        if self.state.help {
+            self.state.help = false;
+            return match key.code {
+                KeyCode::Char('q') => Flow::Quit,
+                _ => Flow::Continue,
+            };
+        }
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             return match key.code {
                 KeyCode::Char('c') => Flow::Quit,
@@ -394,7 +401,8 @@ impl App {
                 self.state.agent_search = true;
                 self.set_search(Some(String::new()));
             }
-            KeyCode::Char('?') => self.toggle_zen(),
+            KeyCode::Char('?') => self.state.help = true,
+            KeyCode::Char('z') => self.toggle_zen(),
             KeyCode::Char('j') | KeyCode::Down => self.step(1),
             KeyCode::Char('k') | KeyCode::Up => self.step(-1),
             KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),

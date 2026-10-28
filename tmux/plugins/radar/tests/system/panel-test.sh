@@ -62,11 +62,15 @@ pane=$(view)
 wait_for_text "$pane" 'main'
 wait_for_text "$pane" '1 other session'
 t capture-pane -p -t "$pane" | grep -Fq jump && fail 'zen view, the default, must hide the key hints'
+t send-keys -t "$pane" z
+wait_for_text "$pane" 'jump'
+[ "$(t show-option -gqv @radar-panel-zen)" = off ] || fail 'z did not keep the zen choice'
+t send-keys -t "$pane" '?'
+wait_for_text "$pane" 'close this help'
 t send-keys -t "$pane" '?'
 wait_for_text "$pane" 'jump'
-[ "$(t show-option -gqv @radar-panel-zen)" = off ] || fail '? did not keep the zen choice'
 [ "$(t list-panes -a | wc -l | tr -d ' ')" = 4 ] || fail 'the view must not add panes to the user windows'
-printf 'ok - the view shows the current session first, in zen view until ? is pressed\n'
+printf 'ok - the view shows the current session first, in zen view until z is pressed, ? shows the keys\n'
 
 t send-keys -t "$pane" o
 wait_for_text "$pane" 'other'
