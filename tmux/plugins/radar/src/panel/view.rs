@@ -74,7 +74,7 @@ pub struct Palette {
     working: Color,
     done: Color,
     idle: Color,
-    /// The panel background: the text color on the current-session badge, and the base of tints.
+    /// The panel background: the base of tints.
     base: Color,
 }
 
@@ -817,17 +817,6 @@ pub fn render(
                         &session.name,
                         Style::default().fg(name_color).add_modifier(Modifier::BOLD),
                     );
-                    // The current session's name is a badge: dark text on the accent.
-                    if session.current {
-                        let badge = Rect::new(
-                            rect.x + NAME_X - 1,
-                            rect.y,
-                            end + 1 - (rect.x + NAME_X - 1),
-                            1,
-                        )
-                        .intersection(rect);
-                        buf.set_style(badge, Style::default().fg(palette.base).bg(palette.accent));
-                    }
                     let name = (rect.x + NAME_X, end, room);
                     paint_marks(buf, rect.y, name, &session.name, marks, palette.highlight);
                     let tag = "current";
@@ -1706,15 +1695,6 @@ mod tests {
             palette.accent,
             "the current session"
         );
-        let current = row(" 1  api");
-        assert_eq!(buf[(NAME_X, current)].bg, palette.accent, "the badge");
-        assert_eq!(buf[(NAME_X, current)].fg, palette.base);
-        assert_eq!(
-            buf[(NAME_X + 3, current)].bg,
-            palette.accent,
-            "one space after the name"
-        );
-        assert_ne!(buf[(NAME_X + 6, current)].bg, palette.accent);
         let header = row(" needs attention");
         let (status_x, _) = columns(area);
         assert_eq!(
