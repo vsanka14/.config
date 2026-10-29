@@ -32,6 +32,8 @@ const TITLE_X: u16 = NAME_X + 3;
 const BRANCH_ICON: &str = "\u{e725}";
 const PANE_ICON: &str = "\u{f489}";
 const SELECTION_BAR: &str = "▌";
+/// The title of an agent that Copilot has not named yet.
+const UNTITLED: &str = "new agent";
 /// The status column holds the longest status word.
 const STATUS_W: u16 = 8;
 /// The age column at the right edge; ages are right-aligned in it.
@@ -69,7 +71,6 @@ pub struct Palette {
     awaiting: Color,
     working: Color,
     done: Color,
-    idle: Color,
 }
 
 impl Palette {
@@ -88,7 +89,6 @@ impl Palette {
             awaiting: hex(&theme.color_awaiting),
             working: hex(&theme.color_working),
             done: hex(&theme.color_done),
-            idle: hex(&theme.color_idle),
         }
     }
 
@@ -97,7 +97,8 @@ impl Palette {
             Status::Awaiting => self.awaiting,
             Status::Working => self.working,
             Status::Done => self.done,
-            Status::Idle => self.idle,
+            // Neutral, so that idle does not look like done. `idle` colors only the current session.
+            Status::Idle => self.subtext,
             Status::Unknown | Status::Removed => self.overlay,
         }
     }
@@ -1152,16 +1153,20 @@ fn render_agent(
         palette.subtext
     };
     let room = status_x.saturating_sub(x + 2);
-    let end = put(
-        buf,
-        x + 1,
-        rect.y,
-        room,
-        &agent.title,
+    // Copilot has not named the task yet: `clean_title` gives "-".
+    let (title, title_style) = if agent.title == "-" {
+        (
+            UNTITLED,
+            Style::default()
+                .fg(palette.detail)
+                .add_modifier(Modifier::ITALIC),
+        )
+    } else {
         // Normal weight sets agents apart from the bold session names.
-        Style::default().fg(title_color),
-    );
-    if let Some(marks) = marks {
+        (agent.title.as_str(), Style::default().fg(title_color))
+    };
+    let end = put(buf, x + 1, rect.y, room, title, title_style);
+    if let Some(marks) = marks.filter(|_| title == agent.title) {
         // A cut title ends in an ellipsis that no mark may colour.
         let end = end - u16::from(agent.title.width() > room as usize);
         let mut column = x + 1;
@@ -1301,6 +1306,31 @@ mod tests {
         assert_eq!(buf[(age_x, 0)].symbol(), "a");
         assert_eq!(buf[(age_x + 1, 3)].symbol(), "2");
         assert_eq!(buf[(20, 3)].bg, palette.active_bg);
+    }
+
+    #[test]
+    fn an_untitled_agent_shows_a_dim_label_and_idle_is_neutral() {
+        let mut snapshot = snapshot();
+        snapshot.agents[0].title = "-".into();
+        snapshot.agents[0].status = Status::Idle;
+        let area = Rect::new(0, 0, 40, 16);
+        let mut buf = Buffer::empty(area);
+        let palette = Palette::from_theme(&RadarConfig::default());
+
+        render(
+            area,
+            &mut buf,
+            &snapshot,
+            &mut ViewState::default(),
+            &palette,
+        );
+
+        assert!(lines(&buf)[3].starts_with("    ╰─ new agent"));
+        let title = &buf[(TITLE_X, 3)];
+        assert_eq!(title.fg, palette.detail);
+        assert!(title.modifier.contains(Modifier::ITALIC));
+        let (status_x, _) = columns(area);
+        assert_eq!(buf[(status_x, 3)].fg, palette.subtext);
     }
 
     #[test]

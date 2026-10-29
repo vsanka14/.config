@@ -283,8 +283,8 @@ impl App {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
                 KeyCode::Char('c') => return Flow::Quit,
-                KeyCode::Char('j') => self.step(1),
-                KeyCode::Char('k') => self.step(-1),
+                KeyCode::Char('j' | 'n') => self.step(1),
+                KeyCode::Char('k' | 'p') => self.step(-1),
                 KeyCode::Char('u') => self.set_search(Some(String::new())),
                 KeyCode::Char('w') => {
                     let trimmed = query.trim_end();
@@ -384,10 +384,14 @@ impl App {
             };
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) {
-            return match key.code {
-                KeyCode::Char('c') => Flow::Quit,
-                _ => Flow::Continue,
-            };
+            // As in search, so one pair of keys moves in both views.
+            match key.code {
+                KeyCode::Char('c') => return Flow::Quit,
+                KeyCode::Char('j' | 'n') => self.step(1),
+                KeyCode::Char('k' | 'p') => self.step(-1),
+                _ => {}
+            }
+            return Flow::Continue;
         }
         // The key that opens the popup also closes it.
         if key.modifiers.contains(KeyModifiers::ALT) {

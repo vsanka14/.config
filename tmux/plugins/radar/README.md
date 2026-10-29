@@ -36,18 +36,18 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 
 ### In the panel
 
-| Key             | Action                                        |
-| --------------- | --------------------------------------------- |
-| `j` `k` `g` `G` | Move, first, last                             |
-| `Enter` `l`     | Go to the selection and close                 |
-| `1`–`9` `0`     | Go to session and close                       |
-| `o` / `O`       | Show more or fewer other sessions             |
-| `a` `w` `d` `i` | Filter: awaiting, working, done, idle         |
-| `s`             | Sort by priority, or group by session         |
-| `/`             | Search agents (fuzzy: title, session, branch) |
-| `?`             | Show all keys                                 |
-| `z`             | Zen view (hides branch, rule, hints)          |
-| `r` / `q` `Esc` | Rescan / close                                |
+| Key             | Action                                          |
+| --------------- | ----------------------------------------------- |
+| `j` `k` `g` `G` | Move, first, last (`Ctrl-j` `Ctrl-k` also move) |
+| `Enter` `l`     | Go to the selection and close                   |
+| `1`–`9` `0`     | Go to session and close                         |
+| `o` / `O`       | Show more or fewer other sessions               |
+| `a` `w` `d` `i` | Filter: awaiting, working, done, idle           |
+| `s`             | Sort by priority, or group by session           |
+| `/`             | Search agents (fuzzy: title, session, branch)   |
+| `?`             | Show all keys                                   |
+| `z`             | Zen view (hides branch, rule, hints)            |
+| `r` / `q` `Esc` | Rescan / close                                  |
 
 The current session comes first. Under it, **needs attention** lists the awaiting and done agents of other sessions,
 so you do not have to press `o` to find them. The panel is a table with a header row: each agent uses one line, and

@@ -48,6 +48,15 @@ wait_for_text() {
   done
 }
 
+wait_for_line() {
+  local pane=$1 pattern=$2 attempt=0
+  until t capture-pane -p -t "$pane" | grep -Eq "$pattern"; do
+    [ "$attempt" -lt 60 ] || fail "view never drew a line like '$pattern'"
+    sleep 0.05
+    attempt=$((attempt + 1))
+  done
+}
+
 wait_for_exit() {
   local attempt=0
   while t list-windows -t main -F '#{window_index}' | grep -qx 9; do
@@ -87,6 +96,16 @@ wait_for_text "$pane" 'jump'
 t send-keys -t "$pane" Escape
 wait_for_exit 'Escape did not close the view'
 printf 'ok - o expands the other sessions, q and Escape close the view\n'
+
+pane=$(view)
+wait_for_text "$pane" '1 other session'
+t send-keys -t "$pane" C-j
+wait_for_line "$pane" '▌.*1 other session'
+t send-keys -t "$pane" C-k
+wait_for_line "$pane" '▌.*main'
+t send-keys -t "$pane" q
+wait_for_exit 'q did not close the view after C-j and C-k'
+printf 'ok - C-j and C-k move in the agents view, as in search\n'
 
 t send-keys -t "$(view)" /
 wait_for_text "$(t display-message -p -t main:9 '#{pane_id}')" 'esc back'
