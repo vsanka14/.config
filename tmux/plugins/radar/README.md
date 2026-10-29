@@ -79,7 +79,8 @@ accent icon and a cursor, so letters are text.
 Sessions and agents are in one ranking, best match first, and the matched letters are colored. The results are a tree,
 as in the list: a session whose name matches shows all its agents, and other sessions show only their matching agents.
 The best match takes the selection. Folders show under **folders** after you type, or at once when no session exists.
-A folder shows its parent path, cut at the left when the panel is too narrow.
+A folder shows its parent path, cut at the left when the panel is too narrow. When zoxide is installed, the folders
+that you use most come first: zoxide orders the folders before you type and breaks ties between equal matches.
 
 ## Status
 
@@ -117,6 +118,7 @@ extension `~/.copilot/extensions/radar/extension.mjs`, because Copilot has no pu
 | Option                         | Default                 | Purpose                              |
 | ------------------------------ | ----------------------- | ------------------------------------ |
 | `@radar-projects`              | `~/code/*`              | Folders to find (`DIR/*` or `DIR`)   |
+| `@radar-projects-zoxide`       | `on`                    | Order folders by zoxide frecency     |
 | `@radar-new-session`           | `tmux new-session -ds…` | Makes a session: `$1` name, `$2` dir |
 | `@radar-on-change`             | (empty)                 | Runs after each status change        |
 | `@radar-status`                | `on`                    | Add the status-right fragment        |

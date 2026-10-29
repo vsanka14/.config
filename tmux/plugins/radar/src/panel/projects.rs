@@ -55,6 +55,34 @@ pub fn discover(spec: &str, home: &Path) -> Vec<Project> {
     projects
 }
 
+/// Puts the folders that `ranked` names first, in its order, as zoxide ranks by frecency. The other folders keep
+/// their order after them.
+pub fn by_frecency(projects: &mut [Project], ranked: &[PathBuf]) {
+    projects.sort_by_key(|project| {
+        ranked
+            .iter()
+            .position(|dir| *dir == project.dir)
+            .unwrap_or(usize::MAX)
+    });
+}
+
+/// The folders that zoxide knows, most used first. Empty when zoxide is not installed or fails.
+pub fn zoxide_ranking() -> Vec<PathBuf> {
+    std::process::Command::new("zoxide")
+        .args(["query", "--list"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(PathBuf::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Each word of `query` occurs in `text`, without regard to case.
 pub fn matches(query: &str, text: &str) -> bool {
     let text = text.to_lowercase();
@@ -86,6 +114,20 @@ mod tests {
             names,
             vec![("api", "api"), ("web.app", "web_app"), ("notes", "notes")]
         );
+    }
+
+    #[test]
+    fn frecency_puts_known_folders_first_and_keeps_the_rest_in_order() {
+        let mut projects: Vec<_> = ["api", "cli", "web", "zeta"]
+            .iter()
+            .filter_map(|name| Project::new(PathBuf::from("/code").join(name)))
+            .collect();
+        let ranked = ["/code/web", "/elsewhere", "/code/cli"].map(PathBuf::from);
+
+        by_frecency(&mut projects, &ranked);
+
+        let labels: Vec<_> = projects.iter().map(|p| p.label.as_str()).collect();
+        assert_eq!(labels, ["web", "cli", "api", "zeta"]);
     }
 
     #[test]

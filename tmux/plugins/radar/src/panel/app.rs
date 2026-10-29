@@ -15,6 +15,7 @@ const EXPAND_OPTION: &str = "@radar-panel-expand";
 const ZEN_OPTION: &str = "@radar-panel-zen";
 const PROJECTS_OPTION: &str = "@radar-projects";
 const NEW_SESSION_OPTION: &str = "@radar-new-session";
+const ZOXIDE_OPTION: &str = "@radar-projects-zoxide";
 const DEFAULT_PROJECTS: &str = "~/code/*";
 const DEFAULT_NEW_SESSION: &str = r#"tmux new-session -ds "$1" -c "$2""#;
 
@@ -466,7 +467,7 @@ pub fn run(config: &Config) -> Result<(), String> {
     let outside = std::env::var_os("TMUX").is_none();
     let me = if outside { None } else { target_pane(&tmux) };
     let scanner = Scanner::spawn(config.clone(), tmux.clone(), me);
-    let [sort, expand, projects, new_session, zen] = read_options(
+    let [sort, expand, projects, new_session, zen, zoxide] = read_options(
         &tmux,
         [
             SORT_OPTION,
@@ -474,6 +475,7 @@ pub fn run(config: &Config) -> Result<(), String> {
             PROJECTS_OPTION,
             NEW_SESSION_OPTION,
             ZEN_OPTION,
+            ZOXIDE_OPTION,
         ],
     );
     let or = |value: String, default: &str| {
@@ -486,7 +488,10 @@ pub fn run(config: &Config) -> Result<(), String> {
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
-    let projects = projects::discover(&or(projects, DEFAULT_PROJECTS), &home);
+    let mut projects = projects::discover(&or(projects, DEFAULT_PROJECTS), &home);
+    if zoxide != "off" && !projects.is_empty() {
+        projects::by_frecency(&mut projects, &projects::zoxide_ranking());
+    }
     let search_only = std::env::var("RADAR_SEARCH").is_ok_and(|value| value == "1");
     let mut app = App {
         projects,
