@@ -89,7 +89,7 @@ pub fn run(config: &Config, cycle: Cycle, pane: &str) -> Result<(), String> {
         .all_panes(PANE_INFO_FORMAT)
         .map_err(|error| error.to_string())?;
     let panes = model::parse_pane_info(&panes);
-    let snapshot = model::build(&rows, &sessions, &panes, Some(pane), epoch_now(), |_| None);
+    let snapshot = model::build(&rows, &sessions, &panes, Some(pane), epoch_now());
     let here = tmux
         .output(&[
             "display-message",

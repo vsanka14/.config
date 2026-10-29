@@ -216,7 +216,7 @@ pub struct ViewState {
     pub search_only: bool,
     /// The panel has keyboard focus.
     pub focused: bool,
-    /// Hide the branch, the rule, and the key hints.
+    /// Hide the rule and the key hints.
     pub zen: bool,
     /// Show the key list instead of the agents.
     pub help: bool,
@@ -401,10 +401,7 @@ fn search_rows<'a>(
     let sessions = &snapshot.sessions;
     let mut entries: Vec<(&str, String)> = sessions
         .iter()
-        .map(|session| {
-            let branch = session.branch.clone().unwrap_or_default();
-            (session.name.as_str(), branch)
-        })
+        .map(|session| (session.name.as_str(), String::new()))
         .collect();
     entries.extend(
         snapshot
@@ -660,7 +657,7 @@ pub fn render(
                     render_guide(buf, rect, last, palette);
                 }
                 Row::Header(text) => {
-                    // Each section has its own color: directories as the branch.
+                    // Each section has its own color: directories in purple.
                     let color = match *text {
                         DIRECTORIES => palette.branch,
                         _ => palette.subtext,
@@ -1393,14 +1390,12 @@ mod tests {
                 SessionEntry {
                     name: "api".into(),
                     number: 1,
-                    branch: Some("main".into()),
                     status: Some(Status::Awaiting),
                     current: true,
                 },
                 SessionEntry {
                     name: "notes".into(),
                     number: 2,
-                    branch: None,
                     status: None,
                     current: false,
                 },
@@ -1554,7 +1549,6 @@ mod tests {
         snapshot.sessions.push(SessionEntry {
             name: "empty".into(),
             number: 3,
-            branch: None,
             status: None,
             current: false,
         });
@@ -1676,7 +1670,6 @@ mod tests {
         snapshot.sessions.push(SessionEntry {
             name: "idle".into(),
             number: 3,
-            branch: None,
             status: Some(Status::Idle),
             current: false,
         });
@@ -1855,7 +1848,7 @@ mod tests {
     }
 
     #[test]
-    fn zen_hides_the_branch_the_rule_and_the_hints() {
+    fn zen_hides_the_rule_and_the_hints() {
         let snapshot = snapshot();
         let area = Rect::new(0, 0, 40, 12);
         let mut buf = Buffer::empty(area);

@@ -1,4 +1,3 @@
-use super::git;
 use super::model::{self, Filter, Snapshot, Sort, PANE_INFO_FORMAT};
 use super::poke::Listener;
 use super::projects::{self, Project};
@@ -98,14 +97,7 @@ fn scan(config: &mut Config, tmux: &Tmux, me: Option<&str>) -> Result<Snapshot, 
         (rows, lists.map_err(|error| error.to_string()))
     });
     let (rows, (sessions, panes)) = (rows?, lists?);
-    Ok(model::build(
-        &rows,
-        &sessions,
-        &panes,
-        me,
-        config.now,
-        |path| git::branch(std::path::Path::new(path)),
-    ))
+    Ok(model::build(&rows, &sessions, &panes, me, config.now))
 }
 
 /// Reads the panel options with one tmux call. An empty value means the default.

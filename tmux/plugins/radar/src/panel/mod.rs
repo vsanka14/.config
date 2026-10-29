@@ -1,7 +1,6 @@
 mod app;
 mod cycle;
 mod fuzzy;
-mod git;
 mod model;
 mod poke;
 mod projects;

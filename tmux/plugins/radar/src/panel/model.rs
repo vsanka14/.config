@@ -1,8 +1,9 @@
 use super::projects::Project;
 use crate::{clean_field, clean_title, PaneRow, Status};
 
-/// One `list-panes -a` line per pane; the path is last so it may contain tabs.
-pub const PANE_INFO_FORMAT: &str = "#{pane_id}\t#{session_name}\t#{window_id}\t#{window_active}\t#{pane_active}\t#{pane_last}\t#{pane_current_path}";
+/// One `list-panes -a` line per pane.
+pub const PANE_INFO_FORMAT: &str =
+    "#{pane_id}\t#{session_name}\t#{window_id}\t#{window_active}\t#{pane_active}\t#{pane_last}";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Sort {
@@ -96,15 +97,14 @@ pub struct PaneInfo {
     pub window_active: bool,
     pub pane_active: bool,
     pub pane_last: bool,
-    pub path: String,
 }
 
 pub fn parse_pane_info(input: &str) -> Vec<PaneInfo> {
     input
         .lines()
         .filter_map(|line| {
-            let values: Vec<_> = line.splitn(7, '\t').collect();
-            if values.len() != 7 || !crate::valid_pane_id(values[0]) {
+            let values: Vec<_> = line.split('\t').collect();
+            if values.len() != 6 || !crate::valid_pane_id(values[0]) {
                 return None;
             }
             Some(PaneInfo {
@@ -114,7 +114,6 @@ pub fn parse_pane_info(input: &str) -> Vec<PaneInfo> {
                 window_active: values[3] == "1",
                 pane_active: values[4] == "1",
                 pane_last: values[5] == "1",
-                path: values[6].into(),
             })
         })
         .collect()
@@ -124,7 +123,6 @@ pub fn parse_pane_info(input: &str) -> Vec<PaneInfo> {
 pub struct SessionEntry {
     pub name: String,
     pub number: usize,
-    pub branch: Option<String>,
     /// Rolled-up agent status; `None` when the session has no agents.
     pub status: Option<Status>,
     pub current: bool,
@@ -226,7 +224,6 @@ pub fn build(
     panes: &[PaneInfo],
     me: Option<&str>,
     now: i64,
-    branch: impl Fn(&str) -> Option<String>,
 ) -> Snapshot {
     let mine = me.and_then(|me| panes.iter().find(|pane| pane.pane_id == me));
     let focused = mine.and_then(|mine| {
@@ -261,28 +258,15 @@ pub fn build(
     let sessions = sessions
         .iter()
         .enumerate()
-        .map(|(index, name)| {
-            let candidates: Vec<_> = panes.iter().filter(|pane| &pane.session == name).collect();
-            let active = candidates
+        .map(|(index, name)| SessionEntry {
+            name: name.clone(),
+            number: index + 1,
+            status: agents
                 .iter()
-                .find(|pane| pane.window_active && pane.pane_active)
-                .or_else(|| {
-                    candidates
-                        .iter()
-                        .find(|pane| pane.window_active && pane.pane_last)
-                })
-                .or_else(|| candidates.first());
-            SessionEntry {
-                name: name.clone(),
-                number: index + 1,
-                branch: active.and_then(|pane| branch(&pane.path)),
-                status: agents
-                    .iter()
-                    .filter(|agent| &agent.session == name)
-                    .map(|agent| agent.status)
-                    .min_by_key(|status| attention(*status)),
-                current: mine.is_some_and(|mine| &mine.session == name),
-            }
+                .filter(|agent| &agent.session == name)
+                .map(|agent| agent.status)
+                .min_by_key(|status| attention(*status)),
+            current: mine.is_some_and(|mine| &mine.session == name),
         })
         .collect();
     Snapshot {
@@ -311,9 +295,9 @@ mod tests {
 
     fn panes() -> Vec<PaneInfo> {
         parse_pane_info(concat!(
-            "%1\tapi\t@1\t1\t1\t0\t/src/api\n",
-            "%2\tapi\t@1\t1\t0\t1\t/src/api/sub\n",
-            "%3\tweb\t@2\t1\t1\t0\t/src/web\twith tab\n",
+            "%1\tapi\t@1\t1\t1\t0\n",
+            "%2\tapi\t@1\t1\t0\t1\n",
+            "%3\tweb\t@2\t1\t1\t0\n",
         ))
     }
 
@@ -325,19 +309,11 @@ mod tests {
             row("%3", "web", "1", "1", Status::Idle),
         ];
         let sessions = vec!["api".to_owned(), "web".to_owned(), "notes".to_owned()];
-        let snapshot = build(&rows, &sessions, &panes(), Some("%2"), 0, |path| {
-            Some(format!("branch:{path}"))
-        });
+        let snapshot = build(&rows, &sessions, &panes(), Some("%2"), 0);
 
         let api = &snapshot.sessions[0];
         assert!(api.current);
         assert_eq!(api.status, Some(Status::Done));
-        // The active pane names the branch.
-        assert_eq!(api.branch.as_deref(), Some("branch:/src/api"));
-        assert_eq!(
-            snapshot.sessions[1].branch.as_deref(),
-            Some("branch:/src/web\twith tab")
-        );
         assert_eq!(snapshot.sessions[2].status, None);
         assert_eq!(
             snapshot.focused_agent().map(|agent| agent.pane_id.as_str()),
@@ -353,7 +329,7 @@ mod tests {
             row("%3", "web", "1", "1", Status::Awaiting),
             row("%1", "api", "1", "1", Status::Working),
         ];
-        let mut snapshot = build(&first, &sessions, &panes(), None, 0, |_| None);
+        let mut snapshot = build(&first, &sessions, &panes(), None, 0);
         let agents = snapshot.keep_agent_order(&[]);
         let order = snapshot.keep_session_order(&[]);
         assert_eq!(agents, ["%3", "%1"]);
@@ -365,7 +341,7 @@ mod tests {
             row("%2", "notes", "1", "1", Status::Awaiting),
             row("%3", "web", "1", "1", Status::Idle),
         ];
-        let mut snapshot = build(&second, &sessions, &panes(), None, 0, |_| None);
+        let mut snapshot = build(&second, &sessions, &panes(), None, 0);
         assert_eq!(snapshot.keep_agent_order(&agents), ["%3", "%1", "%2"]);
         assert_eq!(snapshot.keep_session_order(&order), ["web", "api", "notes"]);
         assert_eq!(snapshot.agents[1].status, Status::Awaiting);
@@ -379,7 +355,7 @@ mod tests {
             row("%1", "api", "1", "2", Status::Working),
         ];
         let sessions = vec!["api".to_owned(), "web".to_owned()];
-        let snapshot = build(&rows, &sessions, &panes(), None, 0, |_| None);
+        let snapshot = build(&rows, &sessions, &panes(), None, 0);
         let ids = |agents: Vec<&AgentEntry>| {
             agents
                 .into_iter()
