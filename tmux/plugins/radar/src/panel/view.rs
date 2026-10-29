@@ -1554,7 +1554,7 @@ mod tests {
         let mut state = ViewState::default();
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &snapshot, &mut state, &palette);
-        assert!(lines(&buf)[5].ends_with('\u{f0594}'), "{:?}", lines(&buf));
+        assert!(lines(&buf)[5].ends_with('\u{f0f65}'), "{:?}", lines(&buf));
 
         state.focused = true;
         state.selected = Some(Item::Agent("%1".into()));

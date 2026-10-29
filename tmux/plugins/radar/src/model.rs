@@ -41,7 +41,7 @@ impl Status {
             Self::Awaiting => '\u{f03e6}',
             Self::Working => '\u{f0765}',
             Self::Done => '\u{f05e0}',
-            Self::Idle => '\u{f0594}',
+            Self::Idle => '\u{f0f65}',
             Self::Unknown | Self::Removed => '\u{f02d7}',
         }
     }
