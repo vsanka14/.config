@@ -543,6 +543,12 @@ pub fn status_text(status: Status) -> &'static str {
     }
 }
 
+/// The icon and a styled space. Kitty draws a wide icon in two cells only when a real space follows it, and
+/// ratatui does not send a plain space onto a blank cell, so the space has the icon's style.
+fn icon_cell(status: Status, frame: usize) -> String {
+    format!("{} ", status_icon(status, frame))
+}
+
 fn status_icon(status: Status, frame: usize) -> String {
     match status {
         Status::Working => SPINNER[frame % SPINNER.len()].to_owned(),
@@ -550,9 +556,10 @@ fn status_icon(status: Status, frame: usize) -> String {
     }
 }
 
-/// Never bold: kitty draws a bold icon with the main Mono font, one cell wide, so it looks smaller.
 fn icon_style(status: Status, palette: &Palette) -> Style {
-    Style::default().fg(palette.status(status))
+    Style::default()
+        .fg(palette.status(status))
+        .add_modifier(Modifier::BOLD)
 }
 
 pub fn render(
@@ -1016,7 +1023,7 @@ fn render_filter(
         area.x + 1,
         area.y,
         2,
-        &status_icon(status, frame),
+        &icon_cell(status, frame),
         icon_style(status, palette),
     );
     let x = put(
@@ -1233,8 +1240,13 @@ fn render_counts(
     let mut x = counts_x(rect, counts);
     for (status, count) in count_segments(counts) {
         let text = segment_text(status, count, frame);
-        let style = icon_style(status, palette);
-        x = put(buf, x, rect.y, rect.right().saturating_sub(x), &text, style) + 1;
+        let style = icon_style(status, palette).remove_modifier(Modifier::BOLD);
+        x = put(buf, x, rect.y, rect.right().saturating_sub(x), &text, style);
+        // The gap is a styled space, as in `icon_cell`.
+        if x < rect.right() {
+            buf[(x, rect.y)].set_symbol(" ").set_style(style);
+        }
+        x += 1;
     }
 }
 
@@ -1345,7 +1357,7 @@ fn render_agent(
         status_x,
         rect.y,
         2,
-        &status_icon(agent.status, frame),
+        &icon_cell(agent.status, frame),
         icon_style(agent.status, palette),
     );
     let x = rect.x + TITLE_X - 1;
@@ -1705,11 +1717,10 @@ mod tests {
         assert_ne!(buf[(NAME_X + 6, current)].bg, palette.accent);
         let header = row(" needs attention");
         let (status_x, _) = columns(area);
-        assert!(
-            !buf[(status_x, header + 1)]
-                .modifier
-                .contains(Modifier::BOLD),
-            "a bold icon draws smaller in kitty"
+        assert_eq!(
+            buf[(status_x + 1, header + 1)].fg,
+            buf[(status_x, header + 1)].fg,
+            "a styled space after the icon, so kitty draws it in two cells"
         );
         assert_eq!(
             buf[(30, header)].bg,
