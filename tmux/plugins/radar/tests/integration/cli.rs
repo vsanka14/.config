@@ -85,7 +85,7 @@ fn invalid_command_returns_usage_error() {
 }
 
 #[test]
-fn no_arguments_inside_tmux_press_the_search_key() {
+fn no_arguments_inside_tmux_press_the_panel_key() {
     let scenario = Scenario::new("cli-no-arguments")
         .session("alpha", 100)
         .copilot_pane("%1", "alpha", 1, 1, 1000, "Agent")
@@ -102,5 +102,5 @@ fn no_arguments_inside_tmux_press_the_search_key() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(scenario.tmux_calls().contains("send-keys -K M-s"));
+    assert!(scenario.tmux_calls().contains("send-keys -K M-Space"));
 }

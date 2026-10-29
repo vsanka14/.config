@@ -15,7 +15,7 @@ For diagrams of all features, open [`docs/index.html`](docs/index.html) (`open d
 
 ```sh
 radar        # outside tmux: start tmux if needed, find, attach to the selection
-             # inside tmux: open the panel in find mode, as M-s does
+             # inside tmux: open the panel, as M-Space does
 ```
 
 `~/.config/bin/radar` links to `bin/radar`.
@@ -25,7 +25,6 @@ radar        # outside tmux: start tmux if needed, find, attach to the selection
 | Key            | Action                          |
 | -------------- | ------------------------------- |
 | `M-Space`      | Panel (left edge)               |
-| `M-s`          | Panel in find mode              |
 | `M-1` to `M-9` | Go to session N                 |
 | `M-<` `M->`    | Previous or next session        |
 | `M-;` `M-'`    | Previous or next agent          |
@@ -34,8 +33,7 @@ radar        # outside tmux: start tmux if needed, find, attach to the selection
 Pairs mean previous and next. Shift goes one level up: `M-,` `M-.` windows, `M-<` `M->` sessions, `M-;` `M-'`
 agents. `M-a` visits awaiting agents first (longest wait first), then done agents.
 
-Both panel keys open the same panel at the left edge. Only the start mode is different: `M-Space` starts in the
-list, and `M-s` starts in find mode. `/` in the list also starts find mode.
+`M-Space` opens the panel at the left edge, in the list. `/` in the list starts find mode.
 
 ### In the panel
 
@@ -60,21 +58,25 @@ done, working), and one idle icon with no number when every agent is idle. Tree 
 tie agents to their session, and agent titles use normal weight under the bold session names. The selected agent has a
 bar at the left edge and shows its pane on a second line, with the age of an idle agent.
 
+Color shows meaning. A session number has the color of its most urgent status, as in the status bar, and the current
+session is cyan. The **needs attention** header is red, and the **directories** header is purple. Keys and icons that
+you can use (`/`, the find icon, the chevron, the pane icon) are cyan.
+
 The top line is the find line. In the list it is dim and starts with `/`, so letters are keys. In find mode it has an
 accent icon and a cursor, so letters are text.
 
-### In find mode (`M-s` or `/`)
+### In find mode (`/`)
 
-| Key                   | Action                                                   |
-| --------------------- | -------------------------------------------------------- |
-| Type                  | Find sessions, agents, and directories (fuzzy, as fzf)   |
-| `Enter`               | Go to session or agent, or make the folder session       |
-| `Tab`                 | Show or hide the agents under the sessions               |
-| `Ctrl-x`              | Kill the selected session                                |
-| `Ctrl-u` / `Ctrl-w`   | Clear / delete a word                                    |
-| `Ctrl-j` / `Ctrl-k`   | Move down / up (arrows also work)                        |
-| `1`–`9` (empty query) | Go to that session                                       |
-| `Esc`                 | Close (opened with `M-s`) or back to the list (from `/`) |
+| Key                   | Action                                                 |
+| --------------------- | ------------------------------------------------------ |
+| Type                  | Find sessions, agents, and directories (fuzzy, as fzf) |
+| `Enter`               | Go to session or agent, or make the folder session     |
+| `Tab`                 | Show or hide the agents under the sessions             |
+| `Ctrl-x`              | Kill the selected session                              |
+| `Ctrl-u` / `Ctrl-w`   | Clear / delete a word                                  |
+| `Ctrl-j` / `Ctrl-k`   | Move down / up (arrows also work)                      |
+| `1`–`9` (empty query) | Go to that session                                     |
+| `Esc`                 | Back to the list (`radar` outside tmux: close)         |
 
 Sessions and agents are in one ranking, best match first, and the matched letters are colored. The results are a tree,
 as in the list: a session whose name matches shows all its agents, and other sessions show only their matching agents.
@@ -126,7 +128,6 @@ extension `~/.copilot/extensions/radar/extension.mjs`, because Copilot has no pu
 | `@radar-done-ttl`              | `3`                     | Seconds that SketchyBar shows done   |
 | `@radar-panel-key`             | `M-Space`               | Panel key                            |
 | `@radar-panel-width`           | `60`                    | Panel width                          |
-| `@radar-search-key`            | `M-s`                   | Find key (the panel in find mode)    |
 | `@radar-session-jump-prefix`   | `M-`                    | Prefix for session numbers           |
 | `@radar-session-next/prev-key` | `M->` / `M-<`           | Session keys                         |
 | `@radar-cycle-next/prev-key`   | `M-'` / `M-;`           | Agent keys                           |

@@ -132,7 +132,7 @@ pane=$(view 1)
 wait_for_text "$pane" 'esc close'
 t send-keys -t "$pane" Escape
 wait_for_exit 'Escape did not close the search panel'
-printf 'ok - M-s search opens a project as a new session, Escape closes it\n'
+printf 'ok - find mode at start (radar outside tmux) opens a project as a new session, Escape closes it\n'
 
 pane=$(view)
 t send-keys -t "$pane" /
@@ -144,4 +144,4 @@ wait_for_text "$pane" '↵ jump'
 t capture-pane -p -t "$pane" | grep -Fq 'omega.proj' && fail 'Escape did not leave find mode'
 t send-keys -t "$pane" q
 wait_for_exit 'q did not close the view after find mode'
-printf 'ok - / in the agents panel finds folders too, as M-s does\n'
+printf 'ok - / in the panel finds directories too\n'

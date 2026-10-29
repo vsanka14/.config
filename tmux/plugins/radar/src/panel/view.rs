@@ -34,6 +34,8 @@ const PANE_ICON: &str = "\u{f489}";
 const SELECTION_BAR: &str = "▌";
 /// The title of an agent that Copilot has not named yet.
 const UNTITLED: &str = "new agent";
+const ATTENTION: &str = "needs attention";
+const DIRECTORIES: &str = "directories";
 /// The status column holds the longest status word.
 const STATUS_W: u16 = 8;
 /// The age column at the right edge; ages are right-aligned in it.
@@ -366,7 +368,7 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
                 .collect();
             if !attention.is_empty() {
                 rows.push(Row::Gap);
-                rows.push(Row::Header("needs attention"));
+                rows.push(Row::Header(ATTENTION));
                 rows.extend(attention.into_iter().map(Row::Attention));
             }
         }
@@ -489,7 +491,7 @@ fn search_rows<'a>(
         let hits = fuzzy::rank(query, &labels);
         if !hits.is_empty() && !rows.is_empty() {
             rows.push(Row::Gap);
-            rows.push(Row::Header("directories"));
+            rows.push(Row::Header(DIRECTORIES));
         }
         for hit in hits {
             let project = folders[hit.index];
@@ -681,15 +683,19 @@ pub fn render(
                     render_guide(buf, rect, last, palette);
                 }
                 Row::Header(text) => {
+                    // Each section has its own color: attention in the awaiting red, directories as the branch.
+                    let color = match *text {
+                        ATTENTION => palette.awaiting,
+                        DIRECTORIES => palette.branch,
+                        _ => palette.subtext,
+                    };
                     put(
                         buf,
                         rect.x + 1,
                         rect.y,
                         rect.width.saturating_sub(2),
                         text,
-                        Style::default()
-                            .fg(palette.subtext)
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(color).add_modifier(Modifier::BOLD),
                     );
                 }
                 Row::Note(text) => {
@@ -725,12 +731,20 @@ pub fn render(
                         EXPANDED_ICON
                     };
                     let noun = if *count == 1 { "session" } else { "sessions" };
-                    let label = format!("{chevron}  {count} other {noun}");
                     put(
                         buf,
                         rect.x + 1,
                         rect.y,
-                        counts_x(rect, counts).saturating_sub(rect.x + 3),
+                        2,
+                        chevron,
+                        Style::default().fg(palette.accent),
+                    );
+                    let label = format!("{count} other {noun}");
+                    put(
+                        buf,
+                        rect.x + NAME_X,
+                        rect.y,
+                        counts_x(rect, counts).saturating_sub(rect.x + NAME_X + 1),
                         &label,
                         Style::default()
                             .fg(palette.subtext)
@@ -757,7 +771,17 @@ pub fn render(
                             palette.accent,
                         )
                     } else {
-                        (Style::default().fg(palette.detail), palette.text)
+                        // The number takes the session's most urgent status color, as in the status bar.
+                        let color = match session.status {
+                            Some(status @ (Status::Awaiting | Status::Working | Status::Done)) => {
+                                palette.status(status)
+                            }
+                            _ => palette.detail,
+                        };
+                        (
+                            Style::default().fg(color).add_modifier(Modifier::BOLD),
+                            palette.text,
+                        )
                     };
                     put(buf, rect.x, rect.y, 2, &number, number_style);
                     let room = counts_x(rect, counts).saturating_sub(rect.x + NAME_X + 1);
@@ -993,14 +1017,15 @@ fn render_prompt(buf: &mut Buffer, area: Rect, query: Option<&str>, palette: &Pa
     const HINT: &str = "sessions, agents, directories";
     let Some(query) = query else {
         let dim = Style::default().fg(palette.overlay);
-        let x = put(buf, area.x + 1, area.y, 3, &format!("{SEARCH_ICON} "), dim);
+        let key = Style::default().fg(palette.accent);
+        let x = put(buf, area.x + 1, area.y, 3, &format!("{SEARCH_ICON} "), key);
         let x = put(
             buf,
             x + 1,
             area.y,
             area.right().saturating_sub(x + 2),
             "/",
-            dim.add_modifier(Modifier::BOLD),
+            key.add_modifier(Modifier::BOLD),
         );
         put(
             buf,
@@ -1328,19 +1353,28 @@ fn render_agent(
     if rect.height > 1 {
         // Rows outside their session block name the session.
         let mut detail = if session {
-            format!("{PANE_ICON} {}:{}", agent.session, agent.location())
+            format!("{}:{}", agent.session, agent.location())
         } else {
-            format!("{PANE_ICON} {}", agent.location())
+            agent.location()
         };
         // The age column skips quiet agents, so the selection keeps their age here.
         if !active && !age.is_empty() {
             detail = format!("{detail} · {} {age}", status_text(agent.status));
         }
-        put(
+        let y = rect.y + 1;
+        let x = put(
             buf,
             rect.x + TITLE_X,
-            rect.y + 1,
-            rect.width.saturating_sub(TITLE_X + 1),
+            y,
+            2,
+            PANE_ICON,
+            Style::default().fg(palette.accent),
+        );
+        put(
+            buf,
+            x + 1,
+            y,
+            rect.right().saturating_sub(x + 2),
             &detail,
             Style::default().fg(palette.detail),
         );
@@ -1586,6 +1620,51 @@ mod tests {
                 Item::Agent("%9".into()),
                 Item::Session("empty".into()),
             ]
+        );
+    }
+
+    #[test]
+    fn colors_mark_attention_session_status_and_keys() {
+        let mut snapshot = snapshot();
+        let mut other = snapshot.agents[0].clone();
+        other.pane_id = "%9".into();
+        other.session = "notes".into();
+        other.focused = false;
+        snapshot.agents.push(other);
+        snapshot.sessions[1].status = Some(Status::Awaiting);
+        let area = Rect::new(0, 0, 40, 16);
+        let palette = Palette::from_theme(&RadarConfig::default());
+        let mut state = ViewState {
+            expand: Expand::Sessions,
+            ..ViewState::default()
+        };
+        let mut buf = Buffer::empty(area);
+        render(area, &mut buf, &snapshot, &mut state, &palette);
+        let text = lines(&buf);
+        let row = |prefix: &str| {
+            text.iter()
+                .position(|line| line.starts_with(prefix))
+                .unwrap_or_else(|| panic!("no {prefix:?}: {text:#?}")) as u16
+        };
+
+        assert_eq!(buf[(1, 0)].fg, palette.accent, "the find icon");
+        assert_eq!(buf[(4, 0)].symbol(), "/");
+        assert_eq!(buf[(4, 0)].fg, palette.accent, "the / key");
+        assert_eq!(buf[(1, row(" needs attention"))].fg, palette.awaiting);
+        assert_eq!(
+            buf[(TITLE_X, row("       \u{f489} notes"))].fg,
+            palette.accent
+        );
+        assert_eq!(buf[(1, row(" \u{f0140}"))].fg, palette.accent);
+        assert_eq!(
+            buf[(1, row(" 2  notes"))].fg,
+            palette.awaiting,
+            "the session number"
+        );
+        assert_eq!(
+            buf[(1, row(" 1  api"))].fg,
+            palette.accent,
+            "the current session"
         );
     }
 

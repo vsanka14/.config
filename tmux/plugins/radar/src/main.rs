@@ -19,7 +19,7 @@ enum Command {
 }
 
 const USAGE: &str = "usage: radar [command]
-  (no command)                       search sessions and project folders; attaches when outside tmux
+  (no command)                       open the panel; outside tmux, find mode, then attach
   list                               print the detected agents
   notifications                      print the agents that need attention, one per line
   ack PANE_ID                        mark the done agent in PANE_ID as seen
@@ -158,7 +158,7 @@ fn env_from_tmux_options(tmux: &str) {
     }
 }
 
-/// Plain `radar`: inside tmux, press the search key for this client. Outside tmux, start the server (it loads
+/// Plain `radar`: inside tmux, press the panel key for this client. Outside tmux, start the server (it loads
 /// tmux.conf), keep it alive with no sessions, and show the search here. The panel attaches to the selection.
 fn search(tmux: &str) -> Result<(), String> {
     let run = |args: &[&str]| {
@@ -168,9 +168,13 @@ fn search(tmux: &str) -> Result<(), String> {
             .map_err(|error| format!("cannot run {tmux}: {error}"))
     };
     if env::var_os("TMUX").is_some() {
-        let key = run(&["display-message", "-p", "#{@radar-search-key}"])?;
+        let key = run(&["display-message", "-p", "#{@radar-panel-key}"])?;
         let key = String::from_utf8_lossy(&key.stdout).trim().to_owned();
-        let sent = run(&["send-keys", "-K", if key.is_empty() { "M-s" } else { &key }])?;
+        let sent = run(&[
+            "send-keys",
+            "-K",
+            if key.is_empty() { "M-Space" } else { &key },
+        ])?;
         return if sent.status.success() {
             Ok(())
         } else {

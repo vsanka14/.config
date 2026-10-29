@@ -76,19 +76,13 @@ tmux set-hook -g 'session-created[90]' "$refresh_hook"
 tmux set-hook -g 'session-closed[90]' "$refresh_hook"
 tmux set-hook -g 'session-renamed[90]' "$refresh_hook"
 
-# One floating panel on the left: the current session first, other sessions on demand.
-# The search key opens the same panel in find mode: sessions, agents, and project folders.
+# One floating panel on the left: the current session first, other sessions on demand. `/` finds sessions, agents,
+# and project folders.
 panel_key=$(option @radar-panel-key 'M-Space')
-search_key=$(option @radar-search-key 'M-s')
 panel_width=$(option @radar-panel-width '60')
-# panel KEY SEARCH
-panel() {
-  tmux bind-key -n "$1" display-popup -E -b rounded -x 0 -y 0 -w "$panel_width" -h 100% \
-    -S 'fg=#3b4261' -T '#[fg=#7aa2f7,bold] 󰚩 radar ' -e 'RADAR_PANE=#{pane_id}' -e "RADAR_SEARCH=$2" \
-    "$engine_command panel"
-}
-panel "$panel_key" 0
-[ -n "$search_key" ] && panel "$search_key" 1
+[ -n "$panel_key" ] && tmux bind-key -n "$panel_key" display-popup -E -b rounded -x 0 -y 0 -w "$panel_width" \
+  -h 100% -S 'fg=#3b4261' -T '#[fg=#7aa2f7,bold] 󰚩 radar ' -e 'RADAR_PANE=#{pane_id}' -e 'RADAR_SEARCH=0' \
+  "$engine_command panel"
 
 # Bind KEY in the root table. tmux reads a trailing ';' in any argument as a command separator, so escape it.
 bind_root() {
