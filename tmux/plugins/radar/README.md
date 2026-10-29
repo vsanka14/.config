@@ -47,7 +47,7 @@ list, and `M-s` starts in find mode. `/` in the list also starts find mode.
 | `o` / `O`       | Show more or fewer other sessions               |
 | `a` `w` `d` `i` | Filter: awaiting, working, done, idle           |
 | `s`             | Sort by priority, or group by session           |
-| `/`             | Find mode: sessions, agents, and folders        |
+| `/`             | Find mode: sessions, agents, and directories    |
 | `?`             | Show all keys                                   |
 | `z`             | Zen view (hides branch, rule, hints)            |
 | `r` / `q` `Esc` | Rescan / close                                  |
@@ -67,7 +67,7 @@ accent icon and a cursor, so letters are text.
 
 | Key                   | Action                                                   |
 | --------------------- | -------------------------------------------------------- |
-| Type                  | Find sessions, agents, and folders (fuzzy, as fzf)       |
+| Type                  | Find sessions, agents, and directories (fuzzy, as fzf)   |
 | `Enter`               | Go to session or agent, or make the folder session       |
 | `Tab`                 | Show or hide the agents under the sessions               |
 | `Ctrl-x`              | Kill the selected session                                |
@@ -78,9 +78,9 @@ accent icon and a cursor, so letters are text.
 
 Sessions and agents are in one ranking, best match first, and the matched letters are colored. The results are a tree,
 as in the list: a session whose name matches shows all its agents, and other sessions show only their matching agents.
-The best match takes the selection. Folders show under **folders** after you type, or at once when no session exists.
-A folder shows its parent path, cut at the left when the panel is too narrow. When zoxide is installed, the folders
-that you use most come first: zoxide orders the folders before you type and breaks ties between equal matches.
+The best match takes the selection. Folders show under **directories** after you type, or at once when no session
+exists. A folder shows its parent path, cut at the left when the panel is too narrow. When zoxide is installed, the
+folders that you use most come first: zoxide orders the folders before you type and breaks ties between equal matches.
 
 ## Status
 

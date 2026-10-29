@@ -489,7 +489,7 @@ fn search_rows<'a>(
         let hits = fuzzy::rank(query, &labels);
         if !hits.is_empty() && !rows.is_empty() {
             rows.push(Row::Gap);
-            rows.push(Row::Header("folders"));
+            rows.push(Row::Header("directories"));
         }
         for hit in hits {
             let project = folders[hit.index];
@@ -906,7 +906,7 @@ fn render_help(buf: &mut Buffer, area: Rect, palette: &Palette) {
         ("o O", "more or fewer other sessions"),
         ("a w d i", "filter: awaiting, working, done, idle"),
         ("s", "sort by priority or by session"),
-        ("/", "find sessions, agents, folders"),
+        ("/", "find sessions, agents, directories"),
         ("z", "zen view"),
         ("r", "rescan"),
         ("q esc", "close"),
@@ -990,7 +990,7 @@ fn render_filter(
 /// The find line. In find mode: an accent icon, the query, and a cursor; while the query is empty, a hint.
 /// In the list (`query` is `None`): the same line, dim, without a cursor, so letters are keys and not text.
 fn render_prompt(buf: &mut Buffer, area: Rect, query: Option<&str>, palette: &Palette) {
-    const HINT: &str = "sessions, agents, folders";
+    const HINT: &str = "sessions, agents, directories";
     let Some(query) = query else {
         let dim = Style::default().fg(palette.overlay);
         let x = put(buf, area.x + 1, area.y, 3, &format!("{SEARCH_ICON} "), dim);
@@ -1445,10 +1445,7 @@ mod tests {
         assert!(text[5].ends_with("\u{f03e6}         2m"), "{text:?}");
         assert_eq!(text[6], "");
         assert_eq!(text[7], " \u{f0142}  1 other session");
-        assert!(
-            text[0].contains("/ find sessions, agents, folders"),
-            "{text:?}"
-        );
+        assert!(text[0].contains("/ find sessions, agents"), "{text:?}");
         assert!(text[2].starts_with(" #  session"));
         assert!(text[2].ends_with("status   age"), "{text:?}");
         // Statuses and ages line up under their headers.
