@@ -257,10 +257,11 @@ impl Row<'_> {
     }
 }
 
+/// Count order: attention order, as `M-a` visits agents. Idle is last and shows no number.
 const COUNTED: [Status; 4] = [
     Status::Awaiting,
-    Status::Working,
     Status::Done,
+    Status::Working,
     Status::Idle,
 ];
 
@@ -1015,16 +1016,38 @@ fn render_prompt(
     }
 }
 
-fn counts_width(counts: &[usize; 4]) -> u16 {
-    counts
+/// The count segments to draw: one for each active status, or one bare idle glyph when every agent is idle.
+fn count_segments(counts: &[usize; 4]) -> Vec<(Status, Option<usize>)> {
+    let active: Vec<_> = COUNTED
         .iter()
-        .filter(|count| **count > 0)
-        .map(|count| count.to_string().width() as u16 + 3)
+        .zip(counts)
+        .filter(|(status, count)| **status != Status::Idle && **count > 0)
+        .map(|(status, count)| (*status, Some(*count)))
+        .collect();
+    let idle = counts[COUNTED.len() - 1];
+    if active.is_empty() && idle > 0 {
+        vec![(Status::Idle, None)]
+    } else {
+        active
+    }
+}
+
+fn segment_text(status: Status, count: Option<usize>, frame: usize) -> String {
+    match count {
+        Some(count) => format!("{} {count}", status_icon(status, frame)),
+        None => status_icon(status, frame),
+    }
+}
+
+fn counts_width(counts: &[usize; 4]) -> u16 {
+    count_segments(counts)
+        .into_iter()
+        .map(|(status, count)| segment_text(status, count, 0).width() as u16 + 1)
         .sum::<u16>()
         .saturating_sub(1)
 }
 
-/// Right-aligned `●2 ⠋1 ✓3` status counts.
+/// Right-aligned `●2 ✓3 ⠋1` status counts.
 fn render_counts(
     buf: &mut Buffer,
     rect: Rect,
@@ -1033,12 +1056,9 @@ fn render_counts(
     palette: &Palette,
 ) {
     let mut x = counts_x(rect, counts);
-    for (status, count) in COUNTED.iter().zip(counts) {
-        if *count == 0 {
-            continue;
-        }
-        let text = format!("{} {count}", status_icon(*status, frame));
-        let style = icon_style(*status, palette).remove_modifier(Modifier::BOLD);
+    for (status, count) in count_segments(counts) {
+        let text = segment_text(status, count, frame);
+        let style = icon_style(status, palette).remove_modifier(Modifier::BOLD);
         x = put(buf, x, rect.y, rect.right().saturating_sub(x), &text, style) + 1;
     }
 }
@@ -1129,14 +1149,21 @@ fn render_agent(
     let (status_x, age_x) = columns(rect);
 
     let age = crate::render::age(now, agent.since);
-    put(
-        buf,
-        age_x + AGE_W.saturating_sub(age.width() as u16),
-        rect.y,
-        AGE_W,
-        &age,
-        Style::default().fg(palette.detail),
+    // Only an active age tells the user something: how long an agent waits, works, or has been done.
+    let active = matches!(
+        agent.status,
+        Status::Awaiting | Status::Working | Status::Done
     );
+    if active {
+        put(
+            buf,
+            age_x + AGE_W.saturating_sub(age.width() as u16),
+            rect.y,
+            AGE_W,
+            &age,
+            Style::default().fg(palette.status(agent.status)),
+        );
+    }
     // The status shows as its icon in the status column.
     put(
         buf,
@@ -1183,11 +1210,15 @@ fn render_agent(
     }
     if rect.height > 1 {
         // Rows outside their session block name the session.
-        let detail = if session {
+        let mut detail = if session {
             format!("{PANE_ICON} {}:{}", agent.session, agent.location())
         } else {
             format!("{PANE_ICON} {}", agent.location())
         };
+        // The age column skips quiet agents, so the selection keeps their age here.
+        if !active && !age.is_empty() {
+            detail = format!("{detail} · {} {age}", status_text(agent.status));
+        }
         put(
             buf,
             rect.x + TITLE_X,
@@ -1331,6 +1362,46 @@ mod tests {
         assert!(title.modifier.contains(Modifier::ITALIC));
         let (status_x, _) = columns(area);
         assert_eq!(buf[(status_x, 3)].fg, palette.subtext);
+    }
+
+    #[test]
+    fn only_active_agents_show_an_age_and_the_selection_keeps_the_idle_age() {
+        let mut snapshot = snapshot();
+        snapshot.agents[0].status = Status::Idle;
+        let area = Rect::new(0, 0, 40, 16);
+        let palette = Palette::from_theme(&RadarConfig::default());
+        let mut state = ViewState::default();
+        let mut buf = Buffer::empty(area);
+        render(area, &mut buf, &snapshot, &mut state, &palette);
+        assert!(lines(&buf)[3].ends_with('\u{f0594}'), "{:?}", lines(&buf));
+
+        state.focused = true;
+        state.selected = Some(Item::Agent("%1".into()));
+        let mut buf = Buffer::empty(area);
+        render(area, &mut buf, &snapshot, &mut state, &palette);
+        assert_eq!(lines(&buf)[4], "▌      \u{f489} 1.2 · idle 2m");
+
+        snapshot.agents[0].status = Status::Awaiting;
+        let mut buf = Buffer::empty(area);
+        render(area, &mut buf, &snapshot, &mut state, &palette);
+        let (_, age_x) = columns(area);
+        assert_eq!(buf[(age_x + 1, 3)].fg, palette.awaiting);
+        assert_eq!(lines(&buf)[4], "▌      \u{f489} 1.2");
+    }
+
+    #[test]
+    fn counts_skip_idle_and_follow_attention_order() {
+        assert_eq!(
+            count_segments(&[1, 2, 3, 4]),
+            vec![
+                (Status::Awaiting, Some(1)),
+                (Status::Done, Some(2)),
+                (Status::Working, Some(3)),
+            ]
+        );
+        assert_eq!(count_segments(&[0, 0, 0, 3]), vec![(Status::Idle, None)]);
+        assert!(count_segments(&[0, 0, 0, 0]).is_empty());
+        assert_eq!(counts_width(&[0, 0, 0, 3]), 1);
     }
 
     #[test]
