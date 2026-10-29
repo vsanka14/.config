@@ -523,8 +523,9 @@ pub fn status_text(status: Status) -> &'static str {
     }
 }
 
-/// The icon and a styled space. Kitty draws a wide icon in two cells only when a real space follows it, and
-/// ratatui does not send a plain space onto a blank cell, so the space has the icon's style.
+/// The icon and a styled space. Kitty draws a wide icon in two cells only when a real space follows it. ratatui
+/// does not send a plain space onto a blank cell, and on a full redraw tmux erases (EL, ECH) runs of spaces that have
+/// no attribute, which leaves no character. So the space needs the icon's style, and that style must be bold.
 fn icon_cell(status: Status, frame: usize) -> String {
     format!("{} ", status_icon(status, frame))
 }
@@ -1194,9 +1195,11 @@ fn render_counts(
         let text = segment_text(status, count, frame);
         let style = icon_style(status, palette).remove_modifier(Modifier::BOLD);
         x = put(buf, x, rect.y, rect.right().saturating_sub(x), &text, style);
-        // The gap is a styled space, as in `icon_cell`.
+        // The gap is a styled, bold space, as in `icon_cell`.
         if x < rect.right() {
-            buf[(x, rect.y)].set_symbol(" ").set_style(style);
+            buf[(x, rect.y)]
+                .set_symbol(" ")
+                .set_style(style.add_modifier(Modifier::BOLD));
         }
         x += 1;
     }
@@ -1549,6 +1552,18 @@ mod tests {
     }
 
     #[test]
+    fn a_bold_space_follows_a_count_icon_so_tmux_does_not_erase_it() {
+        let rect = Rect::new(0, 0, 30, 1);
+        let mut buf = Buffer::empty(rect);
+        let palette = Palette::from_theme(&RadarConfig::default());
+        render_counts(&mut buf, rect, &[0, 0, 0, 3], 0, &palette);
+        let x = counts_x(rect, &[0, 0, 0, 3]);
+        assert_eq!(buf[(x, 0)].symbol(), Status::Idle.glyph().to_string());
+        assert_eq!(buf[(x + 1, 0)].symbol(), " ");
+        assert!(buf[(x + 1, 0)].modifier.contains(Modifier::BOLD));
+    }
+
+    #[test]
     fn expanding_shows_other_sessions_then_their_agents() {
         let mut snapshot = snapshot();
         let mut other = snapshot.agents[0].clone();
@@ -1661,6 +1676,7 @@ mod tests {
             buf[(status_x, agent)].fg,
             "a styled space after the icon, so kitty draws it in two cells"
         );
+        assert!(buf[(status_x + 1, agent)].modifier.contains(Modifier::BOLD));
     }
 
     #[test]
