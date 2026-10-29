@@ -301,9 +301,9 @@ for each session, so a session switch starts no process. The numbers hide when y
 <div class="mock">
   <div class="title">radar</div>
   <div class="row"> <span style="color:#7aa2f7">󰍉</span> cm▏</div>
-  <div class="row sel"><span style="color:#565f89">1</span>  <span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-web   <span style="color:#f7768e">●1</span></div>
+  <div class="row sel"><span style="color:#f7768e">1</span>  <span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-web   <span style="color:#f7768e">●1</span></div>
   <div class="row">    ╰─ Conversion goal ESO           <span style="color:#f7768e">● 14m</span></div>
-  <div class="row"><span style="color:#565f89">2</span>  <span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-api   <span style="color:#a9b1d6">☾</span></div>
+  <div class="row"><span style="color:#737aa2">2</span>  <span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-api   <span style="color:#7aa2f7">☾</span></div>
   <div class="row"> </div>
   <div class="row"> <span style="color:#a9b1d6">directories</span></div>
   <div class="row"><span style="color:#7aa2f7"> 󰉖</span>  <span style="color:#3b4261">~/code/</span><span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-cli</div>
@@ -342,10 +342,11 @@ takes the selection.</p>
 <div class="mock" style="max-width:460px">
   <div class="title">radar</div>
   <div class="row"> <span style="color:#3b4261">󰍉 / find sessions, agents, directories</span></div>
-  <div class="row sel"><span style="color:#9ece6a">1</span>  <span style="color:#9ece6a">_config</span>                    <span style="color:#e0af68">⠋1</span></div>
-  <div class="row">   <span style="color:#e0af68">⠋</span> fix radar keys          <span style="color:#565f89">2m</span></div>
-  <div class="row">   <span style="color:#565f89">○</span> write docs              <span style="color:#565f89">1h</span></div>
-  <div class="row"><span style="color:#565f89">▸ 3 other sessions </span><span style="color:#f7768e">●1</span> <span style="color:#3fb950">✓1</span></div>
+  <div class="row"><span style="color:#565f89"> #  session · agent</span></div>
+  <div class="row"><span style="color:#7dcfff">1</span>  <span style="color:#7dcfff">_config</span>  <span style="color:#565f89">current</span>      <span style="color:#e0af68">⠋1</span> <span style="color:#7aa2f7">☾</span></div>
+  <div class="row sel">    ├─ fix radar keys          <span style="color:#e0af68">2m ⠋</span></div>
+  <div class="row">    ╰─ write docs                   <span style="color:#7aa2f7">☾</span></div>
+  <div class="row"><span style="color:#7dcfff"> ›</span>  3 other sessions        <span style="color:#f7768e">●1</span> <span style="color:#3fb950">✓1</span></div>
 </div>
 <p class="anno">Left edge, full height, 60 columns. The current session first; the other sessions fold into one
 line with their counts, and <kbd>o</kbd> lists them with their numbers.</p>
@@ -403,16 +404,16 @@ ones go at the end.</div>
     turn or a tool.</p></div>
   <div class="card"><h4><span class="dot" style="background:#3fb950"></span>done</h4><p>The turn finished and you
     did not look at the pane yet.</p></div>
-  <div class="card"><h4><span class="dot" style="background:#565f89"></span>idle</h4><p>Nothing to do. The
-    current session shows idle as light green.</p></div>
+  <div class="card"><h4><span class="dot" style="background:#7aa2f7"></span>idle</h4><p>Nothing to do. Blue in
+    the panel. In the status bar, idle is grey and the current session is light green.</p></div>
 </div>
 <div class="fig">
 <svg viewBox="0 0 1060 290">
   <defs><marker id="e" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
     <path d="M0,0 L10,5 L0,10z" fill="#a9b1d6"/></marker></defs>
   <g font-size="13" font-weight="700" text-anchor="middle">
-  <rect x="40" y="105" width="140" height="50" rx="25" fill="#1f2335" stroke="#565f89" stroke-width="2"/>
-  <text x="110" y="135" fill="#565f89">idle</text>
+  <rect x="40" y="105" width="140" height="50" rx="25" fill="#1f2335" stroke="#7aa2f7" stroke-width="2"/>
+  <text x="110" y="135" fill="#7aa2f7">idle</text>
   <rect x="380" y="105" width="160" height="50" rx="25" fill="#1f2335" stroke="#e0af68" stroke-width="2"/>
   <text x="460" y="135" fill="#e0af68">working</text>
   <rect x="740" y="20" width="160" height="50" rx="25" fill="#1f2335" stroke="#f7768e" stroke-width="2"/>
@@ -601,7 +602,7 @@ bind the key.</p>
   <text x="394" y="238" fill="#a9b1d6">projects.rs</text><text x="500" y="238" fill="#565f89">folders</text>
   <text x="394" y="260" fill="#a9b1d6">cycle.rs</text><text x="500" y="260" fill="#565f89">agent keys</text>
   <text x="394" y="282" fill="#a9b1d6">session.rs</text><text x="500" y="282" fill="#565f89">session keys</text>
-  <text x="394" y="304" fill="#a9b1d6">poke.rs · git.rs</text>
+  <text x="394" y="304" fill="#a9b1d6">poke.rs</text><text x="500" y="304" fill="#565f89">refresh signal</text>
 
   <rect x="740" y="100" width="300" height="210" rx="10" fill="#16161e" stroke="#e0af68"/>
   <text x="754" y="124" fill="#e0af68" font-weight="700">I/O edge</text>

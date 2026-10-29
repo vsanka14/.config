@@ -86,12 +86,12 @@ folders that you use most come first: zoxide orders the folders before you type 
 
 ## Status
 
-| Color  | Status   | Meaning                                    |
-| ------ | -------- | ------------------------------------------ |
-| Red    | awaiting | A dialog or permission waits for you       |
-| Yellow | working  | The agent runs a turn                      |
-| Green  | done     | The turn finished and you did not look yet |
-| Grey   | idle     | Nothing to do                              |
+| Color  | Status   | Meaning                                                        |
+| ------ | -------- | -------------------------------------------------------------- |
+| Red    | awaiting | A dialog or permission waits for you                           |
+| Yellow | working  | The agent runs a turn                                          |
+| Green  | done     | The turn finished and you did not look yet                     |
+| Blue   | idle     | Nothing to do (status bar: grey, current session light green) |
 
 A session shows its most urgent status: awaiting, then done, then working. Done stays until you go to the pane.
 Numbers show only when there are two or more sessions.
