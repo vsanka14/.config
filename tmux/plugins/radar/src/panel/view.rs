@@ -1,6 +1,6 @@
 use super::fuzzy;
 use super::model::{self, AgentEntry, Filter, SessionEntry, Snapshot, Sort};
-use super::projects::{self, Project};
+use super::projects::Project;
 use crate::{RadarConfig, Status};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -168,24 +168,21 @@ impl Expand {
     }
 }
 
-/// Which agents search lists below each session.
+/// Which agents find mode lists below each session.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SearchAgents {
-    /// No agents. A session still shows when one of its agents matches.
+    /// A tree, as in the list: every agent of a session whose name matches, else only the matching agents.
     #[default]
+    Tree,
+    /// No agents. A session still shows when one of its agents matches.
     None,
-    /// Only the matching agents.
-    Matching,
-    /// Every agent of each listed session.
-    All,
 }
 
 impl SearchAgents {
     pub const fn next(self) -> Self {
         match self {
-            Self::None => Self::Matching,
-            Self::Matching => Self::All,
-            Self::All => Self::None,
+            Self::Tree => Self::None,
+            Self::None => Self::Tree,
         }
     }
 }
@@ -196,10 +193,10 @@ pub struct ViewState {
     pub filter: Filter,
     pub expand: Expand,
     pub selected: Option<Item>,
-    /// The search query while search mode is on.
+    /// The search query while find mode is on.
     pub search: Option<String>,
-    /// The search lists only agents, best fuzzy match first, instead of sessions and projects.
-    pub agent_search: bool,
+    /// The panel opened in find mode, so Escape closes it instead of going back to the list.
+    pub search_only: bool,
     /// The panel has keyboard focus.
     pub focused: bool,
     /// Hide the branch, the rule, and the key hints.
@@ -221,16 +218,17 @@ enum Row<'a> {
     Agent(&'a AgentEntry),
     /// An agent of another session that awaits the user or is done, with its session.
     Attention(&'a AgentEntry),
-    /// An agent search result and the matched characters of its title.
+    /// An agent in find mode, in the tree of its session, and the matched characters of its title.
     Found(&'a AgentEntry, Vec<usize>),
     /// A section title.
     Header(&'static str),
     Note(&'static str),
     Gap,
     Others(usize, [usize; 4]),
-    Session(&'a SessionEntry, [usize; 4]),
+    /// A session, its counts, and the characters of its name that find mode matched.
+    Session(&'a SessionEntry, [usize; 4], Vec<usize>),
     Quiet(usize),
-    Project(&'a Project),
+    Project(&'a Project, Vec<usize>),
     /// The current session's git branch, below its row.
     Branch(&'a str),
 }
@@ -238,8 +236,12 @@ enum Row<'a> {
 impl Row<'_> {
     fn height(&self, selected: Option<&Item>) -> u16 {
         match self {
-            Row::Attention(_) | Row::Found(..) => 2,
-            Row::Agent(_) if selected.is_some() && self.item().as_ref() == selected => 2,
+            Row::Attention(_) => 2,
+            Row::Agent(_) | Row::Found(..)
+                if selected.is_some() && self.item().as_ref() == selected =>
+            {
+                2
+            }
             _ => 1,
         }
     }
@@ -250,8 +252,8 @@ impl Row<'_> {
                 Some(Item::Agent(agent.pane_id.clone()))
             }
             Row::Others(..) => Some(Item::Others),
-            Row::Session(session, _) => Some(Item::Session(session.name.clone())),
-            Row::Project(project) => Some(Item::Project(project.dir.clone())),
+            Row::Session(session, ..) => Some(Item::Session(session.name.clone())),
+            Row::Project(project, _) => Some(Item::Project(project.dir.clone())),
             _ => None,
         }
     }
@@ -292,7 +294,11 @@ fn push_block<'a>(
         .copied()
         .filter(|agent| agent.session == session.name)
         .collect();
-    rows.push(Row::Session(session, counts(own.iter().copied())));
+    rows.push(Row::Session(
+        session,
+        counts(own.iter().copied()),
+        Vec::new(),
+    ));
     if let Some(name) = session.branch.as_deref().filter(|_| branch) {
         rows.push(Row::Branch(name));
     }
@@ -303,10 +309,7 @@ fn push_block<'a>(
 /// With a filter, every session that has a matching agent, with its agents.
 fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
     if let Some(query) = &state.search {
-        if state.agent_search {
-            return agent_search_rows(snapshot, query, state.sort);
-        }
-        return search_rows(snapshot, query, state.search_agents);
+        return search_rows(snapshot, query, state.search_agents).0;
     }
     let visible = snapshot.visible_agents(state.sort, state.filter);
     let current = snapshot.current_session();
@@ -389,7 +392,7 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
                 .iter()
                 .copied()
                 .filter(|agent| agent.session == session.name);
-            rows.push(Row::Session(session, counts(own)));
+            rows.push(Row::Session(session, counts(own), Vec::new()));
         }
     }
     if quiet > 0 && state.expand == Expand::Sessions && current.is_some() {
@@ -398,74 +401,112 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
     rows
 }
 
-/// Search mode: every matching session in creation order, with the agents that `shown` asks for, then project
-/// folders without a session.
-fn search_rows<'a>(snapshot: &'a Snapshot, query: &str, shown: SearchAgents) -> Vec<Row<'a>> {
-    let mut rows = Vec::new();
+/// Find mode: sessions and agents in one fuzzy ranking, then project folders without a session. Each session
+/// shows at the rank of its best match, in a tree as in the list. Also gives the best match, which takes the
+/// selection.
+fn search_rows<'a>(
+    snapshot: &'a Snapshot,
+    query: &str,
+    shown: SearchAgents,
+) -> (Vec<Row<'a>>, Option<Item>) {
     let typed = !query.trim().is_empty();
-    for session in &snapshot.sessions {
-        let agents = || snapshot.agents.iter().filter(|a| a.session == session.name);
-        let agent_hit = typed && agents().any(|a| projects::matches(query, &a.title));
-        if !agent_hit && !projects::matches(query, &session.name) {
-            continue;
+    let sessions = &snapshot.sessions;
+    let mut entries: Vec<(&str, String)> = sessions
+        .iter()
+        .map(|session| {
+            let branch = session.branch.clone().unwrap_or_default();
+            (session.name.as_str(), branch)
+        })
+        .collect();
+    entries.extend(
+        snapshot
+            .agents
+            .iter()
+            .map(|agent| (agent.title.as_str(), String::new())),
+    );
+    let mut session_marks: Vec<Option<Vec<usize>>> = vec![None; sessions.len()];
+    let mut agent_marks: Vec<Option<Vec<usize>>> = vec![None; snapshot.agents.len()];
+    let mut order: Vec<usize> = Vec::new();
+    let mut best = None;
+    for hit in fuzzy::rank(query, &entries) {
+        let session = if hit.index < sessions.len() {
+            best.get_or_insert_with(|| Item::Session(sessions[hit.index].name.clone()));
+            session_marks[hit.index] = Some(hit.marks);
+            Some(hit.index)
+        } else {
+            let index = hit.index - sessions.len();
+            let agent = &snapshot.agents[index];
+            agent_marks[index] = Some(hit.marks);
+            let session = sessions.iter().position(|s| s.name == agent.session);
+            if let Some(found) = session {
+                best.get_or_insert_with(|| match shown {
+                    SearchAgents::Tree => Item::Agent(agent.pane_id.clone()),
+                    SearchAgents::None => Item::Session(sessions[found].name.clone()),
+                });
+            }
+            session
+        };
+        if let Some(session) = session.filter(|session| !order.contains(session)) {
+            order.push(session);
         }
-        rows.push(Row::Session(session, counts(agents())));
-        match shown {
-            SearchAgents::None => {}
-            SearchAgents::Matching if typed => rows.extend(
-                agents()
-                    .filter(|a| projects::matches(query, &a.title))
-                    .map(Row::Agent),
-            ),
-            SearchAgents::Matching => {}
-            SearchAgents::All => rows.extend(agents().map(Row::Agent)),
+    }
+
+    let mut rows = Vec::new();
+    for index in order {
+        let session = &sessions[index];
+        let own = || {
+            snapshot
+                .agents
+                .iter()
+                .enumerate()
+                .filter(|(_, agent)| agent.session == session.name)
+        };
+        let name_hit = session_marks[index].is_some();
+        rows.push(Row::Session(
+            session,
+            counts(own().map(|(_, agent)| agent)),
+            session_marks[index].clone().unwrap_or_default(),
+        ));
+        if shown == SearchAgents::Tree {
+            rows.extend(own().filter_map(|(at, agent)| {
+                let marks = agent_marks[at].clone();
+                (name_hit || marks.is_some()).then(|| Row::Found(agent, marks.unwrap_or_default()))
+            }));
         }
     }
     // Folders join the list only after the user types, as in a launcher. With no sessions, such as when `radar`
     // starts tmux, the folders are the only choices, so they show at once.
-    if typed || snapshot.sessions.is_empty() {
-        rows.extend(
-            snapshot
-                .projects
-                .iter()
-                .filter(|project| projects::matches(query, &project.label))
-                .filter(|project| !snapshot.sessions.iter().any(|s| s.name == project.session))
-                .map(Row::Project),
-        );
+    if typed || sessions.is_empty() {
+        let folders: Vec<&Project> = snapshot
+            .projects
+            .iter()
+            .filter(|project| !sessions.iter().any(|s| s.name == project.session))
+            .collect();
+        let labels: Vec<(&str, String)> = folders
+            .iter()
+            .map(|project| (project.label.as_str(), String::new()))
+            .collect();
+        let hits = fuzzy::rank(query, &labels);
+        if !hits.is_empty() && !rows.is_empty() {
+            rows.push(Row::Gap);
+            rows.push(Row::Header("folders"));
+        }
+        for hit in hits {
+            let project = folders[hit.index];
+            best.get_or_insert_with(|| Item::Project(project.dir.clone()));
+            rows.push(Row::Project(project, hit.marks));
+        }
     }
     if rows.is_empty() {
         rows.push(Row::Note(" no matches"));
     }
-    rows
+    (rows, best)
 }
 
-/// Agent search: the agents of every session whose title, session, or branch matches, best match first.
-fn agent_search_rows<'a>(snapshot: &'a Snapshot, query: &str, sort: Sort) -> Vec<Row<'a>> {
-    let agents = snapshot.visible_agents(sort, Filter::All);
-    let entries: Vec<_> = agents
-        .iter()
-        .map(|agent| {
-            let branch = snapshot
-                .sessions
-                .iter()
-                .find(|session| session.name == agent.session)
-                .and_then(|session| session.branch.as_deref())
-                .unwrap_or_default();
-            (agent.title.as_str(), format!("{} {branch}", agent.session))
-        })
-        .collect();
-    let mut rows: Vec<_> = fuzzy::rank(query, &entries)
-        .into_iter()
-        .map(|hit| Row::Found(agents[hit.index], hit.marks))
-        .collect();
-    if rows.is_empty() {
-        rows.push(Row::Note(if agents.is_empty() {
-            " no agents"
-        } else {
-            " no matching agents"
-        }));
-    }
-    rows
+/// The best match of the find query, which takes the selection as the user types.
+pub fn best_match(snapshot: &Snapshot, state: &ViewState) -> Option<Item> {
+    let query = state.search.as_deref()?;
+    search_rows(snapshot, query, state.search_agents).1
 }
 
 /// Keyboard order: the rows that can take the selection, top to bottom.
@@ -532,20 +573,16 @@ pub fn render(
 
     let zen = state.zen;
     let header = if let Some(query) = &state.search {
-        // The M-s popup shows the search icon in its border title, so only agent search draws it here.
-        let (hint, icon) = if state.agent_search {
-            ("agents", true)
-        } else {
-            ("sessions, agents, projects", false)
-        };
-        render_prompt(buf, area, query, hint, icon, palette);
+        render_prompt(buf, area, Some(query), palette);
         true
     } else if let Some(status) = state.filter.status() {
         let count = snapshot.visible_agents(state.sort, state.filter).len();
         render_filter(buf, area, status, count, frame, palette);
         true
     } else {
-        false
+        // A dim find line, also in zen, so the user always sees which mode the panel is in.
+        render_prompt(buf, area, None, palette);
+        true
     };
     if header && !zen {
         put(
@@ -618,12 +655,14 @@ pub fn render(
                         rect,
                         agent,
                         Some(marks),
-                        true,
+                        false,
                         snapshot.now,
                         frame,
                         background(&item, agent.focused),
                         palette,
                     );
+                    let last = !matches!(rows.get(index + 1), Some(Row::Found(..)));
+                    render_guide(buf, rect, last, palette);
                 }
                 Row::Attention(agent) => {
                     let item = Item::Agent(agent.pane_id.clone());
@@ -699,7 +738,7 @@ pub fn render(
                     );
                     render_counts(buf, rect, counts, frame, palette);
                 }
-                Row::Session(session, counts) => {
+                Row::Session(session, counts, marks) => {
                     let item = Item::Session(session.name.clone());
                     if let Some(color) = background(&item, false) {
                         buf.set_style(rect, Style::default().bg(color));
@@ -730,6 +769,8 @@ pub fn render(
                         &session.name,
                         Style::default().fg(name_color).add_modifier(Modifier::BOLD),
                     );
+                    let name = (rect.x + NAME_X, end, room);
+                    paint_marks(buf, rect.y, name, &session.name, marks, palette.highlight);
                     let tag = "current";
                     if session.current && end + 2 + tag.width() as u16 <= rect.x + NAME_X + room {
                         put(
@@ -743,7 +784,7 @@ pub fn render(
                     }
                     render_counts(buf, rect, counts, frame, palette);
                 }
-                Row::Project(project) => {
+                Row::Project(project, marks) => {
                     let item = Item::Project(project.dir.clone());
                     if let Some(color) = background(&item, false) {
                         buf.set_style(rect, Style::default().bg(color));
@@ -756,14 +797,7 @@ pub fn render(
                         PROJECT_ICON,
                         Style::default().fg(palette.branch),
                     );
-                    put(
-                        buf,
-                        rect.x + NAME_X,
-                        rect.y,
-                        rect.width.saturating_sub(NAME_X + 1),
-                        &project.label,
-                        Style::default().fg(palette.detail),
-                    );
+                    render_folder(buf, rect, project, marks, palette);
                 }
                 Row::Quiet(count) => {
                     put(
@@ -805,19 +839,19 @@ pub fn render(
         } else {
             "more"
         };
-        let hints: &[(&str, &str)] = if state.agent_search && state.search.is_some() {
-            &[("↵", "jump"), ("esc", "back")]
-        } else if state.search.is_some() {
+        let escape = if state.search_only { "close" } else { "back" };
+        let hints: &[(&str, &str)] = if state.search.is_some() {
             &[
-                ("↵", "open"),
+                ("↵", "go"),
+                ("^j ^k", "move"),
                 ("tab", "agents"),
                 ("^x", "kill"),
-                ("esc", "back"),
+                ("esc", escape),
             ]
         } else {
             &[
                 ("↵", "jump"),
-                ("/", "search"),
+                ("/", "find"),
                 ("o", more),
                 ("a/w/d/i", "filter"),
                 ("?", "help"),
@@ -872,7 +906,7 @@ fn render_help(buf: &mut Buffer, area: Rect, palette: &Palette) {
         ("o O", "more or fewer other sessions"),
         ("a w d i", "filter: awaiting, working, done, idle"),
         ("s", "sort by priority or by session"),
-        ("/", "search agents"),
+        ("/", "find sessions, agents, folders"),
         ("z", "zen view"),
         ("r", "rescan"),
         ("q esc", "close"),
@@ -953,29 +987,41 @@ fn render_filter(
     );
 }
 
-/// The search line: an icon, the query and a cursor, or a hint while the query is empty.
-fn render_prompt(
-    buf: &mut Buffer,
-    area: Rect,
-    query: &str,
-    hint: &str,
-    icon: bool,
-    palette: &Palette,
-) {
-    let x = if icon {
+/// The find line. In find mode: an accent icon, the query, and a cursor; while the query is empty, a hint.
+/// In the list (`query` is `None`): the same line, dim, without a cursor, so letters are keys and not text.
+fn render_prompt(buf: &mut Buffer, area: Rect, query: Option<&str>, palette: &Palette) {
+    const HINT: &str = "sessions, agents, folders";
+    let Some(query) = query else {
+        let dim = Style::default().fg(palette.overlay);
+        let x = put(buf, area.x + 1, area.y, 3, &format!("{SEARCH_ICON} "), dim);
+        let x = put(
+            buf,
+            x + 1,
+            area.y,
+            area.right().saturating_sub(x + 2),
+            "/",
+            dim.add_modifier(Modifier::BOLD),
+        );
         put(
             buf,
-            area.x + 1,
+            x + 1,
             area.y,
-            3,
-            &format!("{SEARCH_ICON} "),
-            Style::default()
-                .fg(palette.accent)
-                .add_modifier(Modifier::BOLD),
-        )
-    } else {
-        area.x
+            area.right().saturating_sub(x + 2),
+            &format!("find {HINT}"),
+            dim.add_modifier(Modifier::DIM),
+        );
+        return;
     };
+    let x = put(
+        buf,
+        area.x + 1,
+        area.y,
+        3,
+        &format!("{SEARCH_ICON} "),
+        Style::default()
+            .fg(palette.accent)
+            .add_modifier(Modifier::BOLD),
+    );
     let room = area.right().saturating_sub(x + 2);
     let width = query.width() as u16;
     // Keep the end of a long query, where the user types, in view.
@@ -1010,9 +1056,85 @@ fn render_prompt(
             x + 1,
             area.y,
             area.right().saturating_sub(x + 2),
-            hint,
+            HINT,
             Style::default().fg(palette.overlay),
         );
+    }
+}
+
+/// A folder row: its parent path, dim and cut at the left when there is no room, then its name.
+fn render_folder(
+    buf: &mut Buffer,
+    rect: Rect,
+    project: &Project,
+    marks: &[usize],
+    palette: &Palette,
+) {
+    let room = rect.width.saturating_sub(NAME_X + 1);
+    let label = project.label.as_str();
+    let mut parent = project
+        .dir
+        .parent()
+        .map(|dir| dir.display().to_string())
+        .unwrap_or_default();
+    if let Some(home) = std::env::var_os("HOME").map(|home| home.to_string_lossy().into_owned()) {
+        if !home.is_empty() && parent.starts_with(&home) {
+            parent = format!("~{}", &parent[home.len()..]);
+        }
+    }
+    if !parent.ends_with('/') {
+        parent.push('/');
+    }
+    let space = (room as usize).saturating_sub(label.width());
+    let prefix = if parent.width() <= space {
+        parent
+    } else if space > 1 {
+        let tail: Vec<char> = parent.chars().rev().take(space - 1).collect();
+        format!("…{}", tail.into_iter().rev().collect::<String>())
+    } else {
+        String::new()
+    };
+    let x = put(
+        buf,
+        rect.x + NAME_X,
+        rect.y,
+        room,
+        &prefix,
+        Style::default().fg(palette.overlay),
+    );
+    let room = (rect.x + NAME_X + room).saturating_sub(x);
+    let end = put(
+        buf,
+        x,
+        rect.y,
+        room,
+        label,
+        Style::default().fg(palette.text),
+    );
+    paint_marks(buf, rect.y, (x, end, room), label, marks, palette.highlight);
+}
+
+/// Colours the marked characters of `text`, drawn from `start` and cut at `end` within `room` cells.
+fn paint_marks(
+    buf: &mut Buffer,
+    y: u16,
+    (start, end, room): (u16, u16, u16),
+    text: &str,
+    marks: &[usize],
+    color: Color,
+) {
+    // A cut text ends in an ellipsis that no mark may colour.
+    let end = end - u16::from(text.width() > room as usize);
+    let mut column = start;
+    for (index, character) in text.chars().enumerate() {
+        let cells = character.width().unwrap_or(0) as u16;
+        if column + cells > end {
+            break;
+        }
+        if marks.contains(&index) {
+            buf[(column, y)].set_fg(color);
+        }
+        column += cells;
     }
 }
 
@@ -1194,19 +1316,14 @@ fn render_agent(
     };
     let end = put(buf, x + 1, rect.y, room, title, title_style);
     if let Some(marks) = marks.filter(|_| title == agent.title) {
-        // A cut title ends in an ellipsis that no mark may colour.
-        let end = end - u16::from(agent.title.width() > room as usize);
-        let mut column = x + 1;
-        for (index, character) in agent.title.chars().enumerate() {
-            let cells = character.width().unwrap_or(0) as u16;
-            if column + cells > end {
-                break;
-            }
-            if marks.contains(&index) {
-                buf[(column, rect.y)].set_fg(palette.highlight);
-            }
-            column += cells;
-        }
+        paint_marks(
+            buf,
+            rect.y,
+            (x + 1, end, room),
+            title,
+            marks,
+            palette.highlight,
+        );
     }
     if rect.height > 1 {
         // Rows outside their session block name the session.
@@ -1318,25 +1435,29 @@ mod tests {
         render(area, &mut buf, &snapshot(), &mut state, &palette);
         let text = lines(&buf);
 
-        assert!(text[1].starts_with(" 1  api"));
-        assert!(text[1].ends_with("\u{f03e6} 1"));
-        assert_eq!(text[2], "    \u{e725} main");
-        assert!(text[1].contains("api  current"));
+        assert!(text[3].starts_with(" 1  api"));
+        assert!(text[3].ends_with("\u{f03e6} 1"));
+        assert_eq!(text[4], "    \u{e725} main");
+        assert!(text[3].contains("api  current"));
         // A tree guide ties the agent to its session.
-        assert!(text[3].starts_with("    ╰─ Refactor"), "{text:?}");
-        assert!(!text[3].contains("awaiting"));
-        assert!(text[3].ends_with("\u{f03e6}         2m"), "{text:?}");
-        assert_eq!(text[4], "");
-        assert_eq!(text[5], " \u{f0142}  1 other session");
-        assert!(text[0].starts_with(" #  session"));
-        assert!(text[0].ends_with("status   age"), "{text:?}");
+        assert!(text[5].starts_with("    ╰─ Refactor"), "{text:?}");
+        assert!(!text[5].contains("awaiting"));
+        assert!(text[5].ends_with("\u{f03e6}         2m"), "{text:?}");
+        assert_eq!(text[6], "");
+        assert_eq!(text[7], " \u{f0142}  1 other session");
+        assert!(
+            text[0].contains("/ find sessions, agents, folders"),
+            "{text:?}"
+        );
+        assert!(text[2].starts_with(" #  session"));
+        assert!(text[2].ends_with("status   age"), "{text:?}");
         // Statuses and ages line up under their headers.
         let (status_x, age_x) = columns(area);
-        assert_eq!(buf[(status_x, 0)].symbol(), "s");
-        assert_eq!(buf[(status_x, 3)].symbol(), "\u{f03e6}");
-        assert_eq!(buf[(age_x, 0)].symbol(), "a");
-        assert_eq!(buf[(age_x + 1, 3)].symbol(), "2");
-        assert_eq!(buf[(20, 3)].bg, palette.active_bg);
+        assert_eq!(buf[(status_x, 2)].symbol(), "s");
+        assert_eq!(buf[(status_x, 5)].symbol(), "\u{f03e6}");
+        assert_eq!(buf[(age_x, 2)].symbol(), "a");
+        assert_eq!(buf[(age_x + 1, 5)].symbol(), "2");
+        assert_eq!(buf[(20, 5)].bg, palette.active_bg);
     }
 
     #[test]
@@ -1356,12 +1477,12 @@ mod tests {
             &palette,
         );
 
-        assert!(lines(&buf)[3].starts_with("    ╰─ new agent"));
-        let title = &buf[(TITLE_X, 3)];
+        assert!(lines(&buf)[5].starts_with("    ╰─ new agent"));
+        let title = &buf[(TITLE_X, 5)];
         assert_eq!(title.fg, palette.detail);
         assert!(title.modifier.contains(Modifier::ITALIC));
         let (status_x, _) = columns(area);
-        assert_eq!(buf[(status_x, 3)].fg, palette.subtext);
+        assert_eq!(buf[(status_x, 5)].fg, palette.subtext);
     }
 
     #[test]
@@ -1373,20 +1494,20 @@ mod tests {
         let mut state = ViewState::default();
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &snapshot, &mut state, &palette);
-        assert!(lines(&buf)[3].ends_with('\u{f0594}'), "{:?}", lines(&buf));
+        assert!(lines(&buf)[5].ends_with('\u{f0594}'), "{:?}", lines(&buf));
 
         state.focused = true;
         state.selected = Some(Item::Agent("%1".into()));
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &snapshot, &mut state, &palette);
-        assert_eq!(lines(&buf)[4], "▌      \u{f489} 1.2 · idle 2m");
+        assert_eq!(lines(&buf)[6], "▌      \u{f489} 1.2 · idle 2m");
 
         snapshot.agents[0].status = Status::Awaiting;
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &snapshot, &mut state, &palette);
         let (_, age_x) = columns(area);
-        assert_eq!(buf[(age_x + 1, 3)].fg, palette.awaiting);
-        assert_eq!(lines(&buf)[4], "▌      \u{f489} 1.2");
+        assert_eq!(buf[(age_x + 1, 5)].fg, palette.awaiting);
+        assert_eq!(lines(&buf)[6], "▌      \u{f489} 1.2");
     }
 
     #[test]
@@ -1432,11 +1553,11 @@ mod tests {
 
         // An awaiting agent of another session shows without `o`, with its session.
         let summary = text(&mut state);
-        assert_eq!(summary[5], " needs attention");
-        assert!(summary[6].starts_with("    ╰─ Write notes"), "{summary:#?}");
-        assert_eq!(summary[7], "       \u{f489} notes:1.2");
-        assert!(summary[9].starts_with(" \u{f0142}  2 other sessions"));
-        assert!(summary[9].ends_with("\u{f03e6} 1"));
+        assert_eq!(summary[7], " needs attention");
+        assert!(summary[8].starts_with("    ╰─ Write notes"), "{summary:#?}");
+        assert_eq!(summary[9], "       \u{f489} notes:1.2");
+        assert!(summary[11].starts_with(" \u{f0142}  2 other sessions"));
+        assert!(summary[11].ends_with("\u{f03e6} 1"));
         assert_eq!(
             items(&snapshot, &state),
             vec![
@@ -1448,16 +1569,16 @@ mod tests {
         );
         state.expand = Expand::Sessions;
         let sessions = text(&mut state);
-        assert!(sessions[9].starts_with(" \u{f0140}  2 other sessions"));
-        assert!(sessions[10].starts_with(" 2  notes"));
-        assert_eq!(sessions[11], "    + 1 without agents");
+        assert!(sessions[11].starts_with(" \u{f0140}  2 other sessions"));
+        assert!(sessions[12].starts_with(" 2  notes"));
+        assert_eq!(sessions[13], "    + 1 without agents");
         // Every agent shows in its session, so the attention section goes away.
         state.expand = Expand::Agents;
         let agents = text(&mut state);
         assert!(agents.iter().all(|line| line != " needs attention"));
-        assert!(agents[6].starts_with(" 2  notes"));
-        assert!(agents[7].starts_with("    ╰─ Write notes"));
-        assert_eq!(agents[8], " 3  empty");
+        assert!(agents[8].starts_with(" 2  notes"));
+        assert!(agents[9].starts_with("    ╰─ Write notes"));
+        assert_eq!(agents[10], " 3  empty");
         assert_eq!(
             items(&snapshot, &state),
             vec![
@@ -1517,7 +1638,7 @@ mod tests {
     }
 
     #[test]
-    fn search_lists_sessions_matching_agents_and_new_projects() {
+    fn find_ranks_sessions_and_agents_in_a_tree_then_folders() {
         let mut snapshot = snapshot();
         snapshot.projects = ["api", "web.app"]
             .iter()
@@ -1527,89 +1648,66 @@ mod tests {
                 session: label.replace('.', "_"),
             })
             .collect();
-        let mut state = ViewState {
-            search: Some(String::new()),
-            ..ViewState::default()
-        };
-
-        assert_eq!(
-            items(&snapshot, &state),
-            vec![Item::Session("api".into()), Item::Session("notes".into())]
-        );
-        state.search = Some("SIDEBAR".into());
-        assert_eq!(items(&snapshot, &state), vec![Item::Session("api".into())]);
-        state.search_agents = SearchAgents::Matching;
-        assert_eq!(
-            items(&snapshot, &state),
-            vec![Item::Session("api".into()), Item::Agent("%1".into())]
-        );
-        state.search_agents = SearchAgents::None;
-        state.search = Some("app".into());
-        assert_eq!(
-            items(&snapshot, &state),
-            vec![Item::Project(PathBuf::from("/code/web.app"))]
-        );
-        state.search = Some("zzz".into());
-        assert!(items(&snapshot, &state).is_empty());
-
-        snapshot.sessions.clear();
-        snapshot.agents.clear();
-        state.search = Some(String::new());
-        assert_eq!(
-            items(&snapshot, &state),
-            vec![
-                Item::Project(PathBuf::from("/code/api")),
-                Item::Project(PathBuf::from("/code/web.app"))
-            ]
-        );
-    }
-
-    #[test]
-    fn agent_search_lists_only_agents_with_word_matches_first() {
-        let mut snapshot = snapshot();
-        snapshot.projects = vec![Project {
-            dir: PathBuf::from("/code/sidebar"),
-            label: "sidebar".into(),
-            session: "sidebar".into(),
-        }];
-        for (pane, session, title) in [
-            ("%8", "notes", "Side bar notes"),
-            ("%9", "notes", "Unrelated"),
-        ] {
+        for (pane, title) in [("%8", "Side bar notes"), ("%9", "Unrelated")] {
             let mut agent = snapshot.agents[0].clone();
             agent.pane_id = pane.into();
-            agent.session = session.into();
+            agent.session = "notes".into();
             agent.title = title.into();
             agent.focused = false;
             snapshot.agents.push(agent);
         }
         let mut state = ViewState {
             search: Some(String::new()),
-            agent_search: true,
             ..ViewState::default()
         };
-        let agents = |state: &ViewState| {
-            items(&snapshot, state)
-                .into_iter()
-                .map(|item| match item {
-                    Item::Agent(pane) => pane,
-                    other => panic!("not an agent: {other:?}"),
-                })
-                .collect::<Vec<_>>()
-        };
+        let session = |name: &str| Item::Session(name.into());
+        let agent = |pane: &str| Item::Agent(pane.into());
 
-        assert_eq!(agents(&state), ["%1", "%8", "%9"]);
-        // "%1" contains the word "sidebar"; "%8" matches only as a fuzzy match.
+        // An empty query lists every session with its agents, and no folders.
+        assert_eq!(
+            items(&snapshot, &state),
+            [
+                session("api"),
+                agent("%1"),
+                session("notes"),
+                agent("%8"),
+                agent("%9")
+            ]
+        );
+        // Only the matching agents show under a session whose name does not match; the word match is best.
         state.search = Some("sidebar".into());
-        assert_eq!(agents(&state), ["%1", "%8"]);
-        // The session name matches too.
-        state.search = Some("notes unrel".into());
-        assert_eq!(agents(&state), ["%9"]);
+        assert_eq!(
+            items(&snapshot, &state),
+            [session("api"), agent("%1"), session("notes"), agent("%8")]
+        );
+        assert_eq!(best_match(&snapshot, &state), Some(agent("%1")));
+        state.search_agents = SearchAgents::None;
+        assert_eq!(items(&snapshot, &state), [session("api"), session("notes")]);
+        assert_eq!(best_match(&snapshot, &state), Some(session("api")));
+        state.search_agents = SearchAgents::Tree;
+        // A session whose name matches shows all its agents.
+        state.search = Some("notes".into());
+        assert_eq!(
+            items(&snapshot, &state),
+            [session("notes"), agent("%8"), agent("%9")]
+        );
+        assert_eq!(best_match(&snapshot, &state), Some(session("notes")));
+        // Folders show only after the user types, and not when a session has their name.
+        state.search = Some("app".into());
+        let folder = Item::Project(PathBuf::from("/code/web.app"));
+        assert_eq!(items(&snapshot, &state), std::slice::from_ref(&folder));
+        assert_eq!(best_match(&snapshot, &state), Some(folder));
         state.search = Some("zzz".into());
-        assert!(agents(&state).is_empty());
+        assert!(items(&snapshot, &state).is_empty());
 
-        let area = Rect::new(0, 0, 60, 8);
+        let area = Rect::new(0, 0, 60, 12);
         let palette = Palette::from_theme(&RadarConfig::default());
+        let marked = |buf: &Buffer, row: usize| -> String {
+            (0..area.width)
+                .filter(|x| buf[(*x, row as u16)].fg == palette.highlight)
+                .map(|x| buf[(x, row as u16)].symbol().to_owned())
+                .collect()
+        };
         let mut buf = Buffer::empty(area);
         state.search = Some("sidebar".into());
         render(area, &mut buf, &snapshot, &mut state, &palette);
@@ -1618,13 +1716,37 @@ mod tests {
             .iter()
             .position(|line| line.contains("Refactor the sidebar renderer"))
             .unwrap_or_else(|| panic!("no agent row: {text:?}"));
-        assert!(text[row + 1].contains("api:1.2"), "{text:?}");
-        assert!(text.iter().all(|line| !line.contains("/code")), "{text:?}");
-        let marked: String = (0..area.width)
-            .filter(|x| buf[(*x, row as u16)].fg == palette.highlight)
-            .map(|x| buf[(x, row as u16)].symbol().to_owned())
-            .collect();
-        assert_eq!(marked, "sidebar");
+        assert_eq!(marked(&buf, row), "sidebar");
+        assert!(text[row].contains("╰─"), "{text:?}");
+
+        let mut buf = Buffer::empty(area);
+        state.search = Some("nts".into());
+        render(area, &mut buf, &snapshot, &mut state, &palette);
+        let row = lines(&buf)
+            .iter()
+            .position(|line| line.contains(" notes"))
+            .expect("the notes session shows");
+        assert_eq!(marked(&buf, row), "nts");
+
+        let mut buf = Buffer::empty(area);
+        state.search = Some("web".into());
+        render(area, &mut buf, &snapshot, &mut state, &palette);
+        let text = lines(&buf);
+        assert!(
+            text.iter().any(|line| line.contains("/code/web.app")),
+            "{text:?}"
+        );
+
+        snapshot.sessions.clear();
+        snapshot.agents.clear();
+        state.search = Some(String::new());
+        assert_eq!(
+            items(&snapshot, &state),
+            [
+                Item::Project(PathBuf::from("/code/api")),
+                Item::Project(PathBuf::from("/code/web.app"))
+            ]
+        );
     }
 
     #[test]
@@ -1663,7 +1785,7 @@ mod tests {
             "the selected agent shows its pane"
         );
         assert!(!text[row - 1].contains("1.2"), "other agents use one line");
-        assert!(text[15].starts_with(" ↵ jump  / search  o more"));
+        assert!(text[15].starts_with(" ↵ jump  / find  o more"));
         assert!(["│", "┃"].contains(&buf[(29, row as u16)].symbol()));
     }
 
@@ -1685,7 +1807,8 @@ mod tests {
         assert!(!text.contains("──"), "zen hides the rule");
         assert!(!text.contains("jump"));
         assert!(!text.contains("main"), "zen hides the branch");
-        assert!(lines(&buf)[2].contains("Refactor"));
+        assert!(lines(&buf)[0].contains("/ find"));
+        assert!(lines(&buf)[4].contains("Refactor"));
     }
 
     #[test]

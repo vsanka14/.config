@@ -26,8 +26,6 @@ struct App {
     projects: Vec<Project>,
     /// Shell command that creates a session: `$1` is the name, `$2` the folder.
     new_session: String,
-    /// The popup opened in search mode, so leaving search closes it.
-    search_only: bool,
     /// Agent order, fixed while the panel is open so rows do not move under the cursor.
     agent_order: Vec<String>,
     /// The panel runs in a plain terminal, not in a tmux popup: there is no client to switch.
@@ -256,13 +254,7 @@ impl App {
             .search
             .as_deref()
             .is_some_and(|q| q.trim().is_empty());
-        self.state.selected = if empty && self.state.agent_search {
-            self.snapshot
-                .focused_agent()
-                .map(|agent| Item::Agent(agent.pane_id.clone()))
-                .filter(|item| items.contains(item))
-                .or_else(|| items.first().cloned())
-        } else if empty {
+        self.state.selected = if empty {
             // An empty query starts on the current session, as a switcher does.
             self.snapshot
                 .current_session()
@@ -270,7 +262,7 @@ impl App {
                 .filter(|item| items.contains(item))
                 .or_else(|| items.first().cloned())
         } else {
-            items.first().cloned()
+            view::best_match(&self.snapshot, &self.state).or_else(|| items.first().cloned())
         };
         self.state.reveal = true;
         if self.state.selected.is_none() {
@@ -291,7 +283,7 @@ impl App {
                     let cut = trimmed.rfind(' ').map_or(0, |index| index + 1);
                     self.set_search(Some(trimmed[..cut].to_owned()));
                 }
-                KeyCode::Char('x') if !self.state.agent_search => {
+                KeyCode::Char('x') => {
                     if let Some(Item::Session(name)) = &self.state.selected {
                         let _ = self.tmux.run(&["kill-session", "-t", &format!("={name}")]);
                         return Flow::Rescan;
@@ -310,7 +302,7 @@ impl App {
         match key.code {
             KeyCode::Down => self.step(1),
             KeyCode::Up => self.step(-1),
-            KeyCode::Tab if !self.state.agent_search => {
+            KeyCode::Tab => {
                 self.state.search_agents = self.state.search_agents.next();
                 self.keep_selection();
             }
@@ -318,17 +310,19 @@ impl App {
                 self.activate();
                 return Flow::Quit;
             }
-            KeyCode::Esc if self.search_only => return Flow::Quit,
+            KeyCode::Esc if self.state.search_only => return Flow::Quit,
             KeyCode::Esc => self.leave_search(),
-            KeyCode::Backspace if query.is_empty() && !self.search_only => self.leave_search(),
+            KeyCode::Backspace if query.is_empty() && !self.state.search_only => {
+                self.leave_search()
+            }
             KeyCode::Backspace => {
                 let mut query = query;
                 query.pop();
                 self.set_search(Some(query));
             }
-            KeyCode::Char('?') if query.is_empty() && !self.state.agent_search => self.toggle_zen(),
+            KeyCode::Char('?') if query.is_empty() => self.toggle_zen(),
             // On an empty query, 1–9 and 0 jump to a session, as M-1…M-9 do.
-            KeyCode::Char(digit @ '0'..='9') if query.is_empty() && !self.state.agent_search => {
+            KeyCode::Char(digit @ '0'..='9') if query.is_empty() => {
                 return self.jump_to_session(digit)
             }
             KeyCode::Char(character) => self.set_search(Some(query + &character.to_string())),
@@ -340,7 +334,6 @@ impl App {
     /// Back to the agents view.
     fn leave_search(&mut self) {
         self.state.search = None;
-        self.state.agent_search = false;
         self.state.scroll = 0;
         self.state.selected = None;
         self.keep_selection();
@@ -402,8 +395,14 @@ impl App {
         }
         match key.code {
             KeyCode::Char('/') => {
-                self.state.agent_search = true;
+                // Find mode starts where the list was, so Enter at once goes to the same row.
+                let previous = self.state.selected.clone();
                 self.set_search(Some(String::new()));
+                if let Some(item) =
+                    previous.filter(|item| view::items(&self.snapshot, &self.state).contains(item))
+                {
+                    self.state.selected = Some(item);
+                }
             }
             KeyCode::Char('?') => self.state.help = true,
             KeyCode::Char('z') => self.toggle_zen(),
@@ -492,7 +491,6 @@ pub fn run(config: &Config) -> Result<(), String> {
     let mut app = App {
         projects,
         new_session: or(new_session, DEFAULT_NEW_SESSION),
-        search_only,
         agent_order: Vec::new(),
         outside,
         attach: RefCell::new(None),
@@ -504,6 +502,7 @@ pub fn run(config: &Config) -> Result<(), String> {
             expand: Expand::parse(&expand),
             focused: true,
             zen: zen != "off",
+            search_only,
             ..ViewState::default()
         },
     };

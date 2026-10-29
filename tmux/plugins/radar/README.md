@@ -2,8 +2,8 @@
 
 A tmux plugin that manages sessions and watches Copilot CLI agents.
 
-- **Sessions**: numbered in creation order. Go by number, by previous and next, or by search. Search also lists
-  project folders and makes a session for a folder.
+- **Sessions**: numbered in creation order. Go by number, by previous and next, or by find mode. Find mode also
+  lists project folders and makes a session for a folder.
 - **Agents**: Copilot hooks report each pane as working, awaiting, done, or idle.
 - **Status bar**: the session numbers, each colored by the most urgent agent in that session.
 
@@ -14,25 +14,28 @@ For diagrams of all features, open [`docs/index.html`](docs/index.html) (`open d
 ## Start
 
 ```sh
-radar        # outside tmux: start tmux if needed, search, attach to the selection
-             # inside tmux: open the M-s search
+radar        # outside tmux: start tmux if needed, find, attach to the selection
+             # inside tmux: open the panel in find mode, as M-s does
 ```
 
 `~/.config/bin/radar` links to `bin/radar`.
 
 ## Keys
 
-| Key            | Action                               |
-| -------------- | ------------------------------------ |
-| `M-s`          | Search sessions, agents, and folders |
-| `M-Space`      | Agents panel (left edge)             |
-| `M-1` to `M-9` | Go to session N                      |
-| `M-<` `M->`    | Previous or next session             |
-| `M-;` `M-'`    | Previous or next agent               |
-| `M-a`          | Next agent that needs attention      |
+| Key            | Action                          |
+| -------------- | ------------------------------- |
+| `M-Space`      | Panel (left edge)               |
+| `M-s`          | Panel in find mode              |
+| `M-1` to `M-9` | Go to session N                 |
+| `M-<` `M->`    | Previous or next session        |
+| `M-;` `M-'`    | Previous or next agent          |
+| `M-a`          | Next agent that needs attention |
 
 Pairs mean previous and next. Shift goes one level up: `M-,` `M-.` windows, `M-<` `M->` sessions, `M-;` `M-'`
 agents. `M-a` visits awaiting agents first (longest wait first), then done agents.
+
+Both panel keys open the same panel at the left edge. Only the start mode is different: `M-Space` starts in the
+list, and `M-s` starts in find mode. `/` in the list also starts find mode.
 
 ### In the panel
 
@@ -44,7 +47,7 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 | `o` / `O`       | Show more or fewer other sessions               |
 | `a` `w` `d` `i` | Filter: awaiting, working, done, idle           |
 | `s`             | Sort by priority, or group by session           |
-| `/`             | Search agents (fuzzy: title, session, branch)   |
+| `/`             | Find mode: sessions, agents, and folders        |
 | `?`             | Show all keys                                   |
 | `z`             | Zen view (hides branch, rule, hints)            |
 | `r` / `q` `Esc` | Rescan / close                                  |
@@ -57,19 +60,26 @@ done, working), and one idle icon with no number when every agent is idle. Tree 
 tie agents to their session, and agent titles use normal weight under the bold session names. The selected agent has a
 bar at the left edge and shows its pane on a second line, with the age of an idle agent.
 
-### In search (`M-s`)
+The top line is the find line. In the list it is dim and starts with `/`, so letters are keys. In find mode it has an
+accent icon and a cursor, so letters are text.
 
-| Key                   | Action                                             |
-| --------------------- | -------------------------------------------------- |
-| Type                  | Keep sessions whose name or agents match all words |
-| `Enter`               | Go to session or agent, or make the folder session |
-| `Tab`                 | Agents under sessions: none, matching, all         |
-| `Ctrl-x`              | Kill the selected session                          |
-| `Ctrl-u` / `Ctrl-w`   | Clear / delete a word                              |
-| `Ctrl-j` / `Ctrl-k`   | Move down / up (arrows also work)                  |
-| `1`–`9` (empty query) | Go to that session                                 |
+### In find mode (`M-s` or `/`)
 
-Folders show after you type, or at once when no session exists.
+| Key                   | Action                                                   |
+| --------------------- | -------------------------------------------------------- |
+| Type                  | Find sessions, agents, and folders (fuzzy, as fzf)       |
+| `Enter`               | Go to session or agent, or make the folder session       |
+| `Tab`                 | Show or hide the agents under the sessions               |
+| `Ctrl-x`              | Kill the selected session                                |
+| `Ctrl-u` / `Ctrl-w`   | Clear / delete a word                                    |
+| `Ctrl-j` / `Ctrl-k`   | Move down / up (arrows also work)                        |
+| `1`–`9` (empty query) | Go to that session                                       |
+| `Esc`                 | Close (opened with `M-s`) or back to the list (from `/`) |
+
+Sessions and agents are in one ranking, best match first, and the matched letters are colored. The results are a tree,
+as in the list: a session whose name matches shows all its agents, and other sessions show only their matching agents.
+The best match takes the selection. Folders show under **folders** after you type, or at once when no session exists.
+A folder shows its parent path, cut at the left when the panel is too narrow.
 
 ## Status
 
@@ -104,37 +114,36 @@ extension `~/.copilot/extensions/radar/extension.mjs`, because Copilot has no pu
 
 ### Options
 
-| Option                          | Default                 | Purpose                               |
-| ------------------------------- | ----------------------- | ------------------------------------- |
-| `@radar-projects`               | `~/code/*`              | Folders for search (`DIR/*` or `DIR`) |
-| `@radar-new-session`            | `tmux new-session -ds…` | Makes a session: `$1` name, `$2` dir  |
-| `@radar-on-change`              | (empty)                 | Runs after each status change         |
-| `@radar-status`                 | `on`                    | Add the status-right fragment         |
-| `@radar-state-dir`              | `~/.local/state/radar`  | State files                           |
-| `@radar-done-ttl`               | `3`                     | Seconds that SketchyBar shows done    |
-| `@radar-panel-key`              | `M-Space`               | Panel key                             |
-| `@radar-panel-width`            | `60`                    | Panel width                           |
-| `@radar-search-key`             | `M-s`                   | Search key                            |
-| `@radar-search-width`/`-height` | `80` / `60%`            | Search size                           |
-| `@radar-session-jump-prefix`    | `M-`                    | Prefix for session numbers            |
-| `@radar-session-next/prev-key`  | `M->` / `M-<`           | Session keys                          |
-| `@radar-cycle-next/prev-key`    | `M-'` / `M-;`           | Agent keys                            |
-| `@radar-cycle-attention-key`    | `M-a`                   | Attention key                         |
-| `@radar-color-*`                | Tokyo Night             | See `radar.tmux`                      |
+| Option                         | Default                 | Purpose                              |
+| ------------------------------ | ----------------------- | ------------------------------------ |
+| `@radar-projects`              | `~/code/*`              | Folders to find (`DIR/*` or `DIR`)   |
+| `@radar-new-session`           | `tmux new-session -ds…` | Makes a session: `$1` name, `$2` dir |
+| `@radar-on-change`             | (empty)                 | Runs after each status change        |
+| `@radar-status`                | `on`                    | Add the status-right fragment        |
+| `@radar-state-dir`             | `~/.local/state/radar`  | State files                          |
+| `@radar-done-ttl`              | `3`                     | Seconds that SketchyBar shows done   |
+| `@radar-panel-key`             | `M-Space`               | Panel key                            |
+| `@radar-panel-width`           | `60`                    | Panel width                          |
+| `@radar-search-key`            | `M-s`                   | Find key (the panel in find mode)    |
+| `@radar-session-jump-prefix`   | `M-`                    | Prefix for session numbers           |
+| `@radar-session-next/prev-key` | `M->` / `M-<`           | Session keys                         |
+| `@radar-cycle-next/prev-key`   | `M-'` / `M-;`           | Agent keys                           |
+| `@radar-cycle-attention-key`   | `M-a`                   | Attention key                        |
+| `@radar-color-*`               | Tokyo Night             | See `radar.tmux`                     |
 
 An empty key option does not bind the key.
 
 ## Commands
 
 ```text
-radar                                    search; outside tmux, attach to the selection
+radar                                    find mode; outside tmux, attach to the selection
 radar list                               print the agents (debug)
 radar notifications                      agents that need attention, for SketchyBar
 radar ack PANE_ID                        mark a done agent as seen (focus hooks)
 radar refresh [--notify]                 write @radar-status-text for each session
 radar hook [EVENT]                       read a Copilot hook event on stdin
 radar setup install|doctor               install or check the Copilot hook
-radar panel                              open the panel (RADAR_PANE, RADAR_SEARCH)
+radar panel                              open the panel (RADAR_PANE; RADAR_SEARCH=1 for find mode)
 radar cycle next|prev|attention PANE_ID  go to another agent
 radar session next|prev|NUMBER PANE_ID   go to another session
 ```

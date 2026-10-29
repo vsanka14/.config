@@ -84,8 +84,8 @@
   <a href="#start">2 · Start</a>
   <a href="#bar">3 · Status bar</a>
   <a href="#keys">4 · Global keys</a>
-  <a href="#search">5 · Search (M-s)</a>
-  <a href="#panel">6 · Agents panel</a>
+  <a href="#search">5 · Find mode (M-s, /)</a>
+  <a href="#panel">6 · Panel (M-Space)</a>
   <a href="#status">7 · Agent status</a>
   <div class="grp">Inside</div>
   <a href="#flow">8 · Event flow</a>
@@ -105,8 +105,8 @@ No daemon: each key, hook or focus change runs one short <code>radar</code> proc
 <h2 id="what"><span class="n">01</span>What it is</h2>
 <div class="grid g3">
   <div class="card"><span class="tag">sessions</span><h4>Sessionizer</h4>
-    <p>Numbers sessions in creation order. Go by number, previous/next, or search. Search also makes a session
-    from a project folder.</p></div>
+    <p>Numbers sessions in creation order. Go by number, previous/next, or find mode. Find mode also makes a
+    session from a project folder.</p></div>
   <div class="card"><span class="tag">agents</span><h4>Agent monitor</h4>
     <p>Copilot hooks report each Copilot pane: working, awaiting, done or idle. Go to an agent from a panel or
     with a key.</p></div>
@@ -141,7 +141,7 @@ No daemon: each key, hook or focus change runs one short <code>radar</code> proc
   <!-- outputs -->
   <rect x="850" y="20" width="200" height="56" rx="10" fill="#1f2335" stroke="#3b4261"/>
   <text x="950" y="44" fill="#c0caf5" text-anchor="middle">Popups</text>
-  <text x="950" y="62" fill="#565f89" text-anchor="middle" font-size="11">search, agents panel</text>
+  <text x="950" y="62" fill="#565f89" text-anchor="middle" font-size="11">one panel: list, find</text>
   <rect x="850" y="122" width="200" height="56" rx="10" fill="#1f2335" stroke="#3b4261"/>
   <text x="950" y="146" fill="#c0caf5" text-anchor="middle">tmux status bar</text>
   <text x="950" y="164" fill="#565f89" text-anchor="middle" font-size="11">colored session numbers</text>
@@ -180,7 +180,7 @@ No daemon: each key, hook or focus change runs one short <code>radar</code> proc
   <rect x="440" y="20" width="270" height="50" rx="10" fill="#1f2335" stroke="#3b4261"/>
   <text x="575" y="50" fill="#c0caf5" text-anchor="middle">send-keys -K M-s</text>
   <rect x="770" y="20" width="280" height="50" rx="10" fill="#16161e" stroke="#9ece6a"/>
-  <text x="910" y="50" fill="#9ece6a" text-anchor="middle">M-s popup opens</text>
+  <text x="910" y="50" fill="#9ece6a" text-anchor="middle">panel opens in find mode</text>
   <!-- outside -->
   <text x="448" y="150" fill="#e0af68" font-size="12">no · plain terminal</text>
   <rect x="440" y="160" width="190" height="70" rx="10" fill="#1f2335" stroke="#3b4261"/>
@@ -189,7 +189,7 @@ No daemon: each key, hook or focus change runs one short <code>radar</code> proc
   <text x="535" y="221" fill="#565f89" text-anchor="middle" font-size="11">exit-empty off</text>
   <rect x="660" y="160" width="180" height="70" rx="10" fill="#1f2335" stroke="#3b4261"/>
   <text x="750" y="186" fill="#c0caf5" text-anchor="middle">full-screen</text>
-  <text x="750" y="206" fill="#c0caf5" text-anchor="middle">search</text>
+  <text x="750" y="206" fill="#c0caf5" text-anchor="middle">find mode</text>
   <rect x="870" y="140" width="180" height="44" rx="10" fill="#16161e" stroke="#9ece6a"/>
   <text x="960" y="167" fill="#9ece6a" text-anchor="middle">Enter → attach</text>
   <rect x="870" y="200" width="180" height="44" rx="10" fill="#16161e" stroke="#565f89"/>
@@ -205,7 +205,7 @@ No daemon: each key, hook or focus change runs one short <code>radar</code> proc
     <path d="M840,205 L868,222"/>
   </g>
 </svg>
-<div class="cap">With no sessions yet, the search shows your project folders at once. Enter on a folder makes the
+<div class="cap">With no sessions yet, find mode shows your project folders at once. Enter on a folder makes the
 session with your <code>@radar-new-session</code> recipe (nvim left, Copilot right) and attaches.</div>
 </div>
 
@@ -255,8 +255,8 @@ for each session, so a session switch starts no process. The numbers hide when y
   <div class="k"><kbd>M-1</kbd> … <kbd>M-9</kbd> go to N</div>
   <div class="lbl">agents</div><div class="k"><kbd>M-;</kbd></div><div class="k"><kbd>M-'</kbd></div>
   <div class="k"><kbd>M-a</kbd> needs attention</div>
-  <div class="lbl">find</div><div class="k" style="grid-column: span 2"><kbd>M-s</kbd> search</div>
-  <div class="k"><kbd>M-Space</kbd> agents panel</div>
+  <div class="lbl">panel</div><div class="k" style="grid-column: span 2"><kbd>M-Space</kbd> list</div>
+  <div class="k"><kbd>M-s</kbd> find mode</div>
 </div>
 </div>
 
@@ -295,30 +295,33 @@ for each session, so a session switch starts no process. The numbers hide when y
 </div>
 
 <!-- 5 -->
-<h2 id="search"><span class="n">05</span>Search (<kbd>M-s</kbd>)</h2>
+<h2 id="search"><span class="n">05</span>Find mode (<kbd>M-s</kbd> or <kbd>/</kbd>)</h2>
 <div class="grid g2">
 <div>
 <div class="mock">
-  <div class="title">search</div>
-  <div class="row"> api▏</div>
-  <div class="row sel"><span style="color:#9ece6a">1</span>  ads-api              <span style="color:#e0af68">⠋1</span></div>
-  <div class="row"><span style="color:#565f89">3</span>  web-api              <span style="color:#3fb950">✓1</span></div>
-  <div class="row"><span style="color:#7aa2f7">+</span>  api-gateway</div>
-  <div class="row"><span style="color:#7aa2f7">+</span>  graphql-api</div>
+  <div class="title">radar</div>
+  <div class="row"> <span style="color:#7aa2f7">󰍉</span> cm▏</div>
+  <div class="row sel"><span style="color:#565f89">1</span>  <span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-web   <span style="color:#f7768e">●1</span></div>
+  <div class="row">    ╰─ Conversion goal ESO           <span style="color:#f7768e">● 14m</span></div>
+  <div class="row"><span style="color:#565f89">2</span>  <span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-api   <span style="color:#a9b1d6">☾</span></div>
+  <div class="row"> </div>
+  <div class="row"> <span style="color:#a9b1d6">folders</span></div>
+  <div class="row"><span style="color:#7aa2f7"> 󰉖</span>  <span style="color:#3b4261">~/code/</span><span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-cli</div>
 </div>
-<p class="anno">Sessions first (creation order), then folders that have no session.</p>
+<p class="anno">The same panel as <kbd>M-Space</kbd>. Sessions and agents in one fuzzy ranking, as a tree; then
+folders that have no session. Matched letters are colored, and the best match takes the selection.</p>
 </div>
 <div>
 <table>
 <tr><th>Key</th><th>Action</th></tr>
-<tr><td>type</td><td>Keep sessions whose name or agent titles match all words</td></tr>
+<tr><td>type</td><td>Find sessions, agents, and folders (fuzzy, as fzf)</td></tr>
 <tr><td><kbd>Enter</kbd></td><td>Go to session/agent, or make the folder's session</td></tr>
-<tr><td><kbd>Tab</kbd></td><td>Agents under sessions: none → matching → all</td></tr>
+<tr><td><kbd>Tab</kbd></td><td>Show or hide the agents under the sessions</td></tr>
 <tr><td><kbd>1</kbd>–<kbd>9</kbd> · <kbd>?</kbd></td><td>Go to session · zen view (empty query)</td></tr>
 <tr><td><kbd>C-x</kbd></td><td>Kill selected session</td></tr>
 <tr><td><kbd>C-u</kbd> <kbd>C-w</kbd></td><td>Clear, delete word</td></tr>
 <tr><td><kbd>C-j</kbd> <kbd>C-k</kbd></td><td>Move down / up (arrows also work)</td></tr>
-<tr><td><kbd>Esc</kbd> <kbd>M-s</kbd></td><td>Close</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Close (opened with <kbd>M-s</kbd>) or back to the list (from <kbd>/</kbd>)</td></tr>
 </table>
 </div>
 </div>
@@ -332,11 +335,12 @@ for each session, so a session switch starts no process. The numbers hide when y
 </ol>
 
 <!-- 6 -->
-<h2 id="panel"><span class="n">06</span>Agents panel (<kbd>M-Space</kbd>)</h2>
+<h2 id="panel"><span class="n">06</span>Panel (<kbd>M-Space</kbd>)</h2>
 <div class="grid g2">
 <div>
 <div class="mock" style="max-width:460px">
-  <div class="title">agents</div>
+  <div class="title">radar</div>
+  <div class="row"> <span style="color:#3b4261">󰍉 / find sessions, agents, folders</span></div>
   <div class="row sel"><span style="color:#9ece6a">1</span>  <span style="color:#9ece6a">_config</span>                    <span style="color:#e0af68">⠋1</span></div>
   <div class="row">   <span style="color:#e0af68">⠋</span> fix radar keys          <span style="color:#565f89">2m</span></div>
   <div class="row">   <span style="color:#565f89">○</span> write docs              <span style="color:#565f89">1h</span></div>
@@ -353,7 +357,7 @@ of other sessions under <b>needs attention</b>; others fold into one line.</p>
 <tr><td><kbd>o</kbd> <kbd>Tab</kbd> / <kbd>O</kbd></td><td>Show more / fewer other sessions</td></tr>
 <tr><td><kbd>a</kbd> <kbd>w</kbd> <kbd>d</kbd> <kbd>i</kbd></td><td>Filter: awaiting, working, done, idle</td></tr>
 <tr><td><kbd>s</kbd></td><td>Sort by priority / group by session</td></tr>
-<tr><td><kbd>/</kbd></td><td>Fuzzy agent search (title, session, branch)</td></tr>
+<tr><td><kbd>/</kbd></td><td>Find mode: sessions, agents, folders</td></tr>
 <tr><td><kbd>?</kbd></td><td>Show all keys</td></tr>
 <tr><td><kbd>z</kbd></td><td>Zen view on/off</td></tr>
 <tr><td><kbd>r</kbd> · <kbd>q</kbd></td><td>Rescan · close</td></tr>
@@ -491,8 +495,8 @@ comes from <code>$TMUX_PANE</code>. The Esc abort comes from <code>~/.copilot/ex
 <h2 id="cmds"><span class="n">09</span>Commands</h2>
 <table>
 <tr><th>Command</th><th>Who runs it</th><th>What it does</th></tr>
-<tr><td><code>radar</code></td><td>you</td><td>Search; outside tmux, attach to the selection</td></tr>
-<tr><td><code>radar panel</code></td><td><kbd>M-Space</kbd>, <kbd>M-s</kbd></td><td>Panel in a popup. <code>RADAR_SEARCH=1</code> = search mode</td></tr>
+<tr><td><code>radar</code></td><td>you</td><td>Find mode; outside tmux, attach to the selection</td></tr>
+<tr><td><code>radar panel</code></td><td><kbd>M-Space</kbd>, <kbd>M-s</kbd></td><td>Panel in a popup. <code>RADAR_SEARCH=1</code> = find mode</td></tr>
 <tr><td><code>radar session N|next|prev %P</code></td><td><kbd>M-1</kbd>…<kbd>M-9</kbd> <kbd>M-&lt;</kbd> <kbd>M-&gt;</kbd></td><td>switch-client to a session</td></tr>
 <tr><td><code>radar cycle next|prev|attention %P</code></td><td><kbd>M-'</kbd> <kbd>M-;</kbd> <kbd>M-a</kbd></td><td>Go to an agent pane</td></tr>
 <tr><td><code>radar hook EVT</code></td><td>Copilot</td><td>Event → state file → refresh</td></tr>
@@ -524,7 +528,6 @@ bind the key.</p>
 <tr><th>Option</th><th>Default</th></tr>
 <tr><td><code>@radar-panel-key</code> / <code>-width</code></td><td><code>M-Space</code> / <code>60</code></td></tr>
 <tr><td><code>@radar-search-key</code></td><td><code>M-s</code></td></tr>
-<tr><td><code>@radar-search-width</code> / <code>-height</code></td><td><code>80</code> / <code>60%</code></td></tr>
 <tr><td><code>@radar-session-jump-prefix</code></td><td><code>M-</code></td></tr>
 <tr><td><code>@radar-session-next/prev-key</code></td><td><code>M-&gt;</code> / <code>M-&lt;</code></td></tr>
 <tr><td><code>@radar-cycle-next/prev/attention-key</code></td><td><code>M-'</code> / <code>M-;</code> / <code>M-a</code></td></tr>
@@ -593,7 +596,7 @@ bind the key.</p>
   <text x="394" y="150" fill="#a9b1d6">app.rs</text><text x="500" y="150" fill="#565f89">loop, Enter, attach</text>
   <text x="394" y="172" fill="#a9b1d6">view.rs</text><text x="500" y="172" fill="#565f89">draw rows</text>
   <text x="394" y="194" fill="#a9b1d6">model.rs</text><text x="500" y="194" fill="#565f89">snapshot</text>
-  <text x="394" y="216" fill="#a9b1d6">fuzzy.rs</text><text x="500" y="216" fill="#565f89">agent search</text>
+  <text x="394" y="216" fill="#a9b1d6">fuzzy.rs</text><text x="500" y="216" fill="#565f89">find ranking</text>
   <text x="394" y="238" fill="#a9b1d6">projects.rs</text><text x="500" y="238" fill="#565f89">folders</text>
   <text x="394" y="260" fill="#a9b1d6">cycle.rs</text><text x="500" y="260" fill="#565f89">agent keys</text>
   <text x="394" y="282" fill="#a9b1d6">session.rs</text><text x="500" y="282" fill="#565f89">session keys</text>

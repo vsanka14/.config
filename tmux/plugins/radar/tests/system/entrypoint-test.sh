@@ -79,6 +79,10 @@ grep -Eq -- '^-n M-Space display-popup .* -w 60 .*RADAR_SEARCH=0 ' "$temp_dir/st
     printf 'not ok - the agents panel binding was not configured\n' >&2
     exit 1
   }
+grep -Eq -- '^-n M-s display-popup .*-x 0 -y 0 -w 60 -h 100% .*RADAR_SEARCH=1 ' "$temp_dir/state/bindings" || {
+    printf 'not ok - the search key does not open the same panel in find mode\n' >&2
+    exit 1
+  }
 
 for key in M-1 M-9; do
   grep -Fq -- "-n $key run-shell -b " "$temp_dir/state/bindings" || {

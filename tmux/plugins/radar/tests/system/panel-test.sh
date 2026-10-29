@@ -111,15 +111,15 @@ t send-keys -t "$(view)" /
 wait_for_text "$(t display-message -p -t main:9 '#{pane_id}')" 'esc back'
 pane=$(t display-message -p -t main:9 '#{pane_id}')
 t send-keys -t "$pane" Escape
-wait_for_text "$pane" '/ search'
+wait_for_text "$pane" '↵ jump'
 t send-keys -t "$pane" q
 wait_for_exit 'q did not close the view after search'
-printf 'ok - / enters search and Escape goes back to the agents\n'
+printf 'ok - / enters find mode and Escape goes back to the agents\n'
 
-mkdir -p "$temp_dir/code/zeta.proj" "$temp_dir/code/alpha"
+mkdir -p "$temp_dir/code/zeta.proj" "$temp_dir/code/omega.proj" "$temp_dir/code/alpha"
 t set-option -g @radar-projects "$temp_dir/code/*"
 pane=$(view 1)
-wait_for_text "$pane" 'sessions, agents, projects'
+wait_for_text "$pane" 'esc close'
 t send-keys -t "$pane" -l zeta
 wait_for_text "$pane" 'zeta.proj'
 t capture-pane -p -t "$pane" | grep -Fq alpha && fail 'search showed a project that does not match'
@@ -129,7 +129,7 @@ t has-session -t zeta_proj 2>/dev/null || fail 'Enter on a project did not make 
 [ "$(t display-message -p -t zeta_proj '#{pane_current_path}')" -ef "$temp_dir/code/zeta.proj" ] ||
   fail 'the new session does not start in the project folder'
 pane=$(view 1)
-wait_for_text "$pane" 'sessions, agents, projects'
+wait_for_text "$pane" 'esc close'
 t send-keys -t "$pane" Escape
 wait_for_exit 'Escape did not close the search panel'
 printf 'ok - M-s search opens a project as a new session, Escape closes it\n'
@@ -137,11 +137,11 @@ printf 'ok - M-s search opens a project as a new session, Escape closes it\n'
 pane=$(view)
 t send-keys -t "$pane" /
 wait_for_text "$pane" 'esc back'
-t send-keys -t "$pane" -l zeta
-wait_for_text "$pane" 'no agents'
-t capture-pane -p -t "$pane" | grep -Fq 'zeta.proj' && fail '/ in the agents panel showed a project folder'
+t send-keys -t "$pane" -l omega
+wait_for_text "$pane" 'omega.proj'
 t send-keys -t "$pane" Escape
-wait_for_text "$pane" '/ search'
+wait_for_text "$pane" '↵ jump'
+t capture-pane -p -t "$pane" | grep -Fq 'omega.proj' && fail 'Escape did not leave find mode'
 t send-keys -t "$pane" q
-wait_for_exit 'q did not close the view after the agent search'
-printf 'ok - / in the agents panel searches agents only\n'
+wait_for_exit 'q did not close the view after find mode'
+printf 'ok - / in the agents panel finds folders too, as M-s does\n'
