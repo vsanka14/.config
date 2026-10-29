@@ -27,8 +27,8 @@ const SPINNER: [&str; 14] = [
 ];
 /// Session names, agent icons, and project names start here; numbers sit right-aligned before it.
 const NAME_X: u16 = 4;
-/// Agent titles and their detail lines start here, after the icon at `NAME_X`.
-const TITLE_X: u16 = 7;
+/// Agent titles and their detail lines start here, after the tree guide at `NAME_X`.
+const TITLE_X: u16 = NAME_X + 3;
 const BRANCH_ICON: &str = "\u{e725}";
 const PANE_ICON: &str = "\u{f489}";
 const SELECTION_BAR: &str = "▌";
@@ -606,6 +606,8 @@ pub fn render(
                         background(&item, agent.focused),
                         palette,
                     );
+                    let last = !matches!(rows.get(index + 1), Some(Row::Agent(_)));
+                    render_guide(buf, rect, last, palette);
                 }
                 Row::Found(agent, marks) => {
                     let item = Item::Agent(agent.pane_id.clone());
@@ -634,6 +636,8 @@ pub fn render(
                         background(&item, false),
                         palette,
                     );
+                    let last = !matches!(rows.get(index + 1), Some(Row::Attention(_)));
+                    render_guide(buf, rect, last, palette);
                 }
                 Row::Header(text) => {
                     put(
@@ -1094,6 +1098,18 @@ fn render_list(
     }
 }
 
+/// Draws the `├─` or `╰─` tree guide that ties an agent row to the session above it.
+fn render_guide(buf: &mut Buffer, rect: Rect, last: bool, palette: &Palette) {
+    let style = Style::default().fg(palette.rule);
+    let x = rect.x + NAME_X;
+    put(buf, x, rect.y, 2, if last { "╰─" } else { "├─" }, style);
+    if !last {
+        for y in rect.y + 1..rect.bottom() {
+            put(buf, x, y, 1, "│", style);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_agent(
     buf: &mut Buffer,
@@ -1110,14 +1126,7 @@ fn render_agent(
         buf.set_style(rect, Style::default().bg(color));
     }
     let (status_x, age_x) = columns(rect);
-    put(
-        buf,
-        status_x,
-        rect.y,
-        STATUS_W,
-        status_text(agent.status),
-        Style::default().fg(palette.status(agent.status)),
-    );
+
     let age = crate::render::age(now, agent.since);
     put(
         buf,
@@ -1127,9 +1136,10 @@ fn render_agent(
         &age,
         Style::default().fg(palette.detail),
     );
+    // The status shows as its icon in the status column.
     put(
         buf,
-        rect.x + NAME_X,
+        status_x,
         rect.y,
         2,
         &status_icon(agent.status, frame),
@@ -1148,9 +1158,8 @@ fn render_agent(
         rect.y,
         room,
         &agent.title,
-        Style::default()
-            .fg(title_color)
-            .add_modifier(Modifier::BOLD),
+        // Normal weight sets agents apart from the bold session names.
+        Style::default().fg(title_color),
     );
     if let Some(marks) = marks {
         // A cut title ends in an ellipsis that no mark may colour.
@@ -1277,8 +1286,10 @@ mod tests {
         assert!(text[1].ends_with("\u{f03e6} 1"));
         assert_eq!(text[2], "    \u{e725} main");
         assert!(text[1].contains("api  current"));
-        assert!(text[3].starts_with("    \u{f03e6}  Refactor"), "{text:?}");
-        assert!(text[3].ends_with("awaiting  2m"), "{text:?}");
+        // A tree guide ties the agent to its session.
+        assert!(text[3].starts_with("    ╰─ Refactor"), "{text:?}");
+        assert!(!text[3].contains("awaiting"));
+        assert!(text[3].ends_with("\u{f03e6}         2m"), "{text:?}");
         assert_eq!(text[4], "");
         assert_eq!(text[5], " \u{f0142}  1 other session");
         assert!(text[0].starts_with(" #  session"));
@@ -1286,7 +1297,7 @@ mod tests {
         // Statuses and ages line up under their headers.
         let (status_x, age_x) = columns(area);
         assert_eq!(buf[(status_x, 0)].symbol(), "s");
-        assert_eq!(buf[(status_x, 3)].symbol(), "a");
+        assert_eq!(buf[(status_x, 3)].symbol(), "\u{f03e6}");
         assert_eq!(buf[(age_x, 0)].symbol(), "a");
         assert_eq!(buf[(age_x + 1, 3)].symbol(), "2");
         assert_eq!(buf[(20, 3)].bg, palette.active_bg);
@@ -1321,10 +1332,7 @@ mod tests {
         // An awaiting agent of another session shows without `o`, with its session.
         let summary = text(&mut state);
         assert_eq!(summary[5], " needs attention");
-        assert!(
-            summary[6].starts_with("    \u{f03e6}  Write notes"),
-            "{summary:#?}"
-        );
+        assert!(summary[6].starts_with("    ╰─ Write notes"), "{summary:#?}");
         assert_eq!(summary[7], "       \u{f489} notes:1.2");
         assert!(summary[9].starts_with(" \u{f0142}  2 other sessions"));
         assert!(summary[9].ends_with("\u{f03e6} 1"));
@@ -1347,7 +1355,7 @@ mod tests {
         let agents = text(&mut state);
         assert!(agents.iter().all(|line| line != " needs attention"));
         assert!(agents[6].starts_with(" 2  notes"));
-        assert!(agents[7].starts_with("    \u{f03e6}  Write notes"));
+        assert!(agents[7].starts_with("    ╰─ Write notes"));
         assert_eq!(agents[8], " 3  empty");
         assert_eq!(
             items(&snapshot, &state),
@@ -1573,7 +1581,7 @@ mod tests {
         render(area, &mut buf, &snapshot, &mut state, &palette);
         let text = lines(&buf).join("\n");
 
-        assert!(!text.contains('─'));
+        assert!(!text.contains("──"), "zen hides the rule");
         assert!(!text.contains("jump"));
         assert!(!text.contains("main"), "zen hides the branch");
         assert!(lines(&buf)[2].contains("Refactor"));

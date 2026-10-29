@@ -51,8 +51,9 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 
 The current session comes first. Under it, **needs attention** lists the awaiting and done agents of other sessions,
 so you do not have to press `o` to find them. The panel is a table with a header row: each agent uses one line, and
-the status and age sit in fixed columns at the right. Session counts align with the status column. The selected agent
-has a bar at the left edge and shows its pane on a second line.
+its status icon and age sit in fixed columns at the right. Session counts align with the status column. Tree guides
+tie agents to their session, and agent titles use normal weight under the bold session names. The selected agent has a
+bar at the left edge and shows its pane on a second line.
 
 ### In search (`M-s`)
 
