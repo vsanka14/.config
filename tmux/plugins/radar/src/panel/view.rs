@@ -34,7 +34,6 @@ const PANE_ICON: &str = "\u{f489}";
 const SELECTION_BAR: &str = "▌";
 /// The title of an agent that Copilot has not named yet.
 const UNTITLED: &str = "new agent";
-const ATTENTION: &str = "needs attention";
 const DIRECTORIES: &str = "directories";
 /// The status column holds the longest status word.
 const STATUS_W: u16 = 8;
@@ -235,8 +234,6 @@ pub struct ViewState {
 enum Row<'a> {
     /// One line; the selected agent adds its pane on a second line.
     Agent(&'a AgentEntry),
-    /// An agent of another session that awaits the user or is done, with its session.
-    Attention(&'a AgentEntry),
     /// An agent in find mode, in the tree of its session, and the matched characters of its title.
     Found(&'a AgentEntry, Vec<usize>),
     /// A section title.
@@ -255,7 +252,6 @@ enum Row<'a> {
 impl Row<'_> {
     fn height(&self, selected: Option<&Item>) -> u16 {
         match self {
-            Row::Attention(_) => 2,
             Row::Agent(_) | Row::Found(..)
                 if selected.is_some() && self.item().as_ref() == selected =>
             {
@@ -267,9 +263,7 @@ impl Row<'_> {
 
     fn item(&self) -> Option<Item> {
         match self {
-            Row::Agent(agent) | Row::Attention(agent) | Row::Found(agent, _) => {
-                Some(Item::Agent(agent.pane_id.clone()))
-            }
+            Row::Agent(agent) | Row::Found(agent, _) => Some(Item::Agent(agent.pane_id.clone())),
             Row::Others(..) => Some(Item::Others),
             Row::Session(session, ..) => Some(Item::Session(session.name.clone())),
             Row::Project(project, _) => Some(Item::Project(project.dir.clone())),
@@ -375,20 +369,6 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
         return rows;
     }
     if current.is_some() {
-        // Agents that need the user show at once, without `o`. With `Expand::Agents` they show in their sessions.
-        if state.expand != Expand::Agents {
-            let attention: Vec<_> = visible
-                .iter()
-                .copied()
-                .filter(|agent| current.is_none_or(|c| c.name != agent.session))
-                .filter(|agent| matches!(agent.status, Status::Awaiting | Status::Done))
-                .collect();
-            if !attention.is_empty() {
-                rows.push(Row::Gap);
-                rows.push(Row::Header(ATTENTION));
-                rows.extend(attention.into_iter().map(Row::Attention));
-            }
-        }
         rows.push(Row::Gap);
         let total = visible
             .iter()
@@ -689,26 +669,9 @@ pub fn render(
                     let last = !matches!(rows.get(index + 1), Some(Row::Found(..)));
                     render_guide(buf, rect, last, palette);
                 }
-                Row::Attention(agent) => {
-                    let item = Item::Agent(agent.pane_id.clone());
-                    render_agent(
-                        buf,
-                        rect,
-                        agent,
-                        None,
-                        true,
-                        snapshot.now,
-                        frame,
-                        background(&item, false),
-                        palette,
-                    );
-                    let last = !matches!(rows.get(index + 1), Some(Row::Attention(_)));
-                    render_guide(buf, rect, last, palette);
-                }
                 Row::Header(text) => {
-                    // Each section has its own color: attention in the awaiting red, directories as the branch.
+                    // Each section has its own color: directories as the branch.
                     let color = match *text {
-                        ATTENTION => palette.awaiting,
                         DIRECTORIES => palette.branch,
                         _ => palette.subtext,
                     };
@@ -1611,31 +1574,29 @@ mod tests {
             lines(&buf)
         };
 
-        // An awaiting agent of another session shows without `o`, with its session.
+        // Other sessions fold into one line; its counts show an awaiting agent.
         let summary = text(&mut state);
-        assert_eq!(summary[7], " needs attention");
-        assert!(summary[8].starts_with("    ╰─ Write notes"), "{summary:#?}");
-        assert_eq!(summary[9], "       \u{f489} notes:1.2");
-        assert!(summary[11].starts_with(" \u{f0142}  2 other sessions"));
-        assert!(summary[11].ends_with("\u{f03e6} 1"));
+        assert!(
+            summary.iter().all(|line| !line.contains("Write notes")),
+            "{summary:#?}"
+        );
+        assert!(summary[7].starts_with(" \u{f0142}  2 other sessions"));
+        assert!(summary[7].ends_with("\u{f03e6} 1"));
         assert_eq!(
             items(&snapshot, &state),
             vec![
                 Item::Session("api".into()),
                 Item::Agent("%1".into()),
-                Item::Agent("%9".into()),
                 Item::Others,
             ]
         );
         state.expand = Expand::Sessions;
         let sessions = text(&mut state);
-        assert!(sessions[11].starts_with(" \u{f0140}  2 other sessions"));
-        assert!(sessions[12].starts_with(" 2  notes"));
-        assert_eq!(sessions[13], "    + 1 without agents");
-        // Every agent shows in its session, so the attention section goes away.
+        assert!(sessions[7].starts_with(" \u{f0140}  2 other sessions"));
+        assert!(sessions[8].starts_with(" 2  notes"));
+        assert_eq!(sessions[9], "    + 1 without agents");
         state.expand = Expand::Agents;
         let agents = text(&mut state);
-        assert!(agents.iter().all(|line| line != " needs attention"));
         assert!(agents[8].starts_with(" 2  notes"));
         assert!(agents[9].starts_with("    ╰─ Write notes"));
         assert_eq!(agents[10], " 3  empty");
@@ -1653,7 +1614,7 @@ mod tests {
     }
 
     #[test]
-    fn colors_mark_attention_session_status_and_keys() {
+    fn colors_mark_session_status_and_keys() {
         let mut snapshot = snapshot();
         let mut other = snapshot.agents[0].clone();
         other.pane_id = "%9".into();
@@ -1665,6 +1626,8 @@ mod tests {
         let palette = Palette::from_theme(&RadarConfig::default());
         let mut state = ViewState {
             expand: Expand::Sessions,
+            selected: Some(Item::Agent("%1".into())),
+            focused: true,
             ..ViewState::default()
         };
         let mut buf = Buffer::empty(area);
@@ -1679,11 +1642,7 @@ mod tests {
         assert_eq!(buf[(1, 0)].fg, palette.accent, "the find icon");
         assert_eq!(buf[(4, 0)].symbol(), "/");
         assert_eq!(buf[(4, 0)].fg, palette.accent, "the / key");
-        assert_eq!(buf[(1, row(" needs attention"))].fg, palette.awaiting);
-        assert_eq!(
-            buf[(TITLE_X, row("       \u{f489} notes"))].fg,
-            palette.accent
-        );
+        assert_eq!(buf[(TITLE_X, row("▌      \u{f489}"))].fg, palette.accent);
         assert_eq!(buf[(1, row(" \u{f0140}"))].fg, palette.accent);
         assert_eq!(
             buf[(1, row(" 2  notes"))].fg,
@@ -1695,16 +1654,12 @@ mod tests {
             palette.accent,
             "the current session"
         );
-        let header = row(" needs attention");
+        let agent = row("▌   ╰─");
         let (status_x, _) = columns(area);
         assert_eq!(
-            buf[(status_x + 1, header + 1)].fg,
-            buf[(status_x, header + 1)].fg,
+            buf[(status_x + 1, agent)].fg,
+            buf[(status_x, agent)].fg,
             "a styled space after the icon, so kitty draws it in two cells"
-        );
-        assert_eq!(
-            buf[(30, header)].bg,
-            tint(palette.awaiting, palette.base, 14)
         );
     }
 

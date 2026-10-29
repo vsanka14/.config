@@ -50,8 +50,8 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 | `z`             | Zen view (hides branch, rule, hints)            |
 | `r` / `q` `Esc` | Rescan / close                                  |
 
-The current session comes first. Under it, **needs attention** lists the awaiting and done agents of other sessions,
-so you do not have to press `o` to find them. The panel is a table with a header row: each agent uses one line, and
+The current session comes first. The other sessions fold into one line, with their counts; press `o` to list them
+with their numbers. The panel is a table with a header row: each agent uses one line, and
 its status icon and age sit in fixed columns at the right. Only awaiting, working, and done agents show an age, in their
 status color. Session counts align with the status column: one count for each status in attention order (awaiting,
 done, working), and one idle icon with no number when every agent is idle. Tree guides
@@ -59,9 +59,8 @@ tie agents to their session, and agent titles use normal weight under the bold s
 bar at the left edge and shows its pane on a second line, with the age of an idle agent.
 
 Color shows meaning. A session number has the color of its most urgent status, as in the status bar, and the current
-session is cyan. Idle is blue. Each section header has a tinted row: the **needs attention** header is red, and the
-**directories** header is purple. Keys and icons that you can use (`/`, the find icon, the chevron, the pane icon) are
-cyan.
+session is cyan. Idle is blue. In find mode, the **directories** header has a purple tinted row. Keys and icons that
+you can use (`/`, the find icon, the chevron, the pane icon) are cyan.
 
 The top line is the find line. In the list it is dim and starts with `/`, so letters are keys. In find mode it has an
 accent icon and a cursor, so letters are text.
