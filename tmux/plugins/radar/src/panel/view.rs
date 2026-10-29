@@ -29,7 +29,6 @@ const SPINNER: [&str; 14] = [
 const NAME_X: u16 = 4;
 /// Agent titles and their detail lines start here, after the tree guide at `NAME_X`.
 const TITLE_X: u16 = NAME_X + 3;
-const BRANCH_ICON: &str = "\u{e725}";
 const PANE_ICON: &str = "\u{f489}";
 const SELECTION_BAR: &str = "▌";
 /// The title of an agent that Copilot has not named yet.
@@ -245,8 +244,6 @@ enum Row<'a> {
     Session(&'a SessionEntry, [usize; 4], Vec<usize>),
     Quiet(usize),
     Project(&'a Project, Vec<usize>),
-    /// The current session's git branch, below its row.
-    Branch(&'a str),
 }
 
 impl Row<'_> {
@@ -295,13 +292,8 @@ fn counts<'a>(agents: impl Iterator<Item = &'a AgentEntry>) -> [usize; 4] {
     counts
 }
 
-/// Pushes a session row, its branch when asked, and its agents.
-fn push_block<'a>(
-    rows: &mut Vec<Row<'a>>,
-    session: &'a SessionEntry,
-    agents: &[&'a AgentEntry],
-    branch: bool,
-) {
+/// Pushes a session row and its agents.
+fn push_block<'a>(rows: &mut Vec<Row<'a>>, session: &'a SessionEntry, agents: &[&'a AgentEntry]) {
     let own: Vec<_> = agents
         .iter()
         .copied()
@@ -312,9 +304,6 @@ fn push_block<'a>(
         counts(own.iter().copied()),
         Vec::new(),
     ));
-    if let Some(name) = session.branch.as_deref().filter(|_| branch) {
-        rows.push(Row::Branch(name));
-    }
     rows.extend(own.into_iter().map(Row::Agent));
 }
 
@@ -347,7 +336,7 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
     if state.filter != Filter::All {
         for session in current.into_iter().chain(others) {
             if visible.iter().any(|agent| agent.session == session.name) {
-                push_block(&mut rows, session, &visible, false);
+                push_block(&mut rows, session, &visible);
             }
         }
         if rows.is_empty() {
@@ -357,7 +346,7 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
     }
 
     if let Some(session) = current {
-        push_block(&mut rows, session, &visible, !state.zen);
+        push_block(&mut rows, session, &visible);
         if !visible.iter().any(|agent| agent.session == session.name) {
             rows.push(Row::Note("    no agents in this session"));
         }
@@ -385,7 +374,7 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
         .count();
     for session in others {
         if state.expand == Expand::Agents || current.is_none() {
-            push_block(&mut rows, session, &visible, false);
+            push_block(&mut rows, session, &visible);
         } else if session.status.is_some() {
             let own = visible
                 .iter()
@@ -699,16 +688,6 @@ pub fn render(
                     );
                 }
                 Row::Gap => {}
-                Row::Branch(name) => {
-                    put(
-                        buf,
-                        rect.x + NAME_X,
-                        rect.y,
-                        rect.width.saturating_sub(NAME_X + 1),
-                        &format!("{BRANCH_ICON} {name}"),
-                        Style::default().fg(palette.branch),
-                    );
-                }
                 Row::Others(count, counts) => {
                     if let Some(color) = background(&Item::Others, false) {
                         buf.set_style(rect, Style::default().bg(color));
@@ -1466,24 +1445,23 @@ mod tests {
 
         assert!(text[3].starts_with(" 1  api"));
         assert!(text[3].ends_with("\u{f03e6} 1"));
-        assert_eq!(text[4], "    \u{e725} main");
         assert!(text[3].contains("api  current"));
         // A tree guide ties the agent to its session.
-        assert!(text[5].starts_with("    ╰─ Refactor"), "{text:?}");
-        assert!(!text[5].contains("awaiting"));
-        assert!(text[5].ends_with("\u{f03e6}         2m"), "{text:?}");
-        assert_eq!(text[6], "");
-        assert_eq!(text[7], " \u{f0142}  1 other session");
+        assert!(text[4].starts_with("    ╰─ Refactor"), "{text:?}");
+        assert!(!text[4].contains("awaiting"));
+        assert!(text[4].ends_with("\u{f03e6}         2m"), "{text:?}");
+        assert_eq!(text[5], "");
+        assert_eq!(text[6], " \u{f0142}  1 other session");
         assert!(text[0].contains("/ find sessions, agents"), "{text:?}");
         assert!(text[2].starts_with(" #  session"));
         assert!(text[2].ends_with("status   age"), "{text:?}");
         // Statuses and ages line up under their headers.
         let (status_x, age_x) = columns(area);
         assert_eq!(buf[(status_x, 2)].symbol(), "s");
-        assert_eq!(buf[(status_x, 5)].symbol(), "\u{f03e6}");
+        assert_eq!(buf[(status_x, 4)].symbol(), "\u{f03e6}");
         assert_eq!(buf[(age_x, 2)].symbol(), "a");
-        assert_eq!(buf[(age_x + 1, 5)].symbol(), "2");
-        assert_eq!(buf[(20, 5)].bg, palette.active_bg);
+        assert_eq!(buf[(age_x + 1, 4)].symbol(), "2");
+        assert_eq!(buf[(20, 4)].bg, palette.active_bg);
     }
 
     #[test]
@@ -1503,12 +1481,12 @@ mod tests {
             &palette,
         );
 
-        assert!(lines(&buf)[5].starts_with("    ╰─ new agent"));
-        let title = &buf[(TITLE_X, 5)];
+        assert!(lines(&buf)[4].starts_with("    ╰─ new agent"));
+        let title = &buf[(TITLE_X, 4)];
         assert_eq!(title.fg, palette.detail);
         assert!(title.modifier.contains(Modifier::ITALIC));
         let (status_x, _) = columns(area);
-        assert_eq!(buf[(status_x, 5)].fg, palette.idle);
+        assert_eq!(buf[(status_x, 4)].fg, palette.idle);
     }
 
     #[test]
@@ -1520,20 +1498,20 @@ mod tests {
         let mut state = ViewState::default();
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &snapshot, &mut state, &palette);
-        assert!(lines(&buf)[5].ends_with('\u{f0594}'), "{:?}", lines(&buf));
+        assert!(lines(&buf)[4].ends_with('\u{f0594}'), "{:?}", lines(&buf));
 
         state.focused = true;
         state.selected = Some(Item::Agent("%1".into()));
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &snapshot, &mut state, &palette);
-        assert_eq!(lines(&buf)[6], "▌      \u{f489} 1.2 · idle 2m");
+        assert_eq!(lines(&buf)[5], "▌      \u{f489} 1.2 · idle 2m");
 
         snapshot.agents[0].status = Status::Awaiting;
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &snapshot, &mut state, &palette);
         let (_, age_x) = columns(area);
-        assert_eq!(buf[(age_x + 1, 5)].fg, palette.awaiting);
-        assert_eq!(lines(&buf)[6], "▌      \u{f489} 1.2");
+        assert_eq!(buf[(age_x + 1, 4)].fg, palette.awaiting);
+        assert_eq!(lines(&buf)[5], "▌      \u{f489} 1.2");
     }
 
     #[test]
@@ -1595,8 +1573,8 @@ mod tests {
             summary.iter().all(|line| !line.contains("Write notes")),
             "{summary:#?}"
         );
-        assert!(summary[7].starts_with(" \u{f0142}  2 other sessions"));
-        assert!(summary[7].ends_with("\u{f03e6} 1"));
+        assert!(summary[6].starts_with(" \u{f0142}  2 other sessions"));
+        assert!(summary[6].ends_with("\u{f03e6} 1"));
         assert_eq!(
             items(&snapshot, &state),
             vec![
@@ -1607,14 +1585,14 @@ mod tests {
         );
         state.expand = Expand::Sessions;
         let sessions = text(&mut state);
-        assert!(sessions[7].starts_with(" \u{f0140}  2 other sessions"));
-        assert!(sessions[8].starts_with(" 2  notes"));
-        assert_eq!(sessions[9], "    + 1 without agents");
+        assert!(sessions[6].starts_with(" \u{f0140}  2 other sessions"));
+        assert!(sessions[7].starts_with(" 2  notes"));
+        assert_eq!(sessions[8], "    + 1 without agents");
         state.expand = Expand::Agents;
         let agents = text(&mut state);
-        assert!(agents[8].starts_with(" 2  notes"));
-        assert!(agents[9].starts_with("    ╰─ Write notes"));
-        assert_eq!(agents[10], " 3  empty");
+        assert!(agents[7].starts_with(" 2  notes"));
+        assert!(agents[8].starts_with("    ╰─ Write notes"));
+        assert_eq!(agents[9], " 3  empty");
         assert_eq!(
             items(&snapshot, &state),
             vec![
@@ -1893,7 +1871,6 @@ mod tests {
 
         assert!(!text.contains("──"), "zen hides the rule");
         assert!(!text.contains("jump"));
-        assert!(!text.contains("main"), "zen hides the branch");
         assert!(lines(&buf)[0].contains("/ find"));
         assert!(lines(&buf)[4].contains("Refactor"));
     }

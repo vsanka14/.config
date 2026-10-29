@@ -47,7 +47,7 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 | `s`             | Sort by priority, or group by session           |
 | `/`             | Find mode: sessions, agents, and directories    |
 | `?`             | Show all keys                                   |
-| `z`             | Zen view (hides branch, rule, hints)            |
+| `z`             | Zen view (hides rule, hints)                    |
 | `r` / `q` `Esc` | Rescan / close                                  |
 
 The current session comes first. The other sessions fold into one line, with their counts; press `o` to list them
