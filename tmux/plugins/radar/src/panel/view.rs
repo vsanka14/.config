@@ -73,6 +73,9 @@ pub struct Palette {
     awaiting: Color,
     working: Color,
     done: Color,
+    idle: Color,
+    /// The panel background: the text color on the current-session badge, and the base of tints.
+    base: Color,
 }
 
 impl Palette {
@@ -91,6 +94,8 @@ impl Palette {
             awaiting: hex(&theme.color_awaiting),
             working: hex(&theme.color_working),
             done: hex(&theme.color_done),
+            idle: hex("#7aa2f7"),
+            base: hex("#1a1b26"),
         }
     }
 
@@ -99,8 +104,8 @@ impl Palette {
             Status::Awaiting => self.awaiting,
             Status::Working => self.working,
             Status::Done => self.done,
-            // Neutral, so that idle does not look like done. `idle` colors only the current session.
-            Status::Idle => self.subtext,
+            // Blue, so that idle does not look like done. `idle` colors only the current session.
+            Status::Idle => self.idle,
             Status::Unknown | Status::Removed => self.overlay,
         }
     }
@@ -111,6 +116,18 @@ fn hex(value: &str) -> Color {
     match (digits.len(), u32::from_str_radix(digits, 16).ok()) {
         (6, Some(rgb)) => Color::Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8),
         _ => Color::Reset,
+    }
+}
+
+/// `color` mixed into `base`: `percent` of `color`, the rest of `base`.
+fn tint(color: Color, base: Color, percent: u16) -> Color {
+    match (color, base) {
+        (Color::Rgb(r, g, b), Color::Rgb(br, bg, bb)) => {
+            let mix =
+                |c: u8, b: u8| ((c as u16 * percent + b as u16 * (100 - percent)) / 100) as u8;
+            Color::Rgb(mix(r, br), mix(g, bg), mix(b, bb))
+        }
+        _ => base,
     }
 }
 
@@ -689,6 +706,7 @@ pub fn render(
                         DIRECTORIES => palette.branch,
                         _ => palette.subtext,
                     };
+                    buf.set_style(rect, Style::default().bg(tint(color, palette.base, 14)));
                     put(
                         buf,
                         rect.x + 1,
@@ -793,6 +811,17 @@ pub fn render(
                         &session.name,
                         Style::default().fg(name_color).add_modifier(Modifier::BOLD),
                     );
+                    // The current session's name is a badge: dark text on the accent.
+                    if session.current {
+                        let badge = Rect::new(
+                            rect.x + NAME_X - 1,
+                            rect.y,
+                            end + 1 - (rect.x + NAME_X - 1),
+                            1,
+                        )
+                        .intersection(rect);
+                        buf.set_style(badge, Style::default().fg(palette.base).bg(palette.accent));
+                    }
                     let name = (rect.x + NAME_X, end, room);
                     paint_marks(buf, rect.y, name, &session.name, marks, palette.highlight);
                     let tag = "current";
@@ -1492,7 +1521,7 @@ mod tests {
     }
 
     #[test]
-    fn an_untitled_agent_shows_a_dim_label_and_idle_is_neutral() {
+    fn an_untitled_agent_shows_a_dim_label_and_idle_is_blue() {
         let mut snapshot = snapshot();
         snapshot.agents[0].title = "-".into();
         snapshot.agents[0].status = Status::Idle;
@@ -1513,7 +1542,7 @@ mod tests {
         assert_eq!(title.fg, palette.detail);
         assert!(title.modifier.contains(Modifier::ITALIC));
         let (status_x, _) = columns(area);
-        assert_eq!(buf[(status_x, 5)].fg, palette.subtext);
+        assert_eq!(buf[(status_x, 5)].fg, palette.idle);
     }
 
     #[test]
@@ -1665,6 +1694,20 @@ mod tests {
             buf[(1, row(" 1  api"))].fg,
             palette.accent,
             "the current session"
+        );
+        let current = row(" 1  api");
+        assert_eq!(buf[(NAME_X, current)].bg, palette.accent, "the badge");
+        assert_eq!(buf[(NAME_X, current)].fg, palette.base);
+        assert_eq!(
+            buf[(NAME_X + 3, current)].bg,
+            palette.accent,
+            "one space after the name"
+        );
+        assert_ne!(buf[(NAME_X + 6, current)].bg, palette.accent);
+        let header = row(" needs attention");
+        assert_eq!(
+            buf[(30, header)].bg,
+            tint(palette.awaiting, palette.base, 14)
         );
     }
 

@@ -59,8 +59,9 @@ tie agents to their session, and agent titles use normal weight under the bold s
 bar at the left edge and shows its pane on a second line, with the age of an idle agent.
 
 Color shows meaning. A session number has the color of its most urgent status, as in the status bar, and the current
-session is cyan. The **needs attention** header is red, and the **directories** header is purple. Keys and icons that
-you can use (`/`, the find icon, the chevron, the pane icon) are cyan.
+session is cyan, with its name on a cyan badge. Idle is blue. Each section header has a tinted row: the **needs
+attention** header is red, and the **directories** header is purple. Keys and icons that you can use (`/`, the find
+icon, the chevron, the pane icon) are cyan.
 
 The top line is the find line. In the list it is dim and starts with `/`, so letters are keys. In find mode it has an
 accent icon and a cursor, so letters are text.
