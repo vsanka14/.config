@@ -550,10 +550,9 @@ fn status_icon(status: Status, frame: usize) -> String {
     }
 }
 
+/// Never bold: kitty draws a bold icon with the main Mono font, one cell wide, so it looks smaller.
 fn icon_style(status: Status, palette: &Palette) -> Style {
-    Style::default()
-        .fg(palette.status(status))
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(palette.status(status))
 }
 
 pub fn render(
@@ -1234,7 +1233,7 @@ fn render_counts(
     let mut x = counts_x(rect, counts);
     for (status, count) in count_segments(counts) {
         let text = segment_text(status, count, frame);
-        let style = icon_style(status, palette).remove_modifier(Modifier::BOLD);
+        let style = icon_style(status, palette);
         x = put(buf, x, rect.y, rect.right().saturating_sub(x), &text, style) + 1;
     }
 }
@@ -1554,7 +1553,7 @@ mod tests {
         let mut state = ViewState::default();
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &snapshot, &mut state, &palette);
-        assert!(lines(&buf)[5].ends_with('\u{f0f65}'), "{:?}", lines(&buf));
+        assert!(lines(&buf)[5].ends_with('\u{f0594}'), "{:?}", lines(&buf));
 
         state.focused = true;
         state.selected = Some(Item::Agent("%1".into()));
@@ -1705,6 +1704,13 @@ mod tests {
         );
         assert_ne!(buf[(NAME_X + 6, current)].bg, palette.accent);
         let header = row(" needs attention");
+        let (status_x, _) = columns(area);
+        assert!(
+            !buf[(status_x, header + 1)]
+                .modifier
+                .contains(Modifier::BOLD),
+            "a bold icon draws smaller in kitty"
+        );
         assert_eq!(
             buf[(30, header)].bg,
             tint(palette.awaiting, palette.base, 14)
