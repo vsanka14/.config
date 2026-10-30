@@ -68,8 +68,8 @@ wait_for_exit() {
 
 t new-session -d -s other
 pane=$(view)
-wait_for_text "$pane" 'main'
-wait_for_text "$pane" '1 other session'
+wait_for_line "$pane" '1  main'
+wait_for_line "$pane" '2  other'
 t capture-pane -p -t "$pane" | grep -Fq jump && fail 'zen view, the default, must hide the key hints'
 t send-keys -t "$pane" z
 wait_for_text "$pane" 'jump'
@@ -79,28 +79,20 @@ wait_for_text "$pane" 'close this help'
 t send-keys -t "$pane" '?'
 wait_for_text "$pane" 'jump'
 [ "$(t list-panes -a | wc -l | tr -d ' ')" = 4 ] || fail 'the view must not add panes to the user windows'
-printf 'ok - the view shows the current session first, in zen view until z is pressed, ? shows the keys\n'
+printf 'ok - the view shows one line for each session, in zen view until z is pressed, ? shows the keys\n'
 
-t send-keys -t "$pane" o
-wait_for_text "$pane" 'other'
-attempt=0
-until [ "$(t show-option -gqv @radar-panel-expand)" = sessions ]; do
-  [ "$attempt" -lt 60 ] || fail 'o did not keep the expand level'
-  sleep 0.05
-  attempt=$((attempt + 1))
-done
 t send-keys -t "$pane" q
 wait_for_exit 'q did not close the view'
 pane=$(view)
 wait_for_text "$pane" 'jump'
 t send-keys -t "$pane" Escape
 wait_for_exit 'Escape did not close the view'
-printf 'ok - o expands the other sessions, q and Escape close the view\n'
+printf 'ok - q and Escape close the view\n'
 
 pane=$(view)
-wait_for_text "$pane" '1 other session'
+wait_for_line "$pane" '▌.*main'
 t send-keys -t "$pane" C-j
-wait_for_line "$pane" '▌.*1 other session'
+wait_for_line "$pane" '▌.*other'
 t send-keys -t "$pane" C-k
 wait_for_line "$pane" '▌.*main'
 t send-keys -t "$pane" q

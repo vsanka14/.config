@@ -61,7 +61,7 @@ shows() { tmux -L "$server" capture-pane -p -t "$1" | grep -Fq "$2"; }
 panel_open() { tmux -L "$server" list-windows -t "$1" -F '#{window_index}' | grep -qx 9; }
 
 # The agents panel runs in a popup in real use; a window in the session stands in for the popup here.
-# It finds the session with /, moves to its agent in the tree below it, and jumps to it with Enter.
+# It finds the session with /, shows the agents with Tab, moves to its agent below it, and jumps to it with Enter.
 jump_with_search() {
   local session=$1 pane
   tmux -L "$server" new-window -d -t "$session:9" \
@@ -72,6 +72,7 @@ RADAR_STATE_DIR=$temp_dir/state RADAR_PS_FILE=$temp_dir/processes $engine panel"
   tmux -L "$server" send-keys -t "$pane" /
   tmux -L "$server" send-keys -t "$pane" -l destination
   wait_until 'find mode did not list the session' shows "$pane" 'destination'
+  tmux -L "$server" send-keys -t "$pane" Tab
   tmux -L "$server" send-keys -t "$pane" C-j
   wait_until 'find mode did not list the agent below its session' shows "$pane" ' 3.2'
   tmux -L "$server" send-keys -t "$pane" Enter

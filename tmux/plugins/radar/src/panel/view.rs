@@ -1,5 +1,5 @@
 use super::fuzzy;
-use super::model::{self, AgentEntry, Filter, SessionEntry, Snapshot, Sort};
+use super::model::{AgentEntry, Filter, SessionEntry, Snapshot, Sort};
 use super::projects::Project;
 use crate::{RadarConfig, Status};
 use ratatui::buffer::Buffer;
@@ -50,8 +50,6 @@ fn counts_x(rect: Rect, counts: &[usize; 4]) -> u16 {
     let (status_x, _) = columns(rect);
     status_x.min(rect.right().saturating_sub(counts_width(counts) + 1))
 }
-const COLLAPSED_ICON: &str = "\u{f0142}";
-const EXPANDED_ICON: &str = "\u{f0140}";
 const SEARCH_ICON: &str = "\u{f0349}";
 const PROJECT_ICON: &str = "\u{f0256}";
 
@@ -133,82 +131,16 @@ fn tint(color: Color, base: Color, percent: u16) -> Color {
 pub enum Item {
     Session(String),
     Agent(String),
-    /// The summary line of the other sessions.
-    Others,
     /// A project folder without a session; activating it creates one.
     Project(PathBuf),
-}
-
-/// How much the panel shows about sessions other than the current one.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum Expand {
-    /// One summary line.
-    #[default]
-    Summary,
-    /// One line for each session that has agents.
-    Sessions,
-    /// Every session with its agents.
-    Agents,
-}
-
-impl Expand {
-    pub fn parse(value: &str) -> Self {
-        match value.trim() {
-            "sessions" => Self::Sessions,
-            "agents" => Self::Agents,
-            _ => Self::Summary,
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Summary => "summary",
-            Self::Sessions => "sessions",
-            Self::Agents => "agents",
-        }
-    }
-
-    pub const fn next(self) -> Self {
-        match self {
-            Self::Summary => Self::Sessions,
-            Self::Sessions => Self::Agents,
-            Self::Agents => Self::Summary,
-        }
-    }
-
-    pub const fn previous(self) -> Self {
-        match self {
-            Self::Summary => Self::Agents,
-            Self::Sessions => Self::Summary,
-            Self::Agents => Self::Sessions,
-        }
-    }
-}
-
-/// Which agents find mode lists below each session.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum SearchAgents {
-    /// A tree, as in the list: every agent of a session whose name matches, else only the matching agents.
-    #[default]
-    Tree,
-    /// No agents. A session still shows when one of its agents matches.
-    None,
-}
-
-impl SearchAgents {
-    pub const fn next(self) -> Self {
-        match self {
-            Self::Tree => Self::None,
-            Self::None => Self::Tree,
-        }
-    }
 }
 
 #[derive(Debug, Default)]
 pub struct ViewState {
     pub sort: Sort,
     pub filter: Filter,
-    pub expand: Expand,
+    /// Show the agents under each session. Off: one line for each session, with its counts.
+    pub agents: bool,
     pub selected: Option<Item>,
     /// The search query while find mode is on.
     pub search: Option<String>,
@@ -220,14 +152,10 @@ pub struct ViewState {
     pub zen: bool,
     /// Show the key list instead of the agents.
     pub help: bool,
-    /// Which agents search lists below each session.
-    pub search_agents: SearchAgents,
     /// Scroll the selection into view on the next render.
     pub reveal: bool,
     pub scroll: usize,
     pub frame: usize,
-    /// The order of the other sessions, fixed while the panel is open; empty means by attention.
-    pub session_order: Vec<String>,
 }
 
 enum Row<'a> {
@@ -239,10 +167,8 @@ enum Row<'a> {
     Header(&'static str),
     Note(&'static str),
     Gap,
-    Others(usize, [usize; 4]),
     /// A session, its counts, and the characters of its name that find mode matched.
     Session(&'a SessionEntry, [usize; 4], Vec<usize>),
-    Quiet(usize),
     Project(&'a Project, Vec<usize>),
 }
 
@@ -261,7 +187,6 @@ impl Row<'_> {
     fn item(&self) -> Option<Item> {
         match self {
             Row::Agent(agent) | Row::Found(agent, _) => Some(Item::Agent(agent.pane_id.clone())),
-            Row::Others(..) => Some(Item::Others),
             Row::Session(session, ..) => Some(Item::Session(session.name.clone())),
             Row::Project(project, _) => Some(Item::Project(project.dir.clone())),
             _ => None,
@@ -292,8 +217,13 @@ fn counts<'a>(agents: impl Iterator<Item = &'a AgentEntry>) -> [usize; 4] {
     counts
 }
 
-/// Pushes a session row and its agents.
-fn push_block<'a>(rows: &mut Vec<Row<'a>>, session: &'a SessionEntry, agents: &[&'a AgentEntry]) {
+/// Pushes a session row with its counts, and its agents when `show` is on.
+fn push_block<'a>(
+    rows: &mut Vec<Row<'a>>,
+    session: &'a SessionEntry,
+    agents: &[&'a AgentEntry],
+    show: bool,
+) {
     let own: Vec<_> = agents
         .iter()
         .copied()
@@ -304,98 +234,43 @@ fn push_block<'a>(rows: &mut Vec<Row<'a>>, session: &'a SessionEntry, agents: &[
         counts(own.iter().copied()),
         Vec::new(),
     ));
-    rows.extend(own.into_iter().map(Row::Agent));
+    if show {
+        rows.extend(own.into_iter().map(Row::Agent));
+    }
 }
 
-/// The current session first, then the other sessions as far as `state.expand` asks.
+/// Every session in number order, one line each; `state.agents` adds their agents.
 /// With a filter, every session that has a matching agent, with its agents.
 fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
     if let Some(query) = &state.search {
-        return search_rows(snapshot, query, state.search_agents).0;
+        return search_rows(snapshot, query, state.agents).0;
     }
     let visible = snapshot.visible_agents(state.sort, state.filter);
-    let current = snapshot.current_session();
-    let mut others: Vec<&SessionEntry> = snapshot
-        .sessions
-        .iter()
-        .filter(|session| !session.current)
-        .collect();
-    others.sort_by_key(|session| {
-        (
-            state
-                .session_order
-                .iter()
-                .position(|name| *name == session.name)
-                .unwrap_or(usize::MAX),
-            session.status.map_or(u8::MAX, model::attention),
-            session.number,
-        )
-    });
+    let filtered = state.filter != Filter::All;
     let mut rows = Vec::new();
-
-    if state.filter != Filter::All {
-        for session in current.into_iter().chain(others) {
-            if visible.iter().any(|agent| agent.session == session.name) {
-                push_block(&mut rows, session, &visible);
-            }
-        }
-        if rows.is_empty() {
-            rows.push(Row::Note(state.filter.empty_note()));
-        }
-        return rows;
-    }
-
-    if let Some(session) = current {
-        push_block(&mut rows, session, &visible);
-        if !visible.iter().any(|agent| agent.session == session.name) {
-            rows.push(Row::Note("    no agents in this session"));
+    for session in &snapshot.sessions {
+        if !filtered || visible.iter().any(|agent| agent.session == session.name) {
+            push_block(&mut rows, session, &visible, state.agents || filtered);
         }
     }
-    if others.is_empty() {
-        if rows.is_empty() {
-            rows.push(Row::Note(" no sessions"));
-        }
-        return rows;
-    }
-    if current.is_some() {
-        rows.push(Row::Gap);
-        let total = visible
-            .iter()
-            .copied()
-            .filter(|agent| current.is_none_or(|c| c.name != agent.session));
-        rows.push(Row::Others(others.len(), counts(total)));
-        if state.expand == Expand::Summary {
-            return rows;
-        }
-    }
-    let quiet = others
-        .iter()
-        .filter(|session| session.status.is_none())
-        .count();
-    for session in others {
-        if state.expand == Expand::Agents || current.is_none() {
-            push_block(&mut rows, session, &visible);
-        } else if session.status.is_some() {
-            let own = visible
-                .iter()
-                .copied()
-                .filter(|agent| agent.session == session.name);
-            rows.push(Row::Session(session, counts(own), Vec::new()));
-        }
-    }
-    if quiet > 0 && state.expand == Expand::Sessions && current.is_some() {
-        rows.push(Row::Quiet(quiet));
+    if rows.is_empty() {
+        rows.push(Row::Note(if filtered {
+            state.filter.empty_note()
+        } else {
+            " no sessions"
+        }));
     }
     rows
 }
 
 /// Find mode: sessions and agents in one fuzzy ranking, then project folders without a session. Each session
-/// shows at the rank of its best match, in a tree as in the list. Also gives the best match, which takes the
-/// selection.
+/// shows at the rank of its best match, in a tree as in the list. With `agents` on, a session whose name matches
+/// shows all its agents; with it off, only the agents whose titles match show. Also gives the best match, which
+/// takes the selection.
 fn search_rows<'a>(
     snapshot: &'a Snapshot,
     query: &str,
-    shown: SearchAgents,
+    agents: bool,
 ) -> (Vec<Row<'a>>, Option<Item>) {
     let typed = !query.trim().is_empty();
     let sessions = &snapshot.sessions;
@@ -424,9 +299,12 @@ fn search_rows<'a>(
             agent_marks[index] = Some(hit.marks);
             let session = sessions.iter().position(|s| s.name == agent.session);
             if let Some(found) = session {
-                best.get_or_insert_with(|| match shown {
-                    SearchAgents::Tree => Item::Agent(agent.pane_id.clone()),
-                    SearchAgents::None => Item::Session(sessions[found].name.clone()),
+                best.get_or_insert_with(|| {
+                    if agents || typed {
+                        Item::Agent(agent.pane_id.clone())
+                    } else {
+                        Item::Session(sessions[found].name.clone())
+                    }
                 });
             }
             session
@@ -452,12 +330,16 @@ fn search_rows<'a>(
             counts(own().map(|(_, agent)| agent)),
             session_marks[index].clone().unwrap_or_default(),
         ));
-        if shown == SearchAgents::Tree {
-            rows.extend(own().filter_map(|(at, agent)| {
-                let marks = agent_marks[at].clone();
-                (name_hit || marks.is_some()).then(|| Row::Found(agent, marks.unwrap_or_default()))
-            }));
-        }
+        // An empty query matches every title, so only a typed query shows agents without `agents`.
+        rows.extend(own().filter_map(|(at, agent)| {
+            let marks = agent_marks[at].clone();
+            let shown = if agents {
+                name_hit || marks.is_some()
+            } else {
+                typed && marks.is_some()
+            };
+            shown.then(|| Row::Found(agent, marks.unwrap_or_default()))
+        }));
     }
     // Folders join the list only after the user types, as in a launcher. With no sessions, such as when `radar`
     // starts tmux, the folders are the only choices, so they show at once.
@@ -491,7 +373,7 @@ fn search_rows<'a>(
 /// The best match of the find query, which takes the selection as the user types.
 pub fn best_match(snapshot: &Snapshot, state: &ViewState) -> Option<Item> {
     let query = state.search.as_deref()?;
-    search_rows(snapshot, query, state.search_agents).1
+    search_rows(snapshot, query, state.agents).1
 }
 
 /// Keyboard order: the rows that can take the selection, top to bottom.
@@ -614,7 +496,6 @@ pub fn render(
                 .position(|row| row.item().as_ref() == Some(item))
         })
     });
-    let expand = state.expand;
     render_list(
         buf,
         body,
@@ -685,37 +566,6 @@ pub fn render(
                     );
                 }
                 Row::Gap => {}
-                Row::Others(count, counts) => {
-                    if let Some(color) = background(&Item::Others, false) {
-                        buf.set_style(rect, Style::default().bg(color));
-                    }
-                    let chevron = if expand == Expand::Summary {
-                        COLLAPSED_ICON
-                    } else {
-                        EXPANDED_ICON
-                    };
-                    let noun = if *count == 1 { "session" } else { "sessions" };
-                    put(
-                        buf,
-                        rect.x + 1,
-                        rect.y,
-                        2,
-                        chevron,
-                        Style::default().fg(palette.accent),
-                    );
-                    let label = format!("{count} other {noun}");
-                    put(
-                        buf,
-                        rect.x + NAME_X,
-                        rect.y,
-                        counts_x(rect, counts).saturating_sub(rect.x + NAME_X + 1),
-                        &label,
-                        Style::default()
-                            .fg(palette.subtext)
-                            .add_modifier(Modifier::BOLD),
-                    );
-                    render_counts(buf, rect, counts, frame, palette);
-                }
                 Row::Session(session, counts, marks) => {
                     let item = Item::Session(session.name.clone());
                     if let Some(color) = background(&item, false) {
@@ -787,22 +637,6 @@ pub fn render(
                     );
                     render_folder(buf, rect, project, marks, palette);
                 }
-                Row::Quiet(count) => {
-                    put(
-                        buf,
-                        rect.x,
-                        rect.y,
-                        rect.width,
-                        &format!(
-                            "{:width$}+ {count} without agents",
-                            "",
-                            width = NAME_X as usize
-                        ),
-                        Style::default()
-                            .fg(palette.overlay)
-                            .add_modifier(Modifier::DIM),
-                    );
-                }
             }
             let row = &rows[index];
             if focused && row.item().is_some() && row.item() == selected {
@@ -822,11 +656,6 @@ pub fn render(
     state.reveal = false;
 
     if hints {
-        let more = if state.expand == Expand::Agents {
-            "less"
-        } else {
-            "more"
-        };
         let escape = if state.search_only { "close" } else { "back" };
         let hints: &[(&str, &str)] = if state.search.is_some() {
             &[
@@ -840,7 +669,7 @@ pub fn render(
             &[
                 ("↵", "jump"),
                 ("/", "find"),
-                ("o", more),
+                ("tab", "agents"),
                 ("a/w/d/i", "filter"),
                 ("?", "help"),
             ]
@@ -891,7 +720,7 @@ fn render_help(buf: &mut Buffer, area: Rect, palette: &Palette) {
         ("j k g G", "move, first, last"),
         ("↵ l", "go to the selection"),
         ("1-9 0", "go to session"),
-        ("o O", "more or fewer other sessions"),
+        ("tab", "show or hide the agents"),
         ("a w d i", "filter: awaiting, working, done, idle"),
         ("s", "sort by priority or by session"),
         ("/", "find sessions, agents, directories"),
@@ -1429,10 +1258,13 @@ mod tests {
     }
 
     #[test]
-    fn every_session_uses_one_grid_and_the_current_one_comes_first() {
+    fn every_session_uses_one_grid_in_number_order() {
         let area = Rect::new(0, 0, 40, 16);
         let mut buf = Buffer::empty(area);
-        let mut state = ViewState::default();
+        let mut state = ViewState {
+            agents: true,
+            ..ViewState::default()
+        };
         let palette = Palette::from_theme(&RadarConfig::default());
 
         render(area, &mut buf, &snapshot(), &mut state, &palette);
@@ -1445,8 +1277,7 @@ mod tests {
         assert!(text[4].starts_with("    ╰─ Refactor"), "{text:?}");
         assert!(!text[4].contains("awaiting"));
         assert!(text[4].ends_with("\u{f03e6}         2m"), "{text:?}");
-        assert_eq!(text[5], "");
-        assert_eq!(text[6], " \u{f0142}  1 other session");
+        assert_eq!(text[5], " 2  notes");
         assert!(text[0].contains("/ find sessions, agents"), "{text:?}");
         assert!(text[2].starts_with(" #  session"));
         assert!(text[2].ends_with("status   age"), "{text:?}");
@@ -1468,13 +1299,11 @@ mod tests {
         let mut buf = Buffer::empty(area);
         let palette = Palette::from_theme(&RadarConfig::default());
 
-        render(
-            area,
-            &mut buf,
-            &snapshot,
-            &mut ViewState::default(),
-            &palette,
-        );
+        let mut state = ViewState {
+            agents: true,
+            ..ViewState::default()
+        };
+        render(area, &mut buf, &snapshot, &mut state, &palette);
 
         assert!(lines(&buf)[4].starts_with("    ╰─ new agent"));
         let title = &buf[(TITLE_X, 4)];
@@ -1490,7 +1319,10 @@ mod tests {
         snapshot.agents[0].status = Status::Idle;
         let area = Rect::new(0, 0, 40, 16);
         let palette = Palette::from_theme(&RadarConfig::default());
-        let mut state = ViewState::default();
+        let mut state = ViewState {
+            agents: true,
+            ..ViewState::default()
+        };
         let mut buf = Buffer::empty(area);
         render(area, &mut buf, &snapshot, &mut state, &palette);
         assert!(lines(&buf)[4].ends_with('\u{f0594}'), "{:?}", lines(&buf));
@@ -1537,7 +1369,7 @@ mod tests {
     }
 
     #[test]
-    fn expanding_shows_other_sessions_then_their_agents() {
+    fn sessions_use_one_line_each_until_tab_shows_their_agents() {
         let mut snapshot = snapshot();
         let mut other = snapshot.agents[0].clone();
         other.pane_id = "%9".into();
@@ -1561,38 +1393,29 @@ mod tests {
             lines(&buf)
         };
 
-        // Other sessions fold into one line; its counts show an awaiting agent.
-        let summary = text(&mut state);
-        assert!(
-            summary.iter().all(|line| !line.contains("Write notes")),
-            "{summary:#?}"
-        );
-        assert!(summary[6].starts_with(" \u{f0142}  2 other sessions"));
-        assert!(summary[6].ends_with("\u{f03e6} 1"));
+        let sessions = text(&mut state);
+        assert!(sessions[3].starts_with(" 1  api"), "{sessions:#?}");
+        assert!(sessions[4].starts_with(" 2  notes"));
+        assert!(sessions[4].ends_with("\u{f03e6} 1"));
+        assert_eq!(sessions[5], " 3  empty");
         assert_eq!(
             items(&snapshot, &state),
             vec![
                 Item::Session("api".into()),
-                Item::Agent("%1".into()),
-                Item::Others,
+                Item::Session("notes".into()),
+                Item::Session("empty".into()),
             ]
         );
-        state.expand = Expand::Sessions;
-        let sessions = text(&mut state);
-        assert!(sessions[6].starts_with(" \u{f0140}  2 other sessions"));
-        assert!(sessions[7].starts_with(" 2  notes"));
-        assert_eq!(sessions[8], "    + 1 without agents");
-        state.expand = Expand::Agents;
+        state.agents = true;
         let agents = text(&mut state);
-        assert!(agents[7].starts_with(" 2  notes"));
-        assert!(agents[8].starts_with("    ╰─ Write notes"));
-        assert_eq!(agents[9], " 3  empty");
+        assert!(agents[5].starts_with(" 2  notes"));
+        assert!(agents[6].starts_with("    ╰─ Write notes"));
+        assert_eq!(agents[7], " 3  empty");
         assert_eq!(
             items(&snapshot, &state),
             vec![
                 Item::Session("api".into()),
                 Item::Agent("%1".into()),
-                Item::Others,
                 Item::Session("notes".into()),
                 Item::Agent("%9".into()),
                 Item::Session("empty".into()),
@@ -1612,7 +1435,7 @@ mod tests {
         let area = Rect::new(0, 0, 40, 16);
         let palette = Palette::from_theme(&RadarConfig::default());
         let mut state = ViewState {
-            expand: Expand::Sessions,
+            agents: true,
             selected: Some(Item::Agent("%1".into())),
             focused: true,
             ..ViewState::default()
@@ -1630,7 +1453,6 @@ mod tests {
         assert_eq!(buf[(4, 0)].symbol(), "/");
         assert_eq!(buf[(4, 0)].fg, palette.accent, "the / key");
         assert_eq!(buf[(TITLE_X, row("▌      \u{f489}"))].fg, palette.accent);
-        assert_eq!(buf[(1, row(" \u{f0140}"))].fg, palette.accent);
         assert_eq!(
             buf[(1, row(" 2  notes"))].fg,
             palette.awaiting,
@@ -1716,6 +1538,7 @@ mod tests {
         }
         let mut state = ViewState {
             search: Some(String::new()),
+            agents: true,
             ..ViewState::default()
         };
         let session = |name: &str| Item::Session(name.into());
@@ -1739,10 +1562,6 @@ mod tests {
             [session("api"), agent("%1"), session("notes"), agent("%8")]
         );
         assert_eq!(best_match(&snapshot, &state), Some(agent("%1")));
-        state.search_agents = SearchAgents::None;
-        assert_eq!(items(&snapshot, &state), [session("api"), session("notes")]);
-        assert_eq!(best_match(&snapshot, &state), Some(session("api")));
-        state.search_agents = SearchAgents::Tree;
         // A session whose name matches shows all its agents.
         state.search = Some("notes".into());
         assert_eq!(
@@ -1750,6 +1569,18 @@ mod tests {
             [session("notes"), agent("%8"), agent("%9")]
         );
         assert_eq!(best_match(&snapshot, &state), Some(session("notes")));
+        // With the agents hidden, only agents whose titles match show, and only after the user types.
+        state.agents = false;
+        assert_eq!(items(&snapshot, &state), [session("notes"), agent("%8")]);
+        state.search = Some("sidebar".into());
+        assert_eq!(
+            items(&snapshot, &state),
+            [session("api"), agent("%1"), session("notes"), agent("%8")]
+        );
+        assert_eq!(best_match(&snapshot, &state), Some(agent("%1")));
+        state.search = Some(String::new());
+        assert_eq!(items(&snapshot, &state), [session("api"), session("notes")]);
+        state.agents = true;
         // Folders show only after the user types, and not when a session has their name.
         state.search = Some("app".into());
         let folder = Item::Project(PathBuf::from("/code/web.app"));
@@ -1821,6 +1652,7 @@ mod tests {
         let area = Rect::new(0, 0, 30, 16);
         let mut buf = Buffer::empty(area);
         let mut state = ViewState {
+            agents: true,
             focused: true,
             reveal: true,
             selected: Some(Item::Agent("%12".into())),
@@ -1843,7 +1675,7 @@ mod tests {
             "the selected agent shows its pane"
         );
         assert!(!text[row - 1].contains("1.2"), "other agents use one line");
-        assert!(text[15].starts_with(" ↵ jump  / find  o more"));
+        assert!(text[15].starts_with(" ↵ jump  / find  tab agents"));
         assert!(["│", "┃"].contains(&buf[(29, row as u16)].symbol()));
     }
 
@@ -1853,6 +1685,7 @@ mod tests {
         let area = Rect::new(0, 0, 40, 12);
         let mut buf = Buffer::empty(area);
         let mut state = ViewState {
+            agents: true,
             focused: true,
             zen: true,
             ..ViewState::default()

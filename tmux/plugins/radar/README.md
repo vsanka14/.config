@@ -42,7 +42,7 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 | `j` `k` `g` `G` | Move, first, last (`Ctrl-j` `Ctrl-k` also move) |
 | `Enter` `l`     | Go to the selection and close                   |
 | `1`–`9` `0`     | Go to session and close                         |
-| `o` / `O`       | Show more or fewer other sessions               |
+| `Tab`           | Show or hide the agents under the sessions      |
 | `a` `w` `d` `i` | Filter: awaiting, working, done, idle           |
 | `s`             | Sort by priority, or group by session           |
 | `/`             | Find mode: sessions, agents, and directories    |
@@ -50,17 +50,21 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 | `z`             | Zen view (hides rule, hints)                    |
 | `r` / `q` `Esc` | Rescan / close                                  |
 
-The current session comes first. The other sessions fold into one line, with their counts; press `o` to list them
-with their numbers. The panel is a table with a header row: each agent uses one line, and
-its status icon and age sit in fixed columns at the right. Only awaiting, working, and done agents show an age, in their
-status color. Session counts align with the status column: one count for each status in attention order (awaiting,
-done, working), and one idle icon with no number when every agent is idle. Tree guides
-tie agents to their session, and agent titles use normal weight under the bold session names. The selected agent has a
-bar at the left edge and shows its pane on a second line, with the age of an idle agent.
+The panel lists every session in number order, one line each, with its counts. It always opens with the agents
+hidden; press `Tab` to show them under their sessions. When `Tab` hides the selected agent, its session takes the
+selection. A filter (`a` `w` `d` `i`) always shows the matching agents. In find mode, `Tab` uses the same setting,
+and agents whose titles match show also when the agents are hidden.
+
+The panel is a table with a header row: each agent uses one line, and its status icon and age sit in fixed columns at
+the right. Only awaiting, working, and done agents show an age, in their status color. Session counts align with the
+status column: one count for each status in attention order (awaiting, done, working), and one idle icon with no
+number when every agent is idle. Tree guides tie agents to their session, and agent titles use normal weight under
+the bold session names. The selected agent has a bar at the left edge and shows its pane on a second line, with the
+age of an idle agent.
 
 Color shows meaning. A session number has the color of its most urgent status, as in the status bar, and the current
 session is cyan. Idle is blue. In find mode, the **directories** header has a purple tinted row. Keys and icons that
-you can use (`/`, the find icon, the chevron, the pane icon) are cyan.
+you can use (`/`, the find icon, the pane icon) are cyan.
 
 The top line is the find line. In the list it is dim and starts with `/`, so letters are keys. In find mode it has an
 accent icon and a cursor, so letters are text.
@@ -79,7 +83,8 @@ accent icon and a cursor, so letters are text.
 | `Esc`                 | Back to the list (`radar` outside tmux: close)         |
 
 Sessions and agents are in one ranking, best match first, and the matched letters are colored. The results are a tree,
-as in the list: a session whose name matches shows all its agents, and other sessions show only their matching agents.
+as in the list. Each session shows its matching agents. When `Tab` shows the agents, a session whose name matches
+also shows all its agents.
 The best match takes the selection. Folders show under **directories** after you type, or at once when no session
 exists. A folder shows its parent path, cut at the left when the panel is too narrow. When zoxide is installed, the
 folders that you use most come first: zoxide orders the folders before you type and breaks ties between equal matches.

@@ -343,20 +343,20 @@ takes the selection.</p>
   <div class="title">radar</div>
   <div class="row"> <span style="color:#3b4261">󰍉 / find sessions, agents, directories</span></div>
   <div class="row"><span style="color:#565f89"> #  session · agent</span></div>
-  <div class="row"><span style="color:#7dcfff">1</span>  <span style="color:#7dcfff">_config</span>  <span style="color:#565f89">current</span>      <span style="color:#e0af68">⠋1</span> <span style="color:#7aa2f7">☾</span></div>
-  <div class="row sel">    ├─ fix radar keys          <span style="color:#e0af68">2m ⠋</span></div>
-  <div class="row">    ╰─ write docs                   <span style="color:#7aa2f7">☾</span></div>
-  <div class="row"><span style="color:#7dcfff"> ›</span>  3 other sessions        <span style="color:#f7768e">●1</span> <span style="color:#3fb950">✓1</span></div>
+  <div class="row sel"><span style="color:#7dcfff">1</span>  <span style="color:#7dcfff">_config</span>  <span style="color:#565f89">current</span>      <span style="color:#e0af68">⠋1</span></div>
+  <div class="row"><span style="color:#f7768e">2</span>  ads-api                    <span style="color:#f7768e">●1</span></div>
+  <div class="row"><span style="color:#565f89">3</span>  notes</div>
+  <div class="row"><span style="color:#3fb950">4</span>  web                        <span style="color:#3fb950">✓1</span></div>
 </div>
-<p class="anno">Left edge, full height, 60 columns. The current session first; the other sessions fold into one
-line with their counts, and <kbd>o</kbd> lists them with their numbers.</p>
+<p class="anno">Left edge, full height, 60 columns. Every session in number order, one line each, with its
+counts. <kbd>Tab</kbd> shows the agents under each session.</p>
 </div>
 <div>
 <table>
 <tr><th>Key</th><th>Action</th></tr>
 <tr><td><kbd>j</kbd> <kbd>k</kbd> <kbd>g</kbd> <kbd>G</kbd></td><td>Move, first, last (<kbd>C-j</kbd> <kbd>C-k</kbd> also move)</td></tr>
 <tr><td><kbd>Enter</kbd> <kbd>l</kbd></td><td>Go to agent or session</td></tr>
-<tr><td><kbd>o</kbd> <kbd>Tab</kbd> / <kbd>O</kbd></td><td>Show more / fewer other sessions</td></tr>
+<tr><td><kbd>Tab</kbd></td><td>Show or hide the agents under the sessions</td></tr>
 <tr><td><kbd>a</kbd> <kbd>w</kbd> <kbd>d</kbd> <kbd>i</kbd></td><td>Filter: awaiting, working, done, idle</td></tr>
 <tr><td><kbd>s</kbd></td><td>Sort by priority / group by session</td></tr>
 <tr><td><kbd>/</kbd></td><td>Find mode: sessions, agents, directories</td></tr>
@@ -366,33 +366,31 @@ line with their counts, and <kbd>o</kbd> lists them with their numbers.</p>
 </table>
 </div>
 </div>
-<h3>The <kbd>o</kbd> levels</h3>
+<h3><kbd>Tab</kbd></h3>
 <div class="fig">
-<svg viewBox="0 0 1060 150">
+<svg viewBox="0 0 690 150">
   <defs><marker id="d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
     <path d="M0,0 L10,5 L0,10z" fill="#565f89"/></marker></defs>
   <g font-size="12">
   <rect x="10" y="10" width="300" height="130" rx="10" fill="#16161e" stroke="#3b4261"/>
-  <text x="24" y="34" fill="#9ece6a">1 _config</text><text x="40" y="54" fill="#a9b1d6">agents…</text>
-  <text x="24" y="80" fill="#565f89">▸ 3 other sessions ●1</text>
-  <text x="24" y="126" fill="#7aa2f7">current</text>
+  <text x="24" y="34" fill="#7dcfff">1 _config ⠋1</text>
+  <text x="24" y="54" fill="#f7768e">2 ads-api ●1</text>
+  <text x="24" y="74" fill="#565f89">3 notes</text>
+  <text x="24" y="126" fill="#7aa2f7">sessions (at open)</text>
   <rect x="380" y="10" width="300" height="130" rx="10" fill="#16161e" stroke="#3b4261"/>
-  <text x="394" y="34" fill="#9ece6a">1 _config</text><text x="410" y="54" fill="#a9b1d6">agents…</text>
-  <text x="394" y="80" fill="#f7768e">2 ads-api ●1</text><text x="394" y="98" fill="#3fb950">4 web ✓1</text>
-  <text x="394" y="126" fill="#7aa2f7">sessions with agents</text>
-  <rect x="750" y="10" width="300" height="130" rx="10" fill="#16161e" stroke="#3b4261"/>
-  <text x="764" y="34" fill="#9ece6a">1 _config</text><text x="780" y="54" fill="#a9b1d6">agents…</text>
-  <text x="764" y="74" fill="#f7768e">2 ads-api</text><text x="780" y="90" fill="#a9b1d6">agents…</text>
-  <text x="764" y="106" fill="#565f89">3 notes · 4 web …</text>
-  <text x="764" y="126" fill="#7aa2f7">all sessions + agents</text>
+  <text x="394" y="34" fill="#7dcfff">1 _config</text><text x="410" y="50" fill="#a9b1d6">agents…</text>
+  <text x="394" y="70" fill="#f7768e">2 ads-api</text><text x="410" y="86" fill="#a9b1d6">agents…</text>
+  <text x="394" y="106" fill="#565f89">3 notes</text>
+  <text x="394" y="126" fill="#7aa2f7">sessions + agents</text>
   </g>
   <g stroke="#565f89" stroke-width="1.5" fill="none" marker-end="url(#d)">
-    <path d="M312,75 L378,75"/><path d="M682,75 L748,75"/>
+    <path d="M312,75 L378,75"/>
   </g>
-  <text x="332" y="68" fill="#bb9af7" font-size="12">o</text><text x="702" y="68" fill="#bb9af7" font-size="12">o</text>
+  <text x="326" y="68" fill="#bb9af7" font-size="12">Tab</text>
 </svg>
-<div class="cap">The level is saved in <code>@radar-panel-expand</code>. Rows do not move while the panel is open; new
-ones go at the end.</div>
+<div class="cap">The panel always opens with the agents hidden. When <kbd>Tab</kbd> hides the selected agent, its
+session takes the selection. A filter (<kbd>a</kbd> <kbd>w</kbd> <kbd>d</kbd> <kbd>i</kbd>) always shows the
+matching agents. In find mode, agents whose titles match show also when the agents are hidden.</div>
 </div>
 
 <!-- 7 -->

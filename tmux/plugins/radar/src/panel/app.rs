@@ -1,7 +1,7 @@
 use super::model::{self, Filter, Snapshot, Sort, PANE_INFO_FORMAT};
 use super::poke::Listener;
 use super::projects::{self, Project};
-use super::view::{self, Expand, Item, Palette, ViewState};
+use super::view::{self, Item, Palette, ViewState};
 use crate::{epoch_now, rows, Config, RowMode, Status, Tmux};
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::cell::RefCell;
@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 
 const RESCAN: Duration = Duration::from_secs(2);
 const SORT_OPTION: &str = "@radar-panel-sort";
-const EXPAND_OPTION: &str = "@radar-panel-expand";
 const ZEN_OPTION: &str = "@radar-panel-zen";
 const PROJECTS_OPTION: &str = "@radar-projects";
 const NEW_SESSION_OPTION: &str = "@radar-new-session";
@@ -120,29 +119,44 @@ impl App {
     fn apply(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
         self.agent_order = self.snapshot.keep_agent_order(&self.agent_order);
-        self.state.session_order = self.snapshot.keep_session_order(&self.state.session_order);
         self.snapshot.projects.clone_from(&self.projects);
         self.keep_selection();
     }
 
-    /// Drops a selection whose item vanished, and seeds one when focus arrives.
+    /// Moves a selection whose item vanished: a hidden agent passes it to its session. Seeds one when focus
+    /// arrives: the focused agent, else the current session.
     fn keep_selection(&mut self) {
         let items = view::items(&self.snapshot, &self.state);
-        if self
+        if let Some(item) = self
             .state
             .selected
             .as_ref()
-            .is_some_and(|item| !items.contains(item))
+            .filter(|item| !items.contains(item))
         {
-            self.state.selected = None;
+            let session = match item {
+                Item::Agent(pane) => self
+                    .snapshot
+                    .agents
+                    .iter()
+                    .find(|agent| agent.pane_id == *pane)
+                    .map(|agent| Item::Session(agent.session.clone())),
+                _ => None,
+            };
+            self.state.selected = session.filter(|session| items.contains(session));
+            self.state.reveal = true;
         }
         if self.state.selected.is_none() && self.state.focused {
+            let current = self
+                .snapshot
+                .current_session()
+                .map(|session| Item::Session(session.name.clone()));
             self.state.selected = self
                 .snapshot
                 .focused_agent()
                 .filter(|agent| self.state.filter.matches(agent.status))
                 .map(|agent| Item::Agent(agent.pane_id.clone()))
                 .filter(|item| items.contains(item))
+                .or_else(|| current.filter(|item| items.contains(item)))
                 .or_else(|| items.first().cloned());
             self.state.reveal = true;
         }
@@ -171,13 +185,10 @@ impl App {
         self.state.reveal = true;
     }
 
-    fn set_expand(&mut self, expand: Expand) {
-        self.state.expand = expand;
+    fn toggle_agents(&mut self) {
+        self.state.agents = !self.state.agents;
         self.state.reveal = true;
         self.keep_selection();
-        let _ = self
-            .tmux
-            .run(&["set-option", "-g", EXPAND_OPTION, expand.label()]);
     }
 
     fn toggle_zen(&mut self) {
@@ -216,7 +227,7 @@ impl App {
             Some(Item::Agent(pane)) => self.go(Target::Pane(pane.clone())),
             Some(Item::Session(name)) => self.go(Target::Session(name.clone())),
             Some(Item::Project(dir)) => self.open_project(dir),
-            Some(Item::Others) | None => Ok(()),
+            None => Ok(()),
         };
     }
 
@@ -295,10 +306,7 @@ impl App {
         match key.code {
             KeyCode::Down => self.step(1),
             KeyCode::Up => self.step(-1),
-            KeyCode::Tab => {
-                self.state.search_agents = self.state.search_agents.next();
-                self.keep_selection();
-            }
+            KeyCode::Tab => self.toggle_agents(),
             KeyCode::Enter if self.state.selected.is_some() => {
                 self.activate();
                 return Flow::Quit;
@@ -403,18 +411,7 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => self.step(-1),
             KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),
             KeyCode::Char('G') | KeyCode::End => self.step(isize::MAX / 2),
-            KeyCode::Tab | KeyCode::Char('o') => self.set_expand(self.state.expand.next()),
-            KeyCode::BackTab | KeyCode::Char('O') => {
-                self.set_expand(self.state.expand.previous());
-            }
-            KeyCode::Enter | KeyCode::Char('l') if self.state.selected == Some(Item::Others) => {
-                let expand = if self.state.expand == Expand::Summary {
-                    Expand::Sessions
-                } else {
-                    Expand::Summary
-                };
-                self.set_expand(expand);
-            }
+            KeyCode::Tab => self.toggle_agents(),
             KeyCode::Enter | KeyCode::Char('l') if self.state.selected.is_some() => {
                 self.activate();
                 return Flow::Quit;
@@ -459,11 +456,10 @@ pub fn run(config: &Config) -> Result<(), String> {
     let outside = std::env::var_os("TMUX").is_none();
     let me = if outside { None } else { target_pane(&tmux) };
     let scanner = Scanner::spawn(config.clone(), tmux.clone(), me);
-    let [sort, expand, projects, new_session, zen, zoxide] = read_options(
+    let [sort, projects, new_session, zen, zoxide] = read_options(
         &tmux,
         [
             SORT_OPTION,
-            EXPAND_OPTION,
             PROJECTS_OPTION,
             NEW_SESSION_OPTION,
             ZEN_OPTION,
@@ -496,7 +492,6 @@ pub fn run(config: &Config) -> Result<(), String> {
         snapshot: Snapshot::default(),
         state: ViewState {
             sort: Sort::parse(&sort),
-            expand: Expand::parse(&expand),
             focused: true,
             zen: zen != "off",
             search_only,
