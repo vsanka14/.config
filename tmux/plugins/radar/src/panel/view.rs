@@ -812,14 +812,6 @@ fn render_prompt(buf: &mut Buffer, area: Rect, query: Option<&str>, palette: &Pa
         let dim = Style::default().fg(palette.overlay);
         let key = Style::default().fg(palette.accent);
         let x = put(buf, area.x + 1, area.y, 3, &format!("{SEARCH_ICON} "), key);
-        let x = put(
-            buf,
-            x + 1,
-            area.y,
-            area.right().saturating_sub(x + 2),
-            "/",
-            key.add_modifier(Modifier::BOLD),
-        );
         put(
             buf,
             x + 1,
@@ -1278,7 +1270,7 @@ mod tests {
         assert!(!text[4].contains("awaiting"));
         assert!(text[4].ends_with("\u{f03e6}         2m"), "{text:?}");
         assert_eq!(text[5], " 2  notes");
-        assert!(text[0].contains("/ find sessions, agents"), "{text:?}");
+        assert!(text[0].contains("find sessions, agents"), "{text:?}");
         assert!(text[2].starts_with(" #  session"));
         assert!(text[2].ends_with("status   age"), "{text:?}");
         // Statuses and ages line up under their headers.
@@ -1450,8 +1442,6 @@ mod tests {
         };
 
         assert_eq!(buf[(1, 0)].fg, palette.accent, "the find icon");
-        assert_eq!(buf[(4, 0)].symbol(), "/");
-        assert_eq!(buf[(4, 0)].fg, palette.accent, "the / key");
         assert_eq!(buf[(TITLE_X, row("▌      \u{f489}"))].fg, palette.accent);
         assert_eq!(
             buf[(1, row(" 2  notes"))].fg,
@@ -1697,7 +1687,7 @@ mod tests {
 
         assert!(!text.contains("──"), "zen hides the rule");
         assert!(!text.contains("jump"));
-        assert!(lines(&buf)[0].contains("/ find"));
+        assert!(lines(&buf)[0].contains("find sessions"));
         assert!(lines(&buf)[4].contains("Refactor"));
     }
 
