@@ -323,7 +323,7 @@ for each session, so a session switch starts no process. The numbers hide when y
   <div class="row" style="background:#302c43"> <span style="color:#bb9af7;font-weight:700">directories</span></div>
   <div class="row"> <span class="i" style="color:#bb9af7">󰉖</span> <span style="color:#565f89">~/code/</span><span style="color:#ff9e64">c</span><span style="color:#c0caf5">ampaign-</span><span style="color:#ff9e64">m</span><span style="color:#c0caf5">anager-cli</span></div>
   <div class="row"> </div>
-  <div class="row"> <span style="color:#7dcfff;font-weight:700">↵</span> <span style="color:#737aa2">go</span>  <span style="color:#7dcfff;font-weight:700">^j ^k</span> <span style="color:#737aa2">move</span>  <span style="color:#7dcfff;font-weight:700">tab</span> <span style="color:#737aa2">agents</span>  <span style="color:#7dcfff;font-weight:700">^x</span> <span style="color:#737aa2">kill</span>  <span style="color:#7dcfff;font-weight:700">esc</span> <span style="color:#737aa2">back</span></div>
+  <div class="row"> <span style="color:#7dcfff;font-weight:700">↵</span> <span style="color:#737aa2">go</span>  <span style="color:#7dcfff;font-weight:700">^j ^k</span> <span style="color:#737aa2">move</span>  <span style="color:#7dcfff;font-weight:700">tab</span> <span style="color:#737aa2">agents</span>  <span style="color:#7dcfff;font-weight:700">esc</span> <span style="color:#737aa2">back</span></div>
 </div>
 <p class="anno">In the <kbd>M-Space</kbd> panel. Sessions and agents in one fuzzy ranking, as a tree. After you type, folders that have no session follow under <b>directories</b>, the ones you use most first (zoxide). Matched letters are orange, and the best match takes the selection. With no sessions, the folders show at once.</p>
 </div>
@@ -334,7 +334,6 @@ for each session, so a session switch starts no process. The numbers hide when y
 <tr><td><kbd>Enter</kbd></td><td>Go to session/agent, or make the folder's session</td></tr>
 <tr><td><kbd>Tab</kbd></td><td>Show or hide the agents under the sessions</td></tr>
 <tr><td><kbd>1</kbd>–<kbd>9</kbd> · <kbd>?</kbd></td><td>Go to session · zen view (empty query)</td></tr>
-<tr><td><kbd>C-x</kbd></td><td>Kill selected session</td></tr>
 <tr><td><kbd>C-u</kbd> <kbd>C-w</kbd></td><td>Clear, delete word</td></tr>
 <tr><td><kbd>C-j</kbd> <kbd>C-k</kbd></td><td>Move down / up (arrows also work)</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>Back to the list (<code>radar</code> outside tmux: close)</td></tr>
@@ -379,6 +378,7 @@ for each session, so a session switch starts no process. The numbers hide when y
 <tr><td><kbd>a</kbd> <kbd>w</kbd> <kbd>d</kbd> <kbd>i</kbd></td><td>Filter: awaiting, working, done, idle</td></tr>
 <tr><td><kbd>s</kbd></td><td>Sort by priority / group by session</td></tr>
 <tr><td><kbd>/</kbd></td><td>Find mode: sessions, agents, directories</td></tr>
+<tr><td><kbd>C-x</kbd></td><td>Kill selected session</td></tr>
 <tr><td><kbd>?</kbd></td><td>Show all keys</td></tr>
 <tr><td><kbd>z</kbd></td><td>Zen view on/off</td></tr>
 <tr><td><kbd>r</kbd> · <kbd>q</kbd> <kbd>Esc</kbd></td><td>Rescan · close</td></tr>

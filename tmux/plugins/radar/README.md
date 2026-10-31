@@ -46,6 +46,7 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 | `a` `w` `d` `i` | Filter: awaiting, working, done, idle           |
 | `s`             | Sort by priority, or group by session           |
 | `/`             | Find mode: sessions, agents, and directories    |
+| `Ctrl-x`        | Kill the selected session                       |
 | `?`             | Show all keys                                   |
 | `z`             | Zen view (hides rule, hints)                    |
 | `r` / `q` `Esc` | Rescan / close                                  |

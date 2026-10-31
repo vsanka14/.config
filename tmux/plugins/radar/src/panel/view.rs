@@ -662,7 +662,6 @@ pub fn render(
                 ("↵", "go"),
                 ("^j ^k", "move"),
                 ("tab", "agents"),
-                ("^x", "kill"),
                 ("esc", escape),
             ]
         } else {
@@ -716,7 +715,7 @@ pub fn render(
 
 /// The key list, shown by `?`. Any key closes it.
 fn render_help(buf: &mut Buffer, area: Rect, palette: &Palette) {
-    const KEYS: [(&str, &str); 11] = [
+    const KEYS: [(&str, &str); 12] = [
         ("j k g G", "move, first, last"),
         ("↵ l", "go to the selection"),
         ("1-9 0", "go to session"),
@@ -724,6 +723,7 @@ fn render_help(buf: &mut Buffer, area: Rect, palette: &Palette) {
         ("a w d i", "filter: awaiting, working, done, idle"),
         ("s", "sort by priority or by session"),
         ("/", "find sessions, agents, directories"),
+        ("^x", "kill the selected session"),
         ("z", "zen view"),
         ("r", "rescan"),
         ("q esc", "close"),

@@ -287,12 +287,6 @@ impl App {
                     let cut = trimmed.rfind(' ').map_or(0, |index| index + 1);
                     self.set_search(Some(trimmed[..cut].to_owned()));
                 }
-                KeyCode::Char('x') => {
-                    if let Some(Item::Session(name)) = &self.state.selected {
-                        let _ = self.tmux.run(&["kill-session", "-t", &format!("={name}")]);
-                        return Flow::Rescan;
-                    }
-                }
                 _ => {}
             }
             return Flow::Continue;
@@ -383,6 +377,12 @@ impl App {
                 KeyCode::Char('c') => return Flow::Quit,
                 KeyCode::Char('j' | 'n') => self.step(1),
                 KeyCode::Char('k' | 'p') => self.step(-1),
+                KeyCode::Char('x') => {
+                    if let Some(Item::Session(name)) = &self.state.selected {
+                        let _ = self.tmux.run(&["kill-session", "-t", &format!("={name}")]);
+                        return Flow::Rescan;
+                    }
+                }
                 _ => {}
             }
             return Flow::Continue;
