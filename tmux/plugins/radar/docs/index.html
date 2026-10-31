@@ -9,7 +9,17 @@
     --bg: #1a1b26; --bg2: #16161e; --bg3: #1f2335; --line: #292e42; --line2: #3b4261;
     --fg: #c0caf5; --fg2: #a9b1d6; --muted: #565f89; --blue: #7aa2f7; --cyan: #7dcfff;
     --purple: #bb9af7; --red: #f7768e; --yellow: #e0af68; --green: #3fb950; --idle: #9ece6a;
-    --orange: #ff9e64; --pill: #292e42; --mono: "JetBrains Mono", "SF Mono", Menlo, monospace;
+    --orange: #ff9e64; --pill: #292e42;
+    --mono: "JetBrainsMono Nerd Font", "Radar Symbols", "JetBrains Mono", "SF Mono", Menlo, monospace;
+  }
+  /* The panel icons are Material Design glyphs from the Nerd Font private use area. A browser draws them only with
+     a Nerd Font: the installed one, else the symbols-only font, which loads only for these code points. */
+  @font-face {
+    font-family: "Radar Symbols";
+    src: local("Symbols Nerd Font"), local("SymbolsNerdFont-Regular"),
+         url("https://cdn.jsdelivr.net/gh/ryanoasis/nerd-fonts@v3.4.0/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFont-Regular.ttf")
+         format("truetype");
+    unicode-range: U+E000-F8FF, U+F0000-FFFFD;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 -apple-system, "Inter", sans-serif; }
@@ -69,16 +79,20 @@
                       border-radius: 50%; background: var(--bg3); color: var(--blue); font: 700 12px/24px var(--mono);
                       text-align: center; }
   .mock { font: 13px/1.6 var(--mono); background: #0b0c12; border: 1px solid var(--line2); border-radius: 10px;
-          padding: 0; overflow: hidden; }
+          padding: 0; overflow: hidden; width: fit-content; max-width: 100%; }
   .mock .title { color: var(--blue); padding: 4px 12px; border-bottom: 1px solid var(--line); font-weight: 700; }
   .mock .row { padding: 1px 12px; white-space: pre; color: var(--fg2); }
   .mock .sel { background: #283457; }
+  /* Kitty draws each icon over two cells (narrow_symbols 2), so an icon and its space take 2ch here. */
+  .i { display: inline-block; width: 2ch; text-align: center; font-family: var(--mono); font-weight: 400;
+       font-size: 1.3em; line-height: 1; vertical-align: -0.12em; }
+  .mock .i { width: calc(2ch / 1.3); }
   .anno { font-size: 12.5px; color: var(--muted); }
 </style>
 </head>
 <body>
 <nav>
-  <div class="brand">◎ radar</div>
+  <div class="brand"><span class="i">&#xF06A9;</span>radar</div>
   <div class="grp">Use</div>
   <a href="#what">1 · What it is</a>
   <a href="#start">2 · Start</a>
@@ -270,14 +284,14 @@ for each session, so a session switch starts no process. The numbers hide when y
   <g>
     <rect x="10" y="40" width="300" height="80" rx="10" fill="#16161e" stroke="#3b4261"/>
     <text x="20" y="58" fill="#565f89">session 1</text>
-    <rect x="30" y="70" width="70" height="36" rx="6" fill="#1f2335" stroke="#e0af68"/><text x="65" y="93" fill="#e0af68" text-anchor="middle">⠋ A</text>
-    <rect x="120" y="70" width="70" height="36" rx="6" fill="#1f2335" stroke="#565f89"/><text x="155" y="93" fill="#565f89" text-anchor="middle">○ B</text>
+    <rect x="30" y="70" width="70" height="36" rx="6" fill="#1f2335" stroke="#e0af68"/><text x="65" y="93" fill="#e0af68" text-anchor="middle">&#xF0AA1; A</text>
+    <rect x="120" y="70" width="70" height="36" rx="6" fill="#1f2335" stroke="#7aa2f7"/><text x="155" y="93" fill="#7aa2f7" text-anchor="middle">&#xF0594; B</text>
     <rect x="370" y="40" width="300" height="80" rx="10" fill="#16161e" stroke="#3b4261"/>
     <text x="380" y="58" fill="#565f89">session 2</text>
-    <rect x="390" y="70" width="70" height="36" rx="6" fill="#1f2335" stroke="#f7768e"/><text x="425" y="93" fill="#f7768e" text-anchor="middle">● C</text>
+    <rect x="390" y="70" width="70" height="36" rx="6" fill="#1f2335" stroke="#f7768e"/><text x="425" y="93" fill="#f7768e" text-anchor="middle">&#xF03E6; C</text>
     <rect x="730" y="40" width="320" height="80" rx="10" fill="#16161e" stroke="#3b4261"/>
     <text x="740" y="58" fill="#565f89">session 3</text>
-    <rect x="750" y="70" width="70" height="36" rx="6" fill="#1f2335" stroke="#3fb950"/><text x="785" y="93" fill="#3fb950" text-anchor="middle">✓ D</text>
+    <rect x="750" y="70" width="70" height="36" rx="6" fill="#1f2335" stroke="#3fb950"/><text x="785" y="93" fill="#3fb950" text-anchor="middle">&#xF05E0; D</text>
   </g>
   <g stroke="#bb9af7" stroke-width="1.5" fill="none" marker-end="url(#c)">
     <path d="M100,88 L118,88"/><path d="M190,88 C280,88 300,88 388,88"/><path d="M460,88 C600,88 650,88 748,88"/>
@@ -285,9 +299,9 @@ for each session, so a session switch starts no process. The numbers hide when y
   <text x="270" y="134" fill="#bb9af7">M-' goes right →</text>
   <rect x="10" y="140" width="1040" height="50" rx="10" fill="#1f2335" stroke="#3b4261"/>
   <text x="24" y="170" fill="#c0caf5"><tspan fill="#bb9af7" font-weight="700">M-a</tspan>  queue:</text>
-  <text x="140" y="170" fill="#f7768e">● C (awaiting, longest wait first)</text>
+  <text x="140" y="170" fill="#f7768e">&#xF03E6; C (awaiting, longest wait first)</text>
   <text x="460" y="170" fill="#565f89">→</text>
-  <text x="490" y="170" fill="#3fb950">✓ D (done)</text>
+  <text x="490" y="170" fill="#3fb950">&#xF05E0; D (done)</text>
   <text x="620" y="170" fill="#565f89">→ empty: "no agent needs attention"</text>
   </g>
 </svg>
@@ -299,18 +313,19 @@ for each session, so a session switch starts no process. The numbers hide when y
 <div class="grid g2">
 <div>
 <div class="mock">
-  <div class="title">radar</div>
-  <div class="row"> <span style="color:#7aa2f7">󰍉</span> cm▏</div>
-  <div class="row sel"><span style="color:#f7768e">1</span>  <span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-web   <span style="color:#f7768e">●1</span></div>
-  <div class="row">    ╰─ Conversion goal ESO           <span style="color:#f7768e">● 14m</span></div>
-  <div class="row"><span style="color:#737aa2">2</span>  <span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-api   <span style="color:#7aa2f7">☾</span></div>
+  <div class="title"><span class="i">󰚩</span> radar</div>
+  <div class="row"> <span class="i" style="color:#7dcfff">󰍉</span> <span style="color:#c0caf5;font-weight:700">cm</span><span style="color:#7dcfff">▏</span></div>
+  <div class="row"><span style="color:#3b4261">──────────────────────────────────────────────────────────</span></div>
+  <div class="row sel"><span style="color:#7dcfff">▌</span><span style="color:#f7768e;font-weight:700">1</span>  <span style="color:#ff9e64;font-weight:700">c</span><span style="color:#c0caf5;font-weight:700">ampaign-</span><span style="color:#ff9e64;font-weight:700">m</span><span style="color:#c0caf5;font-weight:700">anager-web</span>                     <span class="i" style="color:#f7768e">󰏦</span><span style="color:#f7768e">1</span></div>
+  <div class="row">    <span style="color:#3b4261">╰─</span> <span style="color:#ff9e64">C</span><span style="color:#a9b1d6">onversion </span><span style="color:#ff9e64">m</span><span style="color:#a9b1d6">etrics</span>                    <span class="i" style="color:#f7768e">󰏦</span>       <span style="color:#f7768e">14m</span></div>
+  <div class="row"><span style="color:#737aa2;font-weight:700"> 2</span>  <span style="color:#ff9e64;font-weight:700">c</span><span style="color:#c0caf5;font-weight:700">ampaign-</span><span style="color:#ff9e64;font-weight:700">m</span><span style="color:#c0caf5;font-weight:700">anager-api</span>                     <span class="i" style="color:#7aa2f7">󰖔</span></div>
   <div class="row"> </div>
-  <div class="row"> <span style="color:#a9b1d6">directories</span></div>
-  <div class="row"><span style="color:#7aa2f7"> 󰉖</span>  <span style="color:#3b4261">~/code/</span><span style="color:#ff9e64">c</span>ampaign-<span style="color:#ff9e64">m</span>anager-cli</div>
+  <div class="row" style="background:#302c43"> <span style="color:#bb9af7;font-weight:700">directories</span></div>
+  <div class="row"> <span class="i" style="color:#bb9af7">󰉖</span> <span style="color:#565f89">~/code/</span><span style="color:#ff9e64">c</span><span style="color:#c0caf5">ampaign-</span><span style="color:#ff9e64">m</span><span style="color:#c0caf5">anager-cli</span></div>
+  <div class="row"> </div>
+  <div class="row"> <span style="color:#7dcfff;font-weight:700">↵</span> <span style="color:#737aa2">go</span>  <span style="color:#7dcfff;font-weight:700">^j ^k</span> <span style="color:#737aa2">move</span>  <span style="color:#7dcfff;font-weight:700">tab</span> <span style="color:#737aa2">agents</span>  <span style="color:#7dcfff;font-weight:700">^x</span> <span style="color:#737aa2">kill</span>  <span style="color:#7dcfff;font-weight:700">esc</span> <span style="color:#737aa2">back</span></div>
 </div>
-<p class="anno">In the <kbd>M-Space</kbd> panel. Sessions and agents in one fuzzy ranking, as a tree; then
-folders that have no session, the ones you use most first (zoxide). Matched letters are colored, and the best match
-takes the selection.</p>
+<p class="anno">In the <kbd>M-Space</kbd> panel. Sessions and agents in one fuzzy ranking, as a tree. After you type, folders that have no session follow under <b>directories</b>, the ones you use most first (zoxide). Matched letters are orange, and the best match takes the selection. With no sessions, the folders show at once.</p>
 </div>
 <div>
 <table>
@@ -339,55 +354,75 @@ takes the selection.</p>
 <h2 id="panel"><span class="n">06</span>Panel (<kbd>M-Space</kbd>)</h2>
 <div class="grid g2">
 <div>
-<div class="mock" style="max-width:460px">
-  <div class="title">radar</div>
-  <div class="row"> <span style="color:#3b4261">󰍉 / find sessions, agents, directories</span></div>
-  <div class="row"><span style="color:#565f89"> #  session · agent</span></div>
-  <div class="row sel"><span style="color:#7dcfff">1</span>  <span style="color:#7dcfff">_config</span>  <span style="color:#565f89">current</span>      <span style="color:#e0af68">⠋1</span></div>
-  <div class="row"><span style="color:#f7768e">2</span>  ads-api                    <span style="color:#f7768e">●1</span></div>
-  <div class="row"><span style="color:#565f89">3</span>  notes</div>
-  <div class="row"><span style="color:#3fb950">4</span>  web                        <span style="color:#3fb950">✓1</span></div>
+<div class="mock">
+  <div class="title"><span class="i">󰚩</span> radar</div>
+  <div class="row"> <span class="i" style="color:#7dcfff">󰍉</span> <span style="color:#7dcfff;font-weight:700">/</span> <span style="color:#565f89">find sessions, agents, directories</span></div>
+  <div class="row"><span style="color:#3b4261">──────────────────────────────────────────────────────────</span></div>
+  <div class="row"><span style="color:#565f89;font-weight:700"> #</span>  <span style="color:#565f89;font-weight:700">session · agent</span>                          <span style="color:#565f89;font-weight:700">status</span>   <span style="color:#565f89;font-weight:700">age</span></div>
+  <div class="row sel"><span style="color:#7dcfff">▌</span><span style="color:#7dcfff;font-weight:700">1</span>  <span style="color:#7dcfff;font-weight:700">_config</span>  <span style="color:#565f89">current</span>                         <span class="i" style="color:#e0af68">󰪡</span><span style="color:#e0af68">1</span></div>
+  <div class="row"><span style="color:#f7768e;font-weight:700"> 2</span>  <span style="color:#c0caf5;font-weight:700">ads-api</span>                                  <span class="i" style="color:#f7768e">󰏦</span><span style="color:#f7768e">1</span> <span class="i" style="color:#e0af68">󰪡</span><span style="color:#e0af68">1</span></div>
+  <div class="row"><span style="color:#737aa2;font-weight:700"> 3</span>  <span style="color:#c0caf5;font-weight:700">notes</span></div>
+  <div class="row"><span style="color:#3fb950;font-weight:700"> 4</span>  <span style="color:#c0caf5;font-weight:700">web</span>                                      <span class="i" style="color:#3fb950">󰗠</span><span style="color:#3fb950">1</span></div>
+  <div class="row"><span style="color:#737aa2;font-weight:700"> 5</span>  <span style="color:#c0caf5;font-weight:700">dotfiles</span>                                 <span class="i" style="color:#7aa2f7">󰖔</span></div>
+  <div class="row"> </div>
+  <div class="row"> <span style="color:#7dcfff;font-weight:700">↵</span> <span style="color:#737aa2">jump</span>  <span style="color:#7dcfff;font-weight:700">/</span> <span style="color:#737aa2">find</span>  <span style="color:#7dcfff;font-weight:700">tab</span> <span style="color:#737aa2">agents</span>  <span style="color:#7dcfff;font-weight:700">a/w/d/i</span> <span style="color:#737aa2">filter</span>  <span style="color:#7dcfff;font-weight:700">?</span> <span style="color:#737aa2">help</span></div>
 </div>
-<p class="anno">Left edge, full height, 60 columns. Every session in number order, one line each, with its
-counts. <kbd>Tab</kbd> shows the agents under each session.</p>
+<p class="anno">Left edge, full height, 60 columns. Every session in number order, one line each, with its counts. The number has the color of the most urgent agent; the current session is cyan. <code>▌</code> marks the selection. The bottom line shows the main keys; <kbd>z</kbd> hides it. <kbd>Tab</kbd> shows the agents under each session.</p>
 </div>
 <div>
 <table>
 <tr><th>Key</th><th>Action</th></tr>
 <tr><td><kbd>j</kbd> <kbd>k</kbd> <kbd>g</kbd> <kbd>G</kbd></td><td>Move, first, last (<kbd>C-j</kbd> <kbd>C-k</kbd> also move)</td></tr>
 <tr><td><kbd>Enter</kbd> <kbd>l</kbd></td><td>Go to agent or session</td></tr>
+<tr><td><kbd>1</kbd>–<kbd>9</kbd> <kbd>0</kbd></td><td>Go to session 1–9, 10</td></tr>
 <tr><td><kbd>Tab</kbd></td><td>Show or hide the agents under the sessions</td></tr>
 <tr><td><kbd>a</kbd> <kbd>w</kbd> <kbd>d</kbd> <kbd>i</kbd></td><td>Filter: awaiting, working, done, idle</td></tr>
 <tr><td><kbd>s</kbd></td><td>Sort by priority / group by session</td></tr>
 <tr><td><kbd>/</kbd></td><td>Find mode: sessions, agents, directories</td></tr>
 <tr><td><kbd>?</kbd></td><td>Show all keys</td></tr>
 <tr><td><kbd>z</kbd></td><td>Zen view on/off</td></tr>
-<tr><td><kbd>r</kbd> · <kbd>q</kbd></td><td>Rescan · close</td></tr>
+<tr><td><kbd>r</kbd> · <kbd>q</kbd> <kbd>Esc</kbd></td><td>Rescan · close</td></tr>
 </table>
 </div>
 </div>
 <h3><kbd>Tab</kbd></h3>
 <div class="fig">
-<svg viewBox="0 0 690 150">
-  <defs><marker id="d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-    <path d="M0,0 L10,5 L0,10z" fill="#565f89"/></marker></defs>
-  <g font-size="12">
-  <rect x="10" y="10" width="300" height="130" rx="10" fill="#16161e" stroke="#3b4261"/>
-  <text x="24" y="34" fill="#7dcfff">1 _config ⠋1</text>
-  <text x="24" y="54" fill="#f7768e">2 ads-api ●1</text>
-  <text x="24" y="74" fill="#565f89">3 notes</text>
-  <text x="24" y="126" fill="#7aa2f7">sessions (at open)</text>
-  <rect x="380" y="10" width="300" height="130" rx="10" fill="#16161e" stroke="#3b4261"/>
-  <text x="394" y="34" fill="#7dcfff">1 _config</text><text x="410" y="50" fill="#a9b1d6">agents…</text>
-  <text x="394" y="70" fill="#f7768e">2 ads-api</text><text x="410" y="86" fill="#a9b1d6">agents…</text>
-  <text x="394" y="106" fill="#565f89">3 notes</text>
-  <text x="394" y="126" fill="#7aa2f7">sessions + agents</text>
-  </g>
-  <g stroke="#565f89" stroke-width="1.5" fill="none" marker-end="url(#d)">
-    <path d="M312,75 L378,75"/>
-  </g>
-  <text x="326" y="68" fill="#bb9af7" font-size="12">Tab</text>
-</svg>
+<div class="grid g2">
+<div>
+<div class="mock">
+  <div class="title"><span class="i">󰚩</span> radar</div>
+  <div class="row"> <span class="i" style="color:#7dcfff">󰍉</span> <span style="color:#7dcfff;font-weight:700">/</span> <span style="color:#565f89">find sessions, agents, directories</span></div>
+  <div class="row"><span style="color:#3b4261">──────────────────────────────────────────────────────────</span></div>
+  <div class="row"><span style="color:#565f89;font-weight:700"> #</span>  <span style="color:#565f89;font-weight:700">session · agent</span>                          <span style="color:#565f89;font-weight:700">status</span>   <span style="color:#565f89;font-weight:700">age</span></div>
+  <div class="row"><span style="color:#7dcfff;font-weight:700"> 1</span>  <span style="color:#7dcfff;font-weight:700">_config</span>  <span style="color:#565f89">current</span>                         <span class="i" style="color:#e0af68">󰪡</span><span style="color:#e0af68">1</span></div>
+  <div class="row"><span style="color:#f7768e;font-weight:700"> 2</span>  <span style="color:#c0caf5;font-weight:700">ads-api</span>                                  <span class="i" style="color:#f7768e">󰏦</span><span style="color:#f7768e">1</span> <span class="i" style="color:#e0af68">󰪡</span><span style="color:#e0af68">1</span></div>
+  <div class="row"><span style="color:#737aa2;font-weight:700"> 3</span>  <span style="color:#c0caf5;font-weight:700">notes</span></div>
+  <div class="row"><span style="color:#3fb950;font-weight:700"> 4</span>  <span style="color:#c0caf5;font-weight:700">web</span>                                      <span class="i" style="color:#3fb950">󰗠</span><span style="color:#3fb950">1</span></div>
+  <div class="row"><span style="color:#737aa2;font-weight:700"> 5</span>  <span style="color:#c0caf5;font-weight:700">dotfiles</span>                                 <span class="i" style="color:#7aa2f7">󰖔</span></div>
+  <div class="row"> </div>
+  <div class="row"> <span style="color:#7dcfff;font-weight:700">↵</span> <span style="color:#737aa2">jump</span>  <span style="color:#7dcfff;font-weight:700">/</span> <span style="color:#737aa2">find</span>  <span style="color:#7dcfff;font-weight:700">tab</span> <span style="color:#737aa2">agents</span>  <span style="color:#7dcfff;font-weight:700">a/w/d/i</span> <span style="color:#737aa2">filter</span>  <span style="color:#7dcfff;font-weight:700">?</span> <span style="color:#737aa2">help</span></div>
+</div>
+<p class="anno">At open: one line for each session.</p>
+</div>
+<div>
+<div class="mock">
+  <div class="title"><span class="i">󰚩</span> radar</div>
+  <div class="row"> <span class="i" style="color:#7dcfff">󰍉</span> <span style="color:#7dcfff;font-weight:700">/</span> <span style="color:#565f89">find sessions, agents, directories</span></div>
+  <div class="row"><span style="color:#3b4261">──────────────────────────────────────────────────────────</span></div>
+  <div class="row"><span style="color:#565f89;font-weight:700"> #</span>  <span style="color:#565f89;font-weight:700">session · agent</span>                          <span style="color:#565f89;font-weight:700">status</span>   <span style="color:#565f89;font-weight:700">age</span></div>
+  <div class="row"><span style="color:#7dcfff;font-weight:700"> 1</span>  <span style="color:#7dcfff;font-weight:700">_config</span>  <span style="color:#565f89">current</span>                         <span class="i" style="color:#e0af68">󰪡</span><span style="color:#e0af68">1</span></div>
+  <div class="row">    <span style="color:#3b4261">╰─</span> <span style="color:#a9b1d6">Update radar docs</span>                     <span class="i" style="color:#e0af68">󰪡</span>       <span style="color:#e0af68">40s</span></div>
+  <div class="row"><span style="color:#f7768e;font-weight:700"> 2</span>  <span style="color:#c0caf5;font-weight:700">ads-api</span>                                  <span class="i" style="color:#f7768e">󰏦</span><span style="color:#f7768e">1</span> <span class="i" style="color:#e0af68">󰪡</span><span style="color:#e0af68">1</span></div>
+  <div class="row sel"><span style="color:#7dcfff">▌</span>   <span style="color:#3b4261">├─</span> <span style="color:#c0caf5">Conversion goal ESO</span>                   <span class="i" style="color:#f7768e">󰏦</span>       <span style="color:#f7768e">14m</span></div>
+  <div class="row sel"><span style="color:#7dcfff">▌</span>   <span style="color:#3b4261">│</span>  <span class="i" style="color:#7dcfff"></span> <span style="color:#737aa2">1.2</span></div>
+  <div class="row">    <span style="color:#3b4261">╰─</span> <span style="color:#a9b1d6">Fix flaky test</span>                        <span class="i" style="color:#e0af68">󰪡</span>        <span style="color:#e0af68">3m</span></div>
+  <div class="row"><span style="color:#737aa2;font-weight:700"> 3</span>  <span style="color:#c0caf5;font-weight:700">notes</span></div>
+  <div class="row"> </div>
+  <div class="row"> <span style="color:#7dcfff;font-weight:700">↵</span> <span style="color:#737aa2">jump</span>  <span style="color:#7dcfff;font-weight:700">/</span> <span style="color:#737aa2">find</span>  <span style="color:#7dcfff;font-weight:700">tab</span> <span style="color:#737aa2">agents</span>  <span style="color:#7dcfff;font-weight:700">a/w/d/i</span> <span style="color:#737aa2">filter</span>  <span style="color:#7dcfff;font-weight:700">?</span> <span style="color:#737aa2">help</span></div>
+</div>
+<p class="anno">After <kbd>Tab</kbd>: the agents, in a tree. The selected agent shows its pane on a second line. An idle agent shows no age.</p>
+</div>
+</div>
 <div class="cap">The panel always opens with the agents hidden. When <kbd>Tab</kbd> hides the selected agent, its
 session takes the selection. A filter (<kbd>a</kbd> <kbd>w</kbd> <kbd>d</kbd> <kbd>i</kbd>) always shows the
 matching agents. In find mode, agents whose titles match show also when the agents are hidden.</div>
@@ -396,14 +431,14 @@ matching agents. In find mode, agents whose titles match show also when the agen
 <!-- 7 -->
 <h2 id="status"><span class="n">07</span>Agent status</h2>
 <div class="grid g4">
-  <div class="card"><h4><span class="dot" style="background:#f7768e"></span>awaiting</h4><p>A question,
+  <div class="card"><h4><span class="i" style="color:#f7768e">&#xF03E6;</span>awaiting</h4><p>A question,
     plan approval, or permission dialog waits for you.</p></div>
-  <div class="card"><h4><span class="dot" style="background:#e0af68"></span>working</h4><p>The agent runs a
-    turn or a tool.</p></div>
-  <div class="card"><h4><span class="dot" style="background:#3fb950"></span>done</h4><p>The turn finished and you
+  <div class="card"><h4><span class="i" style="color:#e0af68">&#xF0AA1;</span>working</h4><p>The agent runs a
+    turn or a tool. The icon is a circle that fills and empties.</p></div>
+  <div class="card"><h4><span class="i" style="color:#3fb950">&#xF05E0;</span>done</h4><p>The turn finished and you
     did not look at the pane yet.</p></div>
-  <div class="card"><h4><span class="dot" style="background:#7aa2f7"></span>idle</h4><p>Nothing to do. Blue in
-    the panel. In the status bar, idle is grey and the current session is light green.</p></div>
+  <div class="card"><h4><span class="i" style="color:#7aa2f7">&#xF0594;</span>idle</h4><p>Nothing to do. A blue moon in
+    the panel, with no age. In the status bar, idle is grey and the current session is light green.</p></div>
 </div>
 <div class="fig">
 <svg viewBox="0 0 1060 290">
