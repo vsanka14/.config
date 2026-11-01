@@ -1,0 +1,88 @@
+#!/bin/sh
+# radar: Copilot agent status for tmux. No daemon: each command reads tmux and ps, acts, and exits.
+# The state of an agent is in its pane options: @radar_state, @radar_since, @radar_done_until.
+case $0 in /*) SELF=$0 ;; *) SELF=$(cd -- "${0%/*}" && pwd)/radar ;; esac
+LIB=${SELF%/bin/*}/lib AWK=${SELF%/bin/*}/lib/radar.awk
+STATE=${RADAR_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/radar}
+
+scan() {  # scan MODE [awk -v assignments]
+  mode=$1; shift
+  LC_ALL=C awk -v mode="$mode" -v nocolor="${NO_COLOR:+1}" "$@" -f "$AWK"
+}
+
+refresh() {  # refresh [--notify]: the status bar, the on-change command, and the open panels
+  scan status | tmux source-file - \; refresh-client -S 2>/dev/null
+  if [ "$1" = --notify ] && [ "${RADAR_NOTIFY:-1}" != 0 ]; then
+    on_change=${RADAR_ON_CHANGE-$(tmux show-option -gqv @radar-on-change)}
+    [ -n "$on_change" ] && /bin/sh -c "$on_change" >/dev/null 2>&1 &
+  fi
+  for sock in "$STATE"/panels/*.sock; do
+    [ -S "$sock" ] || continue
+    curl -s -m 1 --unix-socket "$sock" http://radar -d "transform($SELF _reload $(basename "$sock" .sock) {2})" >/dev/null 2>&1 || rm -f "$sock"
+  done
+}
+
+field() {  # field KEY...: the first string value of a key in the hook JSON
+  for key; do
+    value=$(printf '%s\n' "$body" | sed -nE "s/.*\"$key\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/p" | head -n 1)
+    [ -n "$value" ] && { printf '%s' "$value"; return; }
+  done
+}
+
+hook() {  # hook [EVENT] < JSON: one Copilot hook event moves the agent of this pane to a new state
+  body=$(cat); next=
+  case $(printf '%s' "$body" | tr -d ' \t\r\n' | cut -c 1) in '' | '{') ;; *) return ;; esac
+  event=${1:-$(field hookEventName hookName eventName event)}
+  pane=$TMUX_PANE
+  case $pane in %[0-9]*) ;; *) pane=$(scan owner -v pid="${RADAR_HOOK_PID:-$$}") ;; esac
+  [ -n "$pane" ] && now=$(tmux -u display-message -p -t "$pane" '#{@radar_state}	#{@radar-done-ttl}' 2>/dev/null) || return
+  prev=${now%%	*}; ttl=${RADAR_DONE_TTL:-${now#*	}}; now=$(date +%s)
+  case $event in
+    sessionStart) case $prev in working | awaiting) return ;; esac; next=idle ;;
+    userPromptSubmitted | permissionRequest | postToolUse | postToolUseFailure | subagentStart | subagentStop) next=working ;;
+    preToolUse)
+      tool=$(field toolName tool_name)
+      if [ -z "$tool" ]; then
+        names=$(printf '%s\n' "$body" | grep -oE '"name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed -E 's/.*"([^"]*)"$/\1/')
+        tool=$(printf '%s\n' "$names" | grep -x ask_user || printf '%s\n' "$names" | head -n 1)
+      fi
+      case $tool in ask_user | AskUserQuestion | exit_plan_mode) next=awaiting ;; *) next=working ;; esac ;;
+    notification) case $(field notification_type) in permission_prompt | elicitation_dialog) next=awaiting ;; *) return ;; esac ;;
+    errorOccurred) printf '%s' "$body" | grep -qE '"recoverable"[[:space:]]*:[[:space:]]*true' && next=working || next=idle ;;
+    abort) next=idle ;;
+    agentStop) [ "$prev" = working ] && next=done || next=idle ;;
+    sessionEnd) tmux set-option -pu -t "$pane" @radar_state \; set-option -pu -t "$pane" @radar_since \; \
+      set-option -pu -t "$pane" @radar_done_until 2>/dev/null ;;
+    *) return ;;
+  esac
+  [ -n "$next" ] && tmux set-option -p -t "$pane" @radar_state "$next" \; set-option -p -t "$pane" @radar_since "$now" \; \
+    set-option -p -t "$pane" @radar_done_until "$((now + ${ttl:-3}))" 2>/dev/null
+  [ "${RADAR_REFRESH:-1}" = 0 ] || refresh --notify
+}
+
+go() {  # go PANE: show a pane, in any session
+  tmux switch-client -t "$1" \; select-window -t "$1" \; select-pane -t "$1"
+}
+
+command=$1; [ $# -gt 0 ] && shift
+case $command in
+  hook) hook "$@" 2>/dev/null; exit 0 ;;
+  ack) [ "$(tmux display-message -p -t "$1" '#{@radar_state}' 2>/dev/null)" = done ] &&
+    tmux set-option -p -t "$1" @radar_state idle && refresh --notify ;;
+  refresh) refresh "$@" ;;
+  list) scan list ;;
+  notifications) scan notify ;;
+  cycle)
+    case $1 in attention | next | prev) ;; *) echo "usage: radar cycle attention|next|prev PANE" >&2; exit 2 ;; esac
+    pane=$(scan cycle -v dir="$1" -v here="${2:-$TMUX_PANE}")
+    if [ -n "$pane" ]; then go "$pane"
+    elif [ "$1" = attention ]; then tmux display-message '󰚩 no agent needs you'
+    else tmux display-message '󰚩 no other agent'; fi 2>/dev/null; exit 0 ;;
+  session)
+    case $1 in next | prev | [0-9] | [0-9][0-9]) ;; *) echo "usage: radar session next|prev|N PANE" >&2; exit 2 ;; esac
+    name=$(scan session -v to="$1" -v here="${2:-$TMUX_PANE}")
+    [ -z "$name" ] || tmux switch-client -t "=$name" ;;
+  panel | _reload | _go | _key) . "$LIB/panel.sh" ;;
+  setup) . "$LIB/setup.sh" ;;
+  *) echo "usage: radar hook|ack|refresh|list|notifications|cycle|session|panel|setup" >&2; exit 2 ;;
+esac

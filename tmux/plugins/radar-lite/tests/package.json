@@ -1,0 +1,13 @@
+{
+  "name": "radar-lite-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test --timeout 20000",
+    "test:rust": "RADAR_IMPL=rust bun test --timeout 20000"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "fast-check": "^4.3.0"
+  }
+}

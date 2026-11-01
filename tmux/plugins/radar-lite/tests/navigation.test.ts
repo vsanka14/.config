@@ -1,0 +1,110 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { Lab, waitFor } from "./harness";
+
+let lab: Lab;
+afterEach(() => lab?.stop());
+
+describe("session", () => {
+  test("number, next, and prev move in creation order and wrap", async () => {
+    lab = Lab.start(["a-one", "b-two", "c-three"]);
+    await lab.attach("b-two");
+    const go = (to: string) => lab.radar(["session", to, lab.here()]);
+    go("next");
+    expect(lab.clientSession()).toBe("c-three");
+    go("next");
+    expect(lab.clientSession()).toBe("a-one");
+    go("prev");
+    expect(lab.clientSession()).toBe("c-three");
+    go("2");
+    expect(lab.clientSession()).toBe("b-two");
+    go("1");
+    expect(lab.clientSession()).toBe("a-one");
+  });
+
+  test("a missing number, 0, or bad input changes nothing", async () => {
+    lab = Lab.start(["one", "two"]);
+    await lab.attach("one");
+    for (const to of ["3", "0", "x"]) lab.radar(["session", to, lab.here()]);
+    expect(lab.clientSession()).toBe("one");
+    expect(lab.radar(["session", "x", lab.here()]).code).not.toBe(0);
+  });
+
+  test("session names with spaces work", async () => {
+    lab = Lab.start(["a-one", "my app"]);
+    await lab.attach("a-one");
+    lab.radar(["session", "2", lab.here()]);
+    expect(lab.clientSession()).toBe("my app");
+  });
+});
+
+describe("cycle", () => {
+  test("next and prev move between agents in session order and wrap", async () => {
+    lab = Lab.start(["a-first", "b-second", "c-third"]);
+    const one = lab.agent("a-first");
+    const two = lab.agent("c-third");
+    await lab.attach("b-second");
+    const cycle = (direction: string) => lab.radar(["cycle", direction, lab.here()]);
+    cycle("next");
+    expect(lab.here()).toBe(two);
+    cycle("next");
+    expect(lab.here()).toBe(one);
+    cycle("prev");
+    expect(lab.here()).toBe(two);
+  });
+
+  test("attention goes to awaiting, then done agents, and acks done on arrival", async () => {
+    lab = Lab.start(["a-first", "b-second", "c-third"]);
+    lab.load();
+    const done = lab.agent("a-first");
+    const awaiting = lab.agent("c-third");
+    const idle = lab.agent("b-second");
+    await lab.attach("b-second");
+    const start = lab.here();
+    lab.radar(["cycle", "attention", start]);
+    expect(lab.here()).toBe(start);
+    lab.hook(done, "userPromptSubmitted");
+    lab.hook(done, "agentStop");
+    lab.hook(awaiting, "preToolUse", { toolName: "ask_user" });
+    lab.radar(["cycle", "attention", lab.here()]);
+    expect(lab.here()).toBe(awaiting);
+    lab.radar(["cycle", "attention", lab.here()]);
+    expect(lab.here()).toBe(done);
+    await waitFor(() => lab.status(done) === "idle", "done to clear after the user saw it");
+    void idle;
+  });
+
+  test("no agents shows a message and stays", async () => {
+    lab = Lab.start(["first", "second"]);
+    await lab.attach("first");
+    const start = lab.here();
+    expect(lab.radar(["cycle", "next", start]).code).toBe(0);
+    expect(lab.here()).toBe(start);
+  });
+});
+
+describe("ack", () => {
+  test("focus on a done pane through the plugin hooks makes it idle", async () => {
+    lab = Lab.start(["a-main", "b-web"]);
+    lab.load();
+    const pane = lab.agent("b-web");
+    await lab.attach("a-main");
+    lab.hook(pane, "userPromptSubmitted");
+    lab.hook(pane, "agentStop");
+    expect(lab.status(pane)).toBe("done");
+    lab.tmux("switch-client", "-t", "=b-web");
+    lab.tmux("select-window", "-t", pane);
+    await waitFor(() => lab.status(pane) === "idle", "the ack");
+    await waitFor(() => !lab.statusText("a-main").includes("#3fb950"), "the status bar after the ack");
+  });
+
+  test("a done agent in the focused pane stays done until focus comes back", async () => {
+    lab = Lab.start(["main"]);
+    lab.load();
+    const pane = lab.agent("main");
+    await lab.attach("main");
+    lab.tmux("select-window", "-t", pane);
+    lab.hook(pane, "userPromptSubmitted");
+    lab.hook(pane, "agentStop");
+    expect(lab.status(pane)).toBe("done");
+  });
+});
