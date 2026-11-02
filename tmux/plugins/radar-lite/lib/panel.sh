@@ -17,13 +17,10 @@ save() {
     "$agents" "$filter" "$sort" "$find" "$help" "$zen" "$here" > "$P/$id"
 }
 
-draw() {  # draw [awk -v assignments]: live=1 scans tmux and ps again, 2 scans ps only, 0 uses the last scan
-  ps=psin
+draw() {  # draw [awk -v assignments]: live=1 reads tmux again, live=0 uses the last tmux read
   [ "$live" = 1 ] && panes "$PANEL_FIELDS" > "$P/$id.tmux"
-  [ "$live" = 0 ] || ps=psout
-  selected=
+  selected= folders=
   [ -n "$FZF_QUERY" ] || selected=$cur
-  folders=
   if [ "$find" != 0 ]; then
     folders=$P/$id.dirs
     # The folders are found the first time find needs them: at open, other processes only slow the panel down.
@@ -31,7 +28,7 @@ draw() {  # draw [awk -v assignments]: live=1 scans tmux and ps again, 2 scans p
   fi
   view panel -v cols="${FZF_COLUMNS:-60}" -v agents="$agents" -v filter="$filter" -v sort="$sort" \
     -v find="$find" -v help="$help" -v zen="$zen" -v here="$here" -v sel="$selected" -v projects="$folders" \
-    -v $ps="$P/$id.ps" -v orderfile="$P/$id.order" -v modefile="$P/$id.mode" -v rowsfile="$P/$id.rows" \
+    -v orderfile="$P/$id.order" -v modefile="$P/$id.mode" -v rowsfile="$P/$id.rows" \
     -v posfile="$P/$id.pos" -v footfile="$P/$id.foot" "$@" < "$P/$id.tmux"
 }
 
@@ -115,9 +112,8 @@ open() {
     export FZF_COLUMNS
   fi
   # The first rows are ready before fzf starts, and fzf reads them on stdin. Its start binding gets the rest.
-  live=2
-  draw -v fzfopts="$P/$id.fzf" -v opening=1 > "$P/$id.start"
   live=0
+  draw -v fzfopts="$P/$id.fzf" -v opening=1 > "$P/$id.start"
   . "$P/$id.fzf"
   IFS= read -r start < "$P/$id.start"
   [ "$find" = 2 ] && start="unbind($LETTERS)+$start"

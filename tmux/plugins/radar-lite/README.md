@@ -1,6 +1,6 @@
 # Radar Lite
 
-A session manager and a Copilot agent status watcher for tmux, in about 900 lines of POSIX `sh` and `awk`.
+A session manager and a Copilot agent status watcher for tmux, in about 800 lines of POSIX `sh` and `awk`.
 
 - No daemon. No resident process. Each command reads tmux, acts, and exits.
 - No database. The state of an agent is in its tmux pane options.

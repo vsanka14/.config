@@ -50,7 +50,7 @@ agent_hook() {  # agent_hook [EVENT] < JSON. The event name can also come from t
     sessionEnd) radar_event=end ;;
     *) return ;;
   esac
-  pane=$(caller_pane) && event "$pane" "$radar_event"
+  case $TMUX_PANE in %[0-9]*) event "$TMUX_PANE" "$radar_event" ;; esac
 }
 
 # A small JSON reader in shell builtins: a hook must start as few processes as it can.

@@ -7,35 +7,26 @@
 #   @radar-status-text (session) one pill for each session, in the color of its most urgent agent.
 #                      The current session is a filled pill. One session shows nothing.
 
-function render(   i, target, state, total, j) {
+function render(   i, set, total) {
   for (i = 1; i <= session_count; i++) {
-    target = SESSIONS[i]
-    gsub(/'/, "'\\''", target)
-    target = "set-option -q -t '=" target ":' "
-    print target "@radar_top '" TOP[SESSIONS[i]] "'"
-    print target "@radar_num '" i "'"
-    print target "@radar-status-text '" pills(i) "'"
+    set = SESSIONS[i]
+    gsub(/'/, "'\\''", set)
+    set = "set-option -q -t '=" set ":' "
+    printf "%s@radar_top '%s'\n%s@radar_num '%d'\n", set, TOP[SESSIONS[i]], set, i
+    print set "@radar-status-text '" pills(i) "'"
   }
-  for (j = 1; j <= 3; j++) {
-    state = STATE_NAME[j]
-    total = 0
-    for (i = 1; i <= session_count; i++) total += COUNT[SESSIONS[i], state]
-    print "set-option -gq @radar_" state " " total
-  }
+  for (i = 1; i <= agent_count; i++) total[STATE[AGENTS[i]]]++
+  for (i = 1; i <= 3; i++) print "set-option -gq @radar_" STATE_NAME[i] " " total[STATE_NAME[i]] + 0
 }
 
 function pills(current,   i, top, text) {
   if (session_count < 2) return ""
   for (i = 1; i <= session_count; i++) {
     top = TOP[SESSIONS[i]]
-    if (i == current) {
-      text = text "#[fg=" (top != "" ? COLOR[top] : COLOR["idle"]) ",bg=" COLOR["pill-bg"] ",bold] "
-      text = text session_key(i) " #[default] "
-    } else if (top != "") {
-      text = text "#[fg=" COLOR[top] ",bold]" session_key(i) " "
-    } else {
-      text = text "#[fg=" COLOR["muted"] ",nobold]" session_key(i) " "
-    }
+    if (i == current)
+      text = text "#[fg=" COLOR[top != "" ? top : "idle"] ",bg=" COLOR["pill-bg"] ",bold] " session_key(i) \
+        " #[default] "
+    else text = text "#[fg=" COLOR[top != "" ? top : "muted"] "," (top != "" ? "" : "no") "bold]" session_key(i) " "
   }
   return text "#[default]"
 }

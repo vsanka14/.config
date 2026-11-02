@@ -6,7 +6,7 @@
 #   agents/NAME.sh    an adapter: it changes the hook events of one agent CLI into state events
 #   model.awk         one scan of tmux and ps: sessions, agents, states, colors
 #   status.awk        the status view: tmux options for the status bar
-#   query.awk         the list, notify, cycle, session, and owner views
+#   query.awk         the list, notify, cycle, and session views
 #   panel.sh, panel.awk   the fzf panel: its driver and its view
 #   projects.sh       the sessionizer: the project folders, and a session for each
 #   setup.sh          the hook file of the agent, and the doctor
@@ -38,12 +38,9 @@ panes() {  # panes [EXTRA]: EXTRA is a tab-separated list of formats for the end
 }
 
 view() {  # view MODE [awk -v assignments] < panes
-  mode=$1
+  mode=$1 file=query
   shift
-  case $mode in
-    status | panel) file=$mode ;;
-    *) file=query ;;
-  esac
+  case $mode in status | panel) file=$mode ;; esac
   LC_ALL=C awk -v mode="$mode" -v nocolor="${NO_COLOR:+1}" -v theme="$LIB/theme.conf" \
     -v agent_commands="$agent_commands" -v title_noise="$agent_title" "$@" -f "$LIB/model.awk" -f "$LIB/$file.awk"
 }
@@ -58,18 +55,10 @@ refresh() {  # refresh [--notify]: the status bar, the on-change command, and th
   fi
   for sock in "$STATE"/panels/*.sock; do
     [ -S "$sock" ] || continue
-    id=${sock##*/}
-    id=${id%.sock}
+    id=${sock##*/} && id=${id%.sock}
     curl -s -m 1 --unix-socket "$sock" http://radar -d "transform(set -- _reload $id {2}; . '$SELF')" \
       >/dev/null 2>&1 || rm -f "$sock"
   done
-}
-
-caller_pane() {  # the pane of the agent that runs this hook
-  case $TMUX_PANE in
-    %[0-9]*) echo "$TMUX_PANE" ;;
-    *) scan owner -v processes=all -v owner_pid="${RADAR_HOOK_PID:-$$}" | grep . ;;
-  esac
 }
 
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
@@ -80,6 +69,8 @@ go_session() {  # outside tmux with no client, attach
   tmux switch-client -t "=$1" 2>/dev/null || { [ -z "$TMUX" ] && tmux attach-session -t "=$1"; }
 }
 
+usage() { echo "usage: radar $1" >&2; exit 2; }
+
 command=$1
 [ $# -gt 0 ] && shift
 case $command in
@@ -88,33 +79,28 @@ case $command in
   ack) ack "$1"; exit 0 ;;
   refresh) refresh "$@"; exit 0 ;;
   event)
-    case $2 in start | work | ask | stop | error | end) ;; *)
-      echo 'usage: radar event PANE start|work|ask|stop|error|end' >&2; exit 2 ;;
-    esac
-    event "$1" "$2" ;;
+    case $2 in
+      start | work | ask | stop | error | end) event "$1" "$2" ;;
+      *) usage 'event PANE start|work|ask|stop|error|end' ;;
+    esac ;;
   list) scan list ;;
   notifications) scan notify -v expire_done=1 ;;
   cycle)
-    case $1 in attention | next | prev) ;; *) echo 'usage: radar cycle attention|next|prev PANE' >&2; exit 2 ;; esac
+    case $1 in attention | next | prev) ;; *) usage 'cycle attention|next|prev PANE' ;; esac
     pane=$(scan cycle -v dir="$1" -v here="${2:-$TMUX_PANE}")
-    if [ -n "$pane" ]; then
-      go_pane "$pane"
-    elif [ "$1" = attention ]; then
-      tmux display-message '󰚩 no agent needs you'
-    else
-      tmux display-message '󰚩 no other agent'
-    fi 2>/dev/null
+    message='no other agent'
+    [ "$1" = attention ] && message='no agent needs you'
+    if [ -n "$pane" ]; then go_pane "$pane"; else tmux display-message "󰚩 $message"; fi 2>/dev/null
     exit 0 ;;
   session)
-    case $1 in next | prev | [0-9] | [0-9][0-9]) ;; *) echo 'usage: radar session next|prev|N PANE' >&2; exit 2 ;; esac
+    case $1 in next | prev | [0-9] | [0-9][0-9]) ;; *) usage 'session next|prev|N PANE' ;; esac
     name=$(scan session -v processes=none -v to="$1" -v here="${2:-$TMUX_PANE}")
     [ -z "$name" ] || go_session "$name" ;;
   projects)
     . "$LIB/projects.sh"
-    file=$(mktemp)
-    projects "$file" && cat "$file"
+    file=$(mktemp) && projects "$file" && cat "$file"
     rm -f "$file" ;;
   panel | _reload | _go | _key) . "$LIB/panel.sh" ;;
   setup) . "$LIB/setup.sh" ;;
-  *) echo 'usage: radar hook|event|ack|refresh|list|notifications|cycle|session|projects|panel|setup' >&2; exit 2 ;;
+  *) usage 'hook|event|ack|refresh|list|notifications|cycle|session|projects|panel|setup' ;;
 esac

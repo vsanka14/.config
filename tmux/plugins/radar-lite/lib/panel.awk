@@ -1,6 +1,7 @@
 # panel.awk: draws the panel. It prints the fzf actions that show the panel for the state that panel.sh gives.
-# Variables (-v): opening (1: the rows go to fzf on stdin), rescan (1: the rows only), cols, agents (0 or 1), filter, sort, find (0, 1, or 2), help, zen, here (the pane under the
-# popup), sel (the row to keep selected), projects (the folder list for find), and the files:
+# Variables (-v): opening (1: the rows go to fzf on stdin), rescan (1: the rows only), cols, agents (0 or 1),
+# filter, sort, find (0, 1, or 2), help, zen, here (the pane under the popup), sel (the row to keep selected),
+# projects (the folder list for find), and the files:
 #   rowsfile, modefile   the last rows and prompt; when nothing changed, the action is `ignore`
 #   orderfile            the frozen priority order of the agents while the panel is open
 #   posfile              "ROWS pos(N)": the result event selects row N when fzf shows ROWS rows
@@ -16,7 +17,8 @@
 # model.awk's BEGIN calls render() and exits, so a BEGIN in this file never runs: render() sets the constants.
 function render() {
   FIRST_FRAME = 7
-  FRAMES = split("󰪞 󰪟 󰪠 󰪡 󰪢 󰪣 󰪤 󰪥 󰪤 󰪣 󰪢 󰪡 󰪠 󰪟", SPIN, " ")  # Material circle slices that fill and empty
+  # Material circle slices that fill and empty
+  FRAMES = split("󰪞 󰪟 󰪠 󰪡 󰪢 󰪣 󰪤 󰪥 󰪤 󰪣 󰪢 󰪡 󰪠 󰪟", SPIN, " ")
   if (fzfopts != "") write_fzf_options()
   if (!rescan) header()  # a rescan changes only the rows
   if (help == 1) help_rows()
@@ -39,25 +41,16 @@ function write_fzf_options(   frames, f, fields) {
 
 # The header line is a rule, or a space in zen mode, so the rows never move. The footer shows the detail of the
 # focused row, then the key hints.
-function header(   rule, n, key, word, hints) {
-  rule = " "
-  if (zen != "on") {
-    rule = ""
-    for (n = cols - 2; n > 0; n--) rule = rule "─"
-  }
-  printf "change-header(%s%s%s)", color(COLOR["rule"]), rule, RESET
+function header(   rule, n, key, word) {
+  for (n = cols - 2; n > 0 && zen != "on"; n--) rule = rule "─"
+  printf "change-header(%s%s%s)", color(COLOR["rule"]), (rule == "" ? " " : rule), RESET
   key = BOLD color(COLOR["accent"])
   word = RESET color(COLOR["detail"])
-  if (zen == "on") hints = ""
-  else if (find == 0) {
-    hints = " " key "↵" word " jump  " key "/" word " find  " key "tab" word " agents  "
-    hints = hints key "a/w/d/i" word " filter  " key "?" word " help"
-    if (sort == "grouped") hints = hints "    grouped"
-  } else {
-    hints = " " key "↵" word " go  " key "^j ^k" word " move  " key "tab" word " agents  "
-    hints = hints key "esc" word (find == 2 ? " close" : " back")
-  }
-  print hints > footfile
+  if (zen == "on") print "" > footfile
+  else if (find == 0) print " " key "↵" word " jump  " key "/" word " find  " key "tab" word " agents  " \
+    key "a/w/d/i" word " filter  " key "?" word " help" (sort == "grouped" ? "    grouped" : "") > footfile
+  else print " " key "↵" word " go  " key "^j ^k" word " move  " key "tab" word " agents  " key "esc" word \
+    (find == 2 ? " close" : " back") > footfile
   close(footfile)
   if (opening) printf "+"  # fzf's first focus event shows the footer
   else printf "+transform-footer[echo {3}; read -r l < '%s'; echo \"$l\"]+", footfile
@@ -79,7 +72,7 @@ function help_rows(   keys, i, n) {
 }
 
 # The columns: the name at 3, the status icons at ICONS, and the age ends at EDGE.
-function rows(   current, i, p, number, name, tag, top, shown, list, count, folder, key, previous, prompt) {
+function rows(   current, i, number, name, list, count, folder, key, previous, prompt, line) {
   EDGE = cols - 2
   ICONS = EDGE - 12
   current = SESSION[here]
@@ -95,10 +88,8 @@ function rows(   current, i, p, number, name, tag, top, shown, list, count, fold
     session_row(number, name, current)
     if (!(agents || filter != "" || find)) continue
     count = 0
-    for (i = 1; i <= agent_count; i++) {
-      p = AGENTS[i]
-      if (SESSION[p] == name && (find || filter == "" || STATE[p] == filter)) list[++count] = p
-    }
+    for (i = 1; i <= agent_count; i++)
+      if (SESSION[AGENTS[i]] == name && (find || filter == "" || STATE[AGENTS[i]] == filter)) list[++count] = AGENTS[i]
     for (i = 1; i <= count; i++) agent_row(list[i], i == count)
   }
   if (!shown) add_row("n\t-\t\t" color(COLOR["detail"]) (filter == "" ? " no sessions" : " no agents are " \
@@ -122,41 +113,28 @@ function rows(   current, i, p, number, name, tag, top, shown, list, count, fold
   close(rowsfile)
   getline line < modefile
   close(modefile)
-  if (OUT == previous && prompt == line) {
-    print "ignore"
-    return
-  }
+  if (OUT == previous && prompt == line) { print "ignore"; return }
   printf "%s", OUT > rowsfile
   close(rowsfile)
   print prompt > modefile
   close(modefile)
-  if (opening) {  # fzf reads the rows on stdin
-    print prompt
-    return
-  }
+  if (opening) { print prompt; return }  # fzf reads the rows on stdin
   keep_selection()
   printf "reload-sync(cat '%s')+%s", rowsfile, prompt
 }
 
 # The priority order does not change while the panel is open: an agent keeps its row, and new agents go at the end.
-function order_agents(   rank, i, j, p, swap, key) {
+function order_agents(   rank, i, p, key) {
   while ((getline p < orderfile) > 0) rank[p] = ++i
   close(orderfile)
   for (i = 1; i <= agent_count; i++) {
     p = AGENTS[i]
-    if (sort == "grouped") key[p] = position(p)
-    else if (p in rank) key[p] = sprintf("%09d", rank[p])
-    else key[p] = sprintf("1%08d", i)
+    key[p] = sort == "grouped" ? position(p) : p in rank ? sprintf("%09d", rank[p]) : sprintf("1%08d", i)
     if (filter == "" || STATE[p] == filter) MATCHES[SESSION[p]]++
   }
-  for (i = 2; i <= agent_count; i++)
-    for (j = i; j > 1 && key[AGENTS[j]] < key[AGENTS[j - 1]]; j--) {
-      swap = AGENTS[j]; AGENTS[j] = AGENTS[j - 1]; AGENTS[j - 1] = swap
-    }
-  if (sort != "grouped" && orderfile != "") {
-    for (i = 1; i <= agent_count; i++) print AGENTS[i] > orderfile
-    close(orderfile)
-  }
+  sort_by(AGENTS, agent_count, key)
+  for (i = 1; i <= agent_count && sort != "grouped" && orderfile != ""; i++) print AGENTS[i] > orderfile
+  close(orderfile)
 }
 
 function session_row(number, name, current,   tag, top, accent, shown, f) {
@@ -173,11 +151,9 @@ function session_row(number, name, current,   tag, top, accent, shown, f) {
 
 # The awaiting, working, and done agents of a session as icons, each with its number when it is more than 1.
 # Kitty draws an icon two cells wide only when a space in the same bold style comes after it.
-function counts(name, frame,   states, i, state, out) {
-  split("awaiting working done", states, " ")
+function counts(name, frame,   i, state, out) {
   for (i = 1; i <= 3; i++) {
-    state = states[i]
-    if (!COUNT[name, state]) continue
+    if (!COUNT[name, state = STATE_NAME[i]]) continue
     out = out BOLD color(COLOR[state]) (state == "working" ? SPIN[frame] : GLYPH[state]) " "
     if (COUNT[name, state] > 1) out = out COUNT[name, state] " "
   }
@@ -219,14 +195,10 @@ function add_row(row,   field) {
 }
 
 # fzf's own --track blocks the keys while it reloads, so the panel keeps the selection itself.
-function keep_selection(   i, position) {
-  for (i = 2; i <= ROW_COUNT; i++)
-    if (ROW_ID[i] == sel) {
-      position = i - 1
-      break
-    }
-  if (!position) return
-  print ROW_COUNT - 1, "pos(" position ")+unbind(result)" > posfile
+function keep_selection(   i, row) {
+  for (i = ROW_COUNT; i >= 2; i--) if (ROW_ID[i] == sel) row = i - 1
+  if (!row) return
+  print ROW_COUNT - 1, "pos(" row ")+unbind(result)" > posfile
   close(posfile)
   printf "rebind(result)+"
 }
