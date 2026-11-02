@@ -2,21 +2,20 @@
 # Variables (-v): opening (1: the rows go to fzf on stdin), rescan (1: the rows only), cols, agents (0 or 1),
 # filter, sort, find (0, 1, or 2), help, zen, here (the pane under the popup), sel (the row to keep selected),
 # projects (the folder list for find), and the files:
-#   rowsfile, modefile   the last rows and prompt; when nothing changed, the action is `ignore`
+#   rowsfile, modefile   the last rows, and the prompt and footer; when nothing changed, the action is `ignore`
 #   orderfile            the frozen priority order of the agents while the panel is open
 #   posfile              "ROWS pos(N)": the result event selects row N when fzf shows ROWS rows
-#   footfile             the key hints that the footer shows under the detail of the focused row
 #   fzfopts              at open only: sh assignments for the fzf options that come from this file
 #
 # The row layout. Each row is tab separated, and fzf shows a tab as one column (--tabstop=1):
-#   1 kind (H header, s session, a agent, d folder, h heading, n note, k help)   2 id   3 detail (the footer)
-#   4 prefix   5 name (find matches this field)   6 pad
-#   7..20 the status icons, one field for each spinner frame   21 the age
-# fzf shows fields 4, 5, 6, one icon field, and 21; every 100 ms it shows the next icon field.
+#   1 kind (H header, s session, a agent, d folder, h heading, n note, k help)   2 id
+#   3 prefix   4 name (find matches this field)   5 pad
+#   6..19 the status icons, one field for each spinner frame   20 the age
+# fzf shows fields 3, 4, 5, one icon field, and 20; every 100 ms it shows the next icon field.
 
 # model.awk's BEGIN calls render() and exits, so a BEGIN in this file never runs: render() sets the constants.
 function render() {
-  FIRST_FRAME = 7
+  FIRST_FRAME = 6
   # Material circle slices that fill and empty
   FRAMES = split("󰪞 󰪟 󰪠 󰪡 󰪢 󰪣 󰪤 󰪥 󰪤 󰪣 󰪢 󰪡 󰪠 󰪟", SPIN, " ")
   if (fzfopts != "") write_fzf_options()
@@ -27,7 +26,7 @@ function render() {
 
 function write_fzf_options(   frames, f, fields) {
   for (f = FIRST_FRAME; f < FIRST_FRAME + FRAMES; f++) {
-    fields = "4,5,6," f "," FIRST_FRAME + FRAMES ".."
+    fields = "3,4,5," f "," FIRST_FRAME + FRAMES ".."
     frames = frames (frames == "" ? "" : "|") fields
     if (f == FIRST_FRAME) print "layout='" fields "'" > fzfopts
   }
@@ -39,21 +38,20 @@ function write_fzf_options(   frames, f, fields) {
   close(fzfopts)
 }
 
-# The header line is a rule, or a space in zen mode, so the rows never move. The footer shows the detail of the
-# focused row, then the key hints.
-function header(   rule, n, key, word) {
+# The header line is a rule, or a space in zen mode, so the rows never move. The footer shows the key hints, or
+# nothing in zen mode. It changes only with the mode, so moving the selection starts no process and never resizes the
+# list.
+function header(   rule, n, key, word, hints) {
   for (n = cols - 2; n > 0 && zen != "on"; n--) rule = rule "─"
   printf "change-header(%s%s%s)", color(COLOR["rule"]), (rule == "" ? " " : rule), RESET
   key = BOLD color(COLOR["accent"])
   word = RESET color(COLOR["detail"])
-  if (zen == "on") print "" > footfile
-  else if (find == 0) print " " key "↵" word " jump  " key "/" word " find  " key "tab" word " agents  " \
-    key "a/w/d/i" word " filter  " key "?" word " help" (sort == "grouped" ? "    grouped" : "") > footfile
-  else print " " key "↵" word " go  " key "^j ^k" word " move  " key "tab" word " agents  " key "esc" word \
-    (find == 2 ? " close" : " back") > footfile
-  close(footfile)
-  if (opening) printf "+"  # fzf's first focus event shows the footer
-  else printf "+transform-footer[echo {3}; read -r l < '%s'; echo \"$l\"]+", footfile
+  if (zen == "on") hints = ""
+  else if (find == 0) hints = " " key "↵" word " jump  " key "/" word " find  " key "tab" word " agents  " \
+    key "a/w/d/i" word " filter  " key "?" word " help" (sort == "grouped" ? "    grouped" : "") RESET
+  else hints = " " key "↵" word " go  " key "^j ^k" word " move  " key "tab" word " agents  " key "esc" word \
+    (find == 2 ? " close" : " back") RESET
+  printf "+change-footer~%s~+", hints
 }
 
 function help_rows(   keys, i, n) {
@@ -61,9 +59,9 @@ function help_rows(   keys, i, n) {
     "tab|show or hide the agents|a w d i|filter: awaiting, working, done, idle|" \
     "s|sort by priority or by session|/|find sessions, agents, directories|^x|kill the selected session|" \
     "z|zen view|r|rescan|q esc|close|?|close this help", keys, "|")
-  printf "H\t-\t\t%s%skeys%s\t\t\n", BOLD, color(COLOR["subtext"]), RESET > rowsfile
+  printf "H\t-\t%s%skeys%s\t\t\n", BOLD, color(COLOR["subtext"]), RESET > rowsfile
   for (i = 1; i < n; i += 2)
-    printf "k\t-\t\t%s%s%-9s%s\t%s%s%s\t\n", BOLD, color(COLOR["accent"]), keys[i], RESET,
+    printf "k\t-\t%s%s%-9s%s\t%s%s%s\t\n", BOLD, color(COLOR["accent"]), keys[i], RESET,
       color(COLOR["detail"]), keys[i + 1], RESET > rowsfile
   close(rowsfile)
   printf "" > modefile
@@ -76,8 +74,8 @@ function rows(   current, i, number, name, list, count, folder, key, previous, p
   EDGE = cols - 2
   ICONS = EDGE - 12
   current = SESSION[here]
-  if (find) add_row("H\t-\t\t \t \t")
-  else add_row("H\t-\t\t" color(COLOR["detail"]) "# \tsession · agent\t" spaces(ICONS - 19) "status" \
+  if (find) add_row("H\t-\t \t \t")
+  else add_row("H\t-\t" color(COLOR["detail"]) "# \tsession · agent\t" spaces(ICONS - 19) "status" \
     spaces(EDGE - ICONS - 9) "age" RESET)
 
   order_agents()
@@ -92,7 +90,7 @@ function rows(   current, i, number, name, list, count, folder, key, previous, p
       if (SESSION[AGENTS[i]] == name && (find || filter == "" || STATE[AGENTS[i]] == filter)) list[++count] = AGENTS[i]
     for (i = 1; i <= count; i++) agent_row(list[i], i == count)
   }
-  if (!shown) add_row("n\t-\t\t" color(COLOR["detail"]) (filter == "" ? " no sessions" : " no agents are " \
+  if (!shown) add_row("n\t-\t" color(COLOR["detail"]) (filter == "" ? " no sessions" : " no agents are " \
     filter (filter == "awaiting" ? " you" : "")) RESET "\t\t")
 
   while (find && projects != "" && (getline folder < projects) > 0) {
@@ -102,8 +100,8 @@ function rows(   current, i, number, name, list, count, folder, key, previous, p
     key = name
     gsub(/\./, "_", key)  # tmux changes a dot in a session name to _
     if (key in CREATED) continue
-    if (!folder_heading++) add_row("h\t-\t\t" BOLD color(COLOR["folder"]) " directories" RESET "\t\t")
-    add_row("d\t" folder "\t\t " color(COLOR["folder"]) "󰉖" RESET "\t" color(COLOR["text"]) fit(name, EDGE - 4) \
+    if (!folder_heading++) add_row("h\t-\t" BOLD color(COLOR["folder"]) " directories" RESET "\t\t")
+    add_row("d\t" folder "\t " color(COLOR["folder"]) "󰉖" RESET "\t" color(COLOR["text"]) fit(name, EDGE - 4) \
       RESET "\t")
   }
 
@@ -142,7 +140,7 @@ function session_row(number, name, current,   tag, top, accent, shown, f) {
   accent = name == current
   tag = accent ? " current" : ""
   shown = fit(name, ICONS - 5 - width(tag))
-  add_row(sprintf("s\t%s\t\t%s\t%s\t%s", name,
+  add_row(sprintf("s\t%s\t%s\t%s\t%s", name,
     BOLD color(accent ? COLOR["accent"] : top != "" ? COLOR[top] : COLOR["detail"]) sprintf("%-2s", number) RESET,
     BOLD color(accent ? COLOR["accent"] : COLOR["text"]) shown RESET,
     color(COLOR["tag"]) tag spaces(ICONS - 5 - width(shown) - width(tag))))
@@ -168,8 +166,7 @@ function agent_row(p, last,   state, title, shown, since, f) {
   title = title == "-" ? "new agent" : fit(title, ICONS - 8)
   if (TITLE[p] == "" || TITLE[p] == title_noise) shown = "\033[3m" color(COLOR["detail"]) title
   else shown = color(COLOR["subtext"]) title
-  add_row(sprintf("a\t%s\t%s\t%s\t%s\t%s", p,
-    color(COLOR["detail"]) " 󰒉 " TARGET[p] " · " state (since != "" ? " " since : "") RESET,
+  add_row(sprintf("a\t%s\t%s\t%s\t%s", p,
     color(COLOR["rule"]) "   " (last ? "╰─" : "├─") RESET,
     shown RESET,
     spaces(ICONS - 8 - width(title))))

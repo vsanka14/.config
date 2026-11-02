@@ -195,5 +195,6 @@ bun run test
 
 ## Known simplifications
 
-- The agent detail (pane, status, and age) shows in the footer, not on a second row.
+- The panel does not show the pane address of an agent. To show it, the footer would start one process each time
+  you move the selection, and the footer height would change.
 - An agent under a wrapper process (for example `npx`) shows only after its first hook gives it a state.

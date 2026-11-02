@@ -29,7 +29,7 @@ draw() {  # draw [awk -v assignments]: live=1 reads tmux again, live=0 uses the 
   view panel -v cols="${FZF_COLUMNS:-60}" -v agents="$agents" -v filter="$filter" -v sort="$sort" \
     -v find="$find" -v help="$help" -v zen="$zen" -v here="$here" -v sel="$selected" -v projects="$folders" \
     -v orderfile="$P/$id.order" -v modefile="$P/$id.mode" -v rowsfile="$P/$id.rows" \
-    -v posfile="$P/$id.pos" -v footfile="$P/$id.foot" "$@" < "$P/$id.tmux"
+    -v posfile="$P/$id.pos" "$@" < "$P/$id.tmux"
 }
 
 key() {  # key KEY KIND TARGET
@@ -123,7 +123,6 @@ open() {
   for k in a w d i s z q / tab ctrl-x esc bspace 0 1 2 3 4 5 6 7 8 9 '?'; do
     set -- "$@" "--bind=$k:transform(set -- _key $id $k {1} {2}$run"
   done
-  # The footer runs in the background (bg-), so the first draw and fast moves do not wait for its sh.
   # The result guard: the spinner also starts result events, so pos() waits for a list with the new row count.
   FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= SHELL=/bin/sh fzf --ansi --layout=reverse --info=hidden \
     --no-separator --footer-border=none --delimiter='\t' --with-nth="$layout" --nth=2 --tabstop=1 \
@@ -136,8 +135,7 @@ open() {
     --bind="r:transform(set -- _reload $id {2}$run" \
     --bind="change:best+transform(set -- _key $id typed$run" \
     --bind='alt-space:abort,alt-a:abort,alt-s:abort,ctrl-c:abort' \
-    --bind="enter:transform(set -- _key $id enter {1} {2}$run,l:transform(set -- _key $id enter {1} {2}$run" \
-    --bind="focus:bg-transform-footer[echo {3}; read -r l < '$P/$id.foot'; echo \"\$l\"]" "$@"
+    --bind="enter:transform(set -- _key $id enter {1} {2}$run,l:transform(set -- _key $id enter {1} {2}$run" "$@"
 }
 
 go() {  # go KIND TARGET
