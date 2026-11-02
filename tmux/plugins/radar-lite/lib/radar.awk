@@ -187,7 +187,7 @@ function panel(   i, j, k, p, s, n, cur, list, rows, dir, name, tag, top, old, p
     if (filter != "" && !find && !SHOW[name]) continue
     rows++; tag = name == cur ? " current" : ""; k = fit(name, IC - 5 - w(tag))
     out(sprintf("s\t%s\t\t%s\t%s\t%s", name, B c(name == cur ? COLOR["accent"] : top != "" ? COLOR[top] : DETAIL) sprintf("%-2s", s) R,
-      B c(name == cur ? COLOR["accent"] : TEXT) k R, c(TAG) tag pad(IC - 4 - w(k) - w(tag))))
+      B c(name == cur ? COLOR["accent"] : TEXT) k R, c(TAG) tag pad(IC - 5 - w(k) - w(tag))))
     for (i = 1; i <= 14; i++) OUT = OUT "\t" counts(name, i)  # the spinner frames, as in agent()
     if (!(agents || filter != "" || find)) continue
     n = 0; for (i = 1; i <= na; i++) if (SES[A[i]] == name && (find || filter == "" || ST[A[i]] == filter)) list[++n] = A[i]
@@ -220,9 +220,9 @@ function out(row,   f) { OUT = OUT (NROW ? "\n" : "") row; split(row, f, "\t"); 
 function pad(n) { return n > 0 ? sprintf("%" n "s", "") : "" }
 function counts(s, f,   out, k, i) {  # awaiting, working, and done agents as icons (spinner frame f), with a number
   split("awaiting working done", k, " ")
-  for (i = 1; i <= 3; i++) if (COUNT[s, k[i]]) out = out (out == "" ? "" : " ") c(COLOR[k[i]]) \
-    (k[i] == "working" ? SPIN[f] : GLYPH[k[i]]) (COUNT[s, k[i]] > 1 ? COUNT[s, k[i]] : "")
-  if (out == "" && (COUNT[s, "idle"] || COUNT[s, "unknown"])) out = c(COLOR["idle"]) GLYPH["idle"]
+  for (i = 1; i <= 3; i++) if (COUNT[s, k[i]]) out = out B c(COLOR[k[i]]) (k[i] == "working" ? SPIN[f] : GLYPH[k[i]]) \
+    " " (COUNT[s, k[i]] > 1 ? COUNT[s, k[i]] " " : "")
+  if (out == "" && (COUNT[s, "idle"] || COUNT[s, "unknown"])) out = B c(COLOR["idle"]) GLYPH["idle"] " "
   return out R
 }
 function agent(p, last,   t, st, a, shown, i, icons) {
@@ -232,6 +232,7 @@ function agent(p, last,   t, st, a, shown, i, icons) {
   out(sprintf("a\t%s\t%s\t%s\t%s\t%s", p, c(DETAIL) " 󰒉 " TARGET[p] " · " st (a != "" ? " " a : "") R, c(RULE) "   " (last ? "╰─" : "├─") R,
     shown R, pad(IC - 8 - w(t))))
   # The icon is in 14 fields, one for each spinner frame, and the panel's fzf shows a different one every 100 ms.
-  for (i = 1; i <= 14; i++) icons = icons "\t" B c(COLOR[st]) (st == "working" ? SPIN[i] : GLYPH[st]) R
-  OUT = OUT icons "\t" c(DETAIL) pad(T - IC - 5) sprintf("%3s", a) R
+  # Kitty draws an icon two cells wide only when a space in the same bold style follows it, as in the Rust panel.
+  for (i = 1; i <= 14; i++) icons = icons "\t" B c(COLOR[st]) (st == "working" ? SPIN[i] : GLYPH[st]) " " R
+  OUT = OUT icons "\t" c(DETAIL) pad(T - IC - 6) sprintf("%3s", a) R
 }
