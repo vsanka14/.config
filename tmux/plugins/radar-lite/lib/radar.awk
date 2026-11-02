@@ -168,7 +168,7 @@ function owner(   q, cop) {
 
 # The panel: one fzf line for each row, as KIND, ID, DETAIL, then the visible PREFIX, NAME (the text that find
 # matches), and SUFFIX. fzf shows a tab as one column. Columns: name at 3, status icon at IC, age at T-3.
-function panel(   i, j, k, p, s, n, cur, list, rows, dir, name, tag, top, old, pos, prompt) {
+function panel(   i, j, k, p, s, n, cur, list, rows, dir, name, tag, top, old, pos, prompt, icons) {
   T = cols - 2; IC = T - 12; cur = SES[here]; R = "\033[0m"; B = "\033[1m"
   TEXT = "#c0caf5"; SUB = "#a9b1d6"; DETAIL = "#737aa2"; RULE = "#3b4261"; DIR = "#bb9af7"; TAG = "#545c7e"
   if (find) out("H\t-\t\t \t \t")
@@ -187,7 +187,8 @@ function panel(   i, j, k, p, s, n, cur, list, rows, dir, name, tag, top, old, p
     if (filter != "" && !find && !SHOW[name]) continue
     rows++; tag = name == cur ? " current" : ""; k = fit(name, IC - 5 - w(tag))
     out(sprintf("s\t%s\t\t%s\t%s\t%s", name, B c(name == cur ? COLOR["accent"] : top != "" ? COLOR[top] : DETAIL) sprintf("%-2s", s) R,
-      B c(name == cur ? COLOR["accent"] : TEXT) k R, c(TAG) tag pad(IC - 4 - w(k) - w(tag)) counts(name)))
+      B c(name == cur ? COLOR["accent"] : TEXT) k R, c(TAG) tag pad(IC - 4 - w(k) - w(tag))))
+    for (i = 1; i <= 14; i++) OUT = OUT "\t" counts(name, i)  # the spinner frames, as in agent()
     if (!(agents || filter != "" || find)) continue
     n = 0; for (i = 1; i <= na; i++) if (SES[A[i]] == name && (find || filter == "" || ST[A[i]] == filter)) list[++n] = A[i]
     for (i = 1; i <= n; i++) agent(list[i], i == n)
@@ -217,9 +218,10 @@ function panel(   i, j, k, p, s, n, cur, list, rows, dir, name, tag, top, old, p
 }
 function out(row,   f) { OUT = OUT (NROW ? "\n" : "") row; split(row, f, "\t"); ROWID[++NROW] = f[2] }
 function pad(n) { return n > 0 ? sprintf("%" n "s", "") : "" }
-function counts(s,   out, k, i) {  # awaiting, working, and done agents as icons, with a number when more than one
+function counts(s, f,   out, k, i) {  # awaiting, working, and done agents as icons (spinner frame f), with a number
   split("awaiting working done", k, " ")
-  for (i = 1; i <= 3; i++) if (COUNT[s, k[i]]) out = out (out == "" ? "" : " ") c(COLOR[k[i]]) GLYPH[k[i]] (COUNT[s, k[i]] > 1 ? COUNT[s, k[i]] : "")
+  for (i = 1; i <= 3; i++) if (COUNT[s, k[i]]) out = out (out == "" ? "" : " ") c(COLOR[k[i]]) \
+    (k[i] == "working" ? SPIN[f] : GLYPH[k[i]]) (COUNT[s, k[i]] > 1 ? COUNT[s, k[i]] : "")
   if (out == "" && (COUNT[s, "idle"] || COUNT[s, "unknown"])) out = c(COLOR["idle"]) GLYPH["idle"]
   return out R
 }

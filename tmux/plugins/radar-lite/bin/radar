@@ -100,8 +100,9 @@ go() {  # go PANE: show a pane, in any session
 command=$1; [ $# -gt 0 ] && shift
 case $command in
   hook) hook "$@" 2>/dev/null; exit 0 ;;
-  ack) ack "$1" ;;
-  refresh) refresh "$@" ;;
+  # tmux shows a nonzero exit of a hook's run-shell in the pane (view mode), so these always exit 0.
+  ack) ack "$1"; exit 0 ;;
+  refresh) refresh "$@"; exit 0 ;;
   list) scan list ;;
   notifications) scan notify ;;
   cycle)

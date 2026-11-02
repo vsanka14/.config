@@ -23,7 +23,7 @@
 # Bash 3.2 (macOS) safe: indexed arrays only, no associative arrays / mapfile.
 
 ITEM=${NAME:-agent}
-ENGINE=${RADAR_BIN:-$HOME/.config/tmux/plugins/radar/bin/radar}
+ENGINE=${RADAR_BIN:-$HOME/.config/tmux/plugins/radar-lite/bin/radar}
 
 # Tokyo Night Moon accents, aligned with the tmux pill/radar colours.
 COLOR_AWAITING=0xfff7768e

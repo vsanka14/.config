@@ -167,16 +167,18 @@ describe("panel", () => {
     expect(panel.pointer().slice(0, 20)).toBe(selected.slice(0, 20));
   });
 
-  test("the icon of a working agent spins, and other icons stay", async () => {
+  test("the working icon spins on the agent row and on its session row", async () => {
     lab = Lab.start(["main"]);
     lab.hook(lab.agent("main", "Busy task"), "userPromptSubmitted");
     const panel = await open("main");
     panel.keys("Tab");
     await panel.see("Busy task");
-    const icon = () => panel.lines().find((line) => line.includes("Busy task"))!.match(/[\u{f0a9e}-\u{f0aa5}]/u)?.[0];
-    const seen = new Set<string | undefined>();
-    for (let i = 0; i < 8; i++, await Bun.sleep(70)) seen.add(icon());
-    expect(seen.has(undefined)).toBe(false);
-    expect(seen.size).toBeGreaterThan(2);
+    for (const row of ["Busy task", " main "]) {
+      const icon = () => panel.lines().find((line) => line.includes(row))!.match(/[\u{f0a9e}-\u{f0aa5}]/u)?.[0];
+      const seen = new Set<string | undefined>();
+      for (let i = 0; i < 8; i++, await Bun.sleep(70)) seen.add(icon());
+      expect(seen.has(undefined)).toBe(false);
+      expect(seen.size).toBeGreaterThan(2);
+    }
   });
 });

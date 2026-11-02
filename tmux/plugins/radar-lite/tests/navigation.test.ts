@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Lab, waitFor } from "./harness";
+import { Lab, waitFor, BIN } from "./harness";
 
 let lab: Lab;
 afterEach(() => lab?.stop());
@@ -95,6 +95,17 @@ describe("ack", () => {
     lab.tmux("select-window", "-t", pane);
     await waitFor(() => lab.status(pane) === "idle", "the ack");
     await waitFor(() => !lab.statusText("a-main").includes("#3fb950"), "the status bar after the ack");
+  });
+
+  test("a second ack for one jump does not put the pane in view mode", async () => {
+    lab = Lab.start(["a-main", "b-web"]);
+    lab.load();
+    const pane = lab.agent("b-web");
+    await lab.attach("b-web");
+    // One jump fires two focus hooks; the second ack finds the agent idle. tmux shows a failed run-shell in view mode.
+    lab.tmux("run-shell", "-t", pane, `${BIN} ack ${pane}`);
+    await Bun.sleep(300);
+    expect(lab.tmux("display-message", "-p", "-t", pane, "#{pane_in_mode}").trim()).toBe("0");
   });
 
   test("a done agent in the focused pane stays done until focus comes back", async () => {
