@@ -19,7 +19,7 @@ The rows in the panel do not move when an agent changes status. The selection st
 ## Requirements
 
 - tmux 3.3 or later
-- fzf 0.66 or later (the panel uses `--listen`, `--footer`, `change-ghost`, and `every`)
+- fzf 0.70 or later (the panel uses `--listen`, `--footer`, `change-ghost`, `change-with-nth`, and `every`)
 - `curl`, `awk`, `ps`, and a POSIX `sh`
 - `zoxide` (optional): it sorts the project folders by use
 
@@ -111,14 +111,17 @@ Copilot CLI hook ──> radar hook EVENT ──> set-option -p @radar_state ─
 
 - `radar.tmux` sets the options, the tmux hooks, and the keys. Then it exits.
 - `bin/radar` is the command line. It has one function for each command.
-- `lib/radar.awk` is the scan. It reads `tmux list-panes` and `ps` and writes the status, the agent list, or the
-  panel rows.
-- `lib/panel.sh` drives fzf. Each key runs `radar _key`, which prints fzf actions. An open panel also reloads each
+- `lib/radar.awk` is the scan. It reads one `tmux` output on stdin, plus `ps`, and writes the status, the agent
+  list, or the panel rows.
+- `lib/panel.sh` drives fzf. Each key sources `bin/radar` in fzf's shell and prints fzf actions. A key uses the last
+  scan, so it starts only `awk`. When the rows did not change, fzf does not reload. An open panel scans again each
   2 seconds and when a hook pokes its socket.
+- The working icon spins with no process: each agent row has one field for each spinner frame, and
+  `every(0.1):change-with-nth(...)` shows the next field.
 - `lib/setup.sh` writes and checks the hook descriptor.
 
-A done agent becomes idle when you look at its pane. The check is a tmux format, so most focus changes start no
-process.
+A hook starts one `tmux` command: tmux formats read the old state, choose the new state, and add the time. A done
+agent becomes idle when you look at its pane. The check is a tmux format, so most focus changes start no process.
 
 ## Tests
 
@@ -133,5 +136,5 @@ bun run test
 
 ## Known simplifications
 
-- The panel has no spinner. The status icons do not animate.
+- The spinner shows only in the agent rows, not in the session counts or the status bar.
 - The agent detail (pane, status, and age) shows in the footer, not on a second row.

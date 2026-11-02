@@ -1,7 +1,9 @@
 # panel.sh: the radar panel, an fzf list in a tmux popup. bin/radar sources this file for these commands:
 #   panel             open the panel (RADAR_PANE: the pane under the popup; RADAR_SEARCH=1: find mode only)
-#   _reload ID CUR    write the rows for panel ID, then print the fzf actions that show them and keep CUR selected
+#   _reload ID CUR    rescan tmux and ps for panel ID, then print the fzf actions that show new rows and keep CUR
 #   _key ID KEY KIND TARGET   a key press: change the state, then print the fzf actions to do
+# fzf sources bin/radar for these (RADAR_SELF), and a key renders from the last scan ($id.tmux, $id.ps), so a key
+# starts only awk. When the rows did not change, the panel does not reload.
 #   _go KIND TARGET   go to a session, an agent, or a project folder
 # The state of a panel is a small sh file in $STATE/panels: agents, filter, sort, find, help, and zen.
 P=$STATE/panels
@@ -10,17 +12,21 @@ save() { printf 'agents=%s filter=%s sort=%s find=%s help=%s zen=%s here=%s\n' \
   "$agents" "$filter" "$sort" "$find" "$help" "$zen" "$here" > "$P/$id"; }
 
 rows() {
-  if [ "$help" = 1 ]; then
+  if [ "$help" = 1 ]; then {
     printf 'H\t-\t\t\033[38;2;169;177;214;1mkeys\033[0m\t\t\n'
     printf 'k\t-\t\t\033[38;2;125;207;255;1m%-9s\033[0m\t\033[38;2;115;122;162m%s\033[0m\t\n' \
       "j k g G" "move, first, last" "↵ l      " "go to the selection" \
       "1-9 0" "go to session" tab "show or hide the agents" "a w d i" "filter: awaiting, working, done, idle" \
       s "sort by priority or by session" / "find sessions, agents, directories" ^x "kill the selected session" \
       z "zen view" r rescan "q esc" close "?" "close this help"
-    return
+    } > "$P/$id.rows"; : > "$P/$id.mode"; printf "reload-sync(cat '%s')" "$P/$id.rows"; return
   fi
-  scan panel -v cols="${FZF_COLUMNS:-60}" -v agents="$agents" -v filter="$filter" -v sort="$sort" -v find="$find" \
-    -v here="$here" -v orderfile="$P/$id.order" -v modefile="$P/$id.mode" -v projects="$( [ "$find" = 0 ] || printf '%s' "$P/$id.dirs")"
+  ps=psin; [ "$live" = 1 ] && panes > "$P/$id.tmux"; [ "$live" = 0 ] || ps=psout
+  sel=; [ -n "$FZF_QUERY" ] || sel=$cur
+  dirs=; [ "$find" = 0 ] || dirs=$P/$id.dirs
+  view panel -v cols="${FZF_COLUMNS:-60}" -v agents="$agents" -v filter="$filter" -v sort="$sort" -v find="$find" \
+    -v here="$here" -v sel="$sel" -v $ps="$P/$id.ps" -v orderfile="$P/$id.order" -v modefile="$P/$id.mode" \
+    -v rowsfile="$P/$id.rows" -v posfile="$P/$id.pos" -v projects="$dirs" < "$P/$id.tmux"
 }
 
 # The parts of the screen that change with the mode. Each mode has three lines above the list, so rows never move.
@@ -37,22 +43,17 @@ header() {
     [ "$find" = 2 ] && hints="${hints%back}close"
   fi
   printf "$hints\n" > "$P/$id.foot"
-  printf "+transform-footer[echo {3}; cat '%s']+" "$P/$id.foot"; reload
+  printf "+transform-footer[echo {3}; read -r l < '%s'; echo \"\$l\"]+" "$P/$id.foot"; rows
 }
 
-# fzf's own --track blocks the keys while it reloads, so the panel keeps the selection itself: when the new list is
-# ready, the result event moves the pointer to the row of the same session or agent.
-reload() {
-  rows > "$P/$id.rows"
-  n=; [ -n "$cur" ] && [ -z "$FZF_QUERY" ] && n=$(awk -F '\t' -v id="$cur" 'NR > 1 && $2 == id { print NR - 1; exit }' "$P/$id.rows")
-  [ -n "$n" ] && printf 'pos(%s)+unbind(result)' "$n" > "$P/$id.pos" && printf 'rebind(result)+'
-  mode=ignore; read -r mode < "$P/$id.mode" 2>/dev/null; printf "reload-sync(cat '%s')+%s" "$P/$id.rows" "$mode"
-}
+# fzf's own --track blocks the keys while it reloads, so the panel keeps the selection itself: radar.awk writes
+# pos(N) for the row of the same session or agent, and the result event does it when the new list is ready. The
+# spinner also starts result events, so the action waits for a list with the new number of rows.
 letters='j,k,g,G,l,a,w,d,i,s,z,q,r,/'
 
 key() {  # key KEY KIND TARGET
   if [ "$1" = typed ]; then
-    [ -n "$FZF_QUERY" ] || return; printf clear-query; [ "$help" = 1 ] || return; printf +
+    [ "$find" = 0 ] && [ -n "$FZF_QUERY" ] || return; printf clear-query; [ "$help" = 1 ] || return; printf +
   fi
   if [ "$help" = 1 ] && [ "$1" != q ]; then help=0; save; header; return; fi
   case $1 in
@@ -67,10 +68,10 @@ key() {  # key KEY KIND TARGET
     s) [ "$sort" = grouped ] && sort=priority || sort=grouped; rm -f "$P/$id.order"; tmux set-option -g @radar-panel-sort "$sort" ;;
     z) [ "$zen" = on ] && zen=off || zen=on; tmux set-option -g @radar-panel-zen "$zen" ;;
     \?) if [ "$find" != 0 ]; then [ -n "$FZF_QUERY" ] && { echo 'put(?)'; return; }; fi; help=1 ;;
-    ctrl-x) [ "$2" = s ] && tmux kill-session -t "=$3" ;;
+    ctrl-x) [ "$2" = s ] && tmux kill-session -t "=$3"; live=1 ;;
     [0-9])
       if [ "$find" != 0 ] && [ -n "$FZF_QUERY" ]; then printf 'put(%s)' "$1"; return; fi
-      name=$(scan session -v to="$([ "$1" = 0 ] && echo 10 || echo "$1")" -v here=)
+      to=$1; [ "$1" = 0 ] && to=10; name=$(view session -v to="$to" -v here= < "$P/$id.tmux")
       [ -n "$name" ] && printf 'become(%s _go s %s)' "$SELF" "$(sq "$name")"; return ;;
   esac
   save
@@ -108,38 +109,43 @@ case $command in
   panel)
     command -v fzf >/dev/null || { echo 'radar: the panel needs fzf' >&2; sleep 2; exit 1; }
     { [ -d "$P" ] || mkdir -p "$P"; } && id=$$ && trap 'rm -f "$P/$id" "$P/$id".*' EXIT INT TERM
-    agents=0 filter= find=0 help=0
-    # In a popup, display-message sees the pane under the popup. The popup gives the width in FZF_COLUMNS.
-    opts=$(tmux display-message -p '#{pane_id} #{@radar-panel-sort} #{@radar-panel-zen}'); here=${RADAR_PANE:-${opts%% *}}
-    opts=${opts#* }; sort=${opts% *} zen=${opts#* }
+    agents=0 filter= find=0 help=0 live=1
+    # One tmux read for the whole open. In a popup, display-message sees the pane under the popup. The first line
+    # has 7 colors, then the pane, the sort, and the zen option.
+    panes > "$P/$id.tmux"; live=0 IFS= read -r opts < "$P/$id.tmux"
+    for i in 1 2 3 4 5 6 7; do opts=${opts#*	}; done
+    here=${RADAR_PANE:-${opts%%	*}} opts=${opts#*	}; sort=${opts%%	*} zen=${opts#*	}
     [ "$sort" = grouped ] || sort=priority; [ "$zen" = off ] || zen=on; [ "$RADAR_SEARCH" = 1 ] && find=2
     save
     # The first rows are ready before fzf starts, and the folder list for find is made in the background.
     [ -n "$FZF_COLUMNS" ] || { size=$(stty size < /dev/tty 2>/dev/null); FZF_COLUMNS=${size#* }; export FZF_COLUMNS; }
     [ "$find" = 2 ] && projects
-    header > "$P/$id.start"
+    live=2; header > "$P/$id.start"; live=0
     [ "$find" = 2 ] || projects &
     # The input line is always on screen (its ghost is the find hint), so rows never move. In browse mode the
     # letters are actions, and any other typed text is removed at once.
-    input="transform(grep -q find=0 '$P/$id' && $SELF _key $id typed)"
+    export RADAR_SELF=$SELF; run="; . '$SELF')"
+    # The working spinner: agent rows have 14 icon fields (7 to 20), and fzf shows the next one every 100 ms.
+    frame='4,5,6,7,21..' frames=$frame; for i in 8 9 10 11 12 13 14 15 16 17 18 19 20; do frames="$frames|4,5,6,$i,21.."; done
+    input="transform(set -- _key $id typed$run"
     set --; for k in a w d i s z q / tab ctrl-x esc bspace 0 1 2 3 4 5 6 7 8 9 '?'; do
-      set -- "$@" "--bind=$k:transform($SELF _key $id $k {1} {2})"
+      set -- "$@" "--bind=$k:transform(set -- _key $id $k {1} {2}$run"
     done
     [ "$find" = 2 ] && start="unbind($letters)+" || start=
     FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= SHELL=/bin/sh fzf --ansi --layout=reverse --info=hidden --no-separator --footer-border=none \
-      --delimiter='\t' --with-nth=4.. --nth=2 --tabstop=1 --header-lines=1 --pointer='▌' --marker='' \
+      --delimiter='\t' --with-nth="$frame" --nth=2 --tabstop=1 --header-lines=1 --pointer='▌' --marker='' \
       --gutter=' ' --gutter-raw=' ' --highlight-line --prompt='󰍉  ' \
       --listen="$P/$id.sock" --no-mouse < "$P/$id.rows" \
       --color='fg:#c0caf5,bg:-1,bg+:#283457,fg+:-1,hl:#ff9e64:bold,hl+:#ff9e64:bold,pointer:#7dcfff,gutter:-1,nomatch:dim' \
       --color='prompt:#7dcfff,ghost:#737aa2,query:#c0caf5,header:-1,footer:-1,scrollbar:#3b4261' \
-      --bind="start:${start}unbind(result)+transform(cat '$P/$id.start')" --bind="result:transform(cat '$P/$id.pos')" \
-      --bind="every(2):transform($SELF _reload $id {2})" \
+      --bind="start:${start}unbind(result)+transform(cat '$P/$id.start')" --bind="result:transform(read -r n l < '$P/$id.pos'; [ \"\$n\" = \"\$FZF_TOTAL_COUNT\" ] && echo \"\$l\")" \
+      --bind="every(2):transform(set -- _reload $id {2}$run" --bind="every(0.1):change-with-nth($frames)" \
       --bind='j:down,k:up,ctrl-j:down,ctrl-n:down,ctrl-k:up,ctrl-p:up,g:first,G:last,home:first,end:last' \
-      --bind="r:transform($SELF _reload $id {2}),change:best+$input,alt-space:abort,alt-a:abort,alt-s:abort,ctrl-c:abort" \
-      --bind="enter:transform($SELF _key $id enter {1} {2}),l:transform($SELF _key $id enter {1} {2})" \
-      --bind="focus:transform-footer[echo {3}; cat '$P/$id.foot']" "$@"
+      --bind="r:transform(set -- _reload $id {2}$run,change:best+$input,alt-space:abort,alt-a:abort,alt-s:abort,ctrl-c:abort" \
+      --bind="enter:transform(set -- _key $id enter {1} {2}$run,l:transform(set -- _key $id enter {1} {2}$run" \
+      --bind="focus:transform-footer[echo {3}; read -r l < '$P/$id.foot'; echo \"\$l\"]" "$@"
     ;;
-  _reload) id=$1 cur=$2; . "$P/$id" 2>/dev/null && reload ;;
-  _key) id=$1 cur=$4; shift; . "$P/$id" && key "$@" ;;
+  _reload) id=$1 cur=$2 live=1; . "$P/$id" 2>/dev/null && rows ;;
+  _key) id=$1 cur=$4 live=0; shift; . "$P/$id" && key "$@" ;;
   _go) go "$@" ;;
 esac

@@ -1,12 +1,14 @@
-# radar.awk: one scan of tmux and ps, printed as the view that `mode` asks for.
+# radar.awk: one scan of tmux (on stdin, from bin/radar) and ps, printed as the view that `mode` asks for.
 # Run with LC_ALL=C, so lengths count bytes on every awk; w() counts characters.
+# psout=FILE saves the ps lines and psin=FILE reads them again, so a panel key starts no ps.
 #   status    tmux commands that set @radar-status-text for each session
 #   list      rank, pane, session, target, label, title, row (tab separated)
 #   notify    COLOR and LINE records for bars such as SketchyBar
 #   cycle     the pane to go to (dir=next|prev|attention, here=PANE)
 #   session   the session to go to (to=next|prev|N, here=PANE)
 #   owner     the pane whose process tree holds the copilot that ran pid=PID
-#   panel     the fzf rows of the panel (cols, agents, filter, sort, find, zen, order, projects)
+#   panel     the fzf rows of the panel (cols, agents, filter, sort, find, order, projects) in rowsfile, and the
+#             fzf actions that show them and select the row of cur; nothing when the rows did not change
 function c(hex) { hex = tolower(hex); return sprintf("\033[38;2;%d;%d;%dm", h(substr(hex, 2, 2)), h(substr(hex, 4, 2)), h(substr(hex, 6, 2))) }
 function bg(hex) { return "\033[48;2" substr(c(hex), 8) }
 function h(x) { return (index("0123456789abcdef", substr(x, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr(x, 2, 1)) - 1 }
@@ -41,15 +43,13 @@ BEGIN {
   for (i = 1; i <= 5; i++) RANK[NAME[i]] = i
   LABEL["awaiting"] = "⏸ awaiting"; LABEL["working"] = "⚙ working"; LABEL["done"] = "✓ done"
   LABEL["idle"] = "✓ idle"; LABEL["unknown"] = "? unknown"
+  split("󰪞 󰪟 󰪠 󰪡 󰪢 󰪣 󰪤 󰪥 󰪤 󰪣 󰪢 󰪡 󰪠 󰪟", SPIN, " ")  # Material circle slices that fill and empty
   GLYPH["awaiting"] = "󰏦"; GLYPH["working"] = "󰝥"; GLYPH["done"] = "󰗠"; GLYPH["idle"] = "󰖔"; GLYPH["unknown"] = "󰋗"
 
   split("#f7768e #e0af68 #3fb950 #9ece6a #7dcfff #565f89 #292e42", d, " ")
   split("awaiting working done idle accent muted pill", key, " ")
 
-  n = run("tmux -u display-message -p '#{@radar-color-awaiting}\t#{@radar-color-working}\t#{@radar-color-done}\t" \
-    "#{@radar-color-idle}\t#{@radar-color-accent}\t#{@radar-color-muted}\t#{@radar-color-pill-bg}' \\; list-panes -a -F " \
-    "'#{pane_id}\t#{pane_pid}\t#{session_name}\t#{session_created}\t#{window_index}\t#{pane_index}\t#{@radar_state}\t" \
-    "#{@radar_since}\t#{@radar_done_until}\t#{window_active}\t#{pane_active}\t#{pane_tty}\t#{pane_title}' 2>/dev/null", line)
+  n = 0; while ((getline t) > 0) line[++n] = t
   split(line[1], o, "\t")
   for (i = 1; i <= 7; i++) COLOR[key[i]] = o[i] != "" ? o[i] : d[i]
   for (i = 2; i <= n; i++) {
@@ -65,7 +65,11 @@ BEGIN {
   }
   # Agents: panes with a process named copilot in their process tree. Only the hook owner search reads all
   # processes; the other modes read the processes on the pane terminals, which is faster.
-  n = run("ps -o pid=,ppid=,comm= " (mode == "owner" || ttys == "" ? "-ax" : "-t " ttys), ps)
+  if (psin != "") { n = 0; while ((getline t < psin) > 0) ps[++n] = t; close(psin) }
+  else if (mode != "session") {
+    n = run("ps -o pid=,ppid=,comm= " (mode == "owner" || ttys == "" ? "-ax" : "-t " ttys), ps)
+    if (psout != "") { for (i = 1; i <= n; i++) print ps[i] > psout; close(psout) }
+  }
   for (i = 1; i <= n; i++) {
     split(ps[i], f, " "); PARENT[f[1]] = f[2]
     comm = ps[i]; sub(/^ *[0-9]+ +[0-9]+ /, "", comm); sub(/.*\//, "", comm)
@@ -164,11 +168,11 @@ function owner(   q, cop) {
 
 # The panel: one fzf line for each row, as KIND, ID, DETAIL, then the visible PREFIX, NAME (the text that find
 # matches), and SUFFIX. fzf shows a tab as one column. Columns: name at 3, status icon at IC, age at T-3.
-function panel(   i, j, k, p, s, n, cur, list, rows, dir, name, tag, top) {
+function panel(   i, j, k, p, s, n, cur, list, rows, dir, name, tag, top, old, pos, prompt) {
   T = cols - 2; IC = T - 12; cur = SES[here]; R = "\033[0m"; B = "\033[1m"
   TEXT = "#c0caf5"; SUB = "#a9b1d6"; DETAIL = "#737aa2"; RULE = "#3b4261"; DIR = "#bb9af7"; TAG = "#545c7e"
-  if (find) print "H\t-\t\t \t \t"
-  else print "H\t-\t\t" c(DETAIL) "# \tsession · agent\t" pad(IC - 19) "status" pad(T - IC - 9) "age" R
+  if (find) out("H\t-\t\t \t \t")
+  else out("H\t-\t\t" c(DETAIL) "# \tsession · agent\t" pad(IC - 19) "status" pad(T - IC - 9) "age" R)
   while ((getline p < orderfile) > 0) KEEP[p] = ++k
   close(orderfile)
   for (i = 1; i <= na; i++) {  # priority order is frozen while the panel is open; new agents go at the end
@@ -182,30 +186,36 @@ function panel(   i, j, k, p, s, n, cur, list, rows, dir, name, tag, top) {
     name = S[s]; top = TOP[name]
     if (filter != "" && !find && !SHOW[name]) continue
     rows++; tag = name == cur ? " current" : ""; k = fit(name, IC - 5 - w(tag))
-    printf "s\t%s\t\t%s\t%s\t%s\n", name, B c(name == cur ? COLOR["accent"] : top != "" ? COLOR[top] : DETAIL) sprintf("%-2s", s) R,
-      B c(name == cur ? COLOR["accent"] : TEXT) k R, c(TAG) tag pad(IC - 4 - w(k) - w(tag)) counts(name)
+    out(sprintf("s\t%s\t\t%s\t%s\t%s", name, B c(name == cur ? COLOR["accent"] : top != "" ? COLOR[top] : DETAIL) sprintf("%-2s", s) R,
+      B c(name == cur ? COLOR["accent"] : TEXT) k R, c(TAG) tag pad(IC - 4 - w(k) - w(tag)) counts(name)))
     if (!(agents || filter != "" || find)) continue
     n = 0; for (i = 1; i <= na; i++) if (SES[A[i]] == name && (find || filter == "" || ST[A[i]] == filter)) list[++n] = A[i]
     for (i = 1; i <= n; i++) agent(list[i], i == n)
   }
-  if (!rows) print "n\t-\t\t" c(DETAIL) (filter == "" ? " no sessions" : " no agents are " filter \
-    (filter == "awaiting" ? " you" : "")) R "\t\t"
-  # The find line: the filter (icon, name, count) when one is on, else the find hint.
-  n = 0; for (i = 1; i <= na; i++) n += ST[A[i]] == filter
-  if (filter != "" && !find) printf "change-prompt(%s  %s)+change-ghost(%s  %d)", B c(COLOR[filter]) GLYPH[filter], R,
-    filter, n > modefile
-  else printf "change-prompt(%s󰍉  %s)+change-ghost(%s)", B c(COLOR["accent"]), R,
-    (find ? "" : "find ") "sessions, agents, directories" > modefile
-  close(modefile)
-  if (!find || projects == "") return
-  while ((getline dir < projects) > 0) {
+  if (!rows) out("n\t-\t\t" c(DETAIL) (filter == "" ? " no sessions" : " no agents are " filter \
+    (filter == "awaiting" ? " you" : "")) R "\t\t")
+  while (find && projects != "" && (getline dir < projects) > 0) {
     name = dir; sub(/\/$/, "", name); sub(/.*\//, "", name)
     k = name; gsub(/\./, "_", k)
     if (k in CREATED) continue
-    if (!header++) print "h\t-\t\t" B c(DIR) " directories" R "\t\t"
-    print "d\t" dir "\t\t " c(DIR) "󰉖" R "\t" c(TEXT) fit(name, T - 4) R "\t"
+    if (!header++) out("h\t-\t\t" B c(DIR) " directories" R "\t\t")
+    out("d\t" dir "\t\t " c(DIR) "󰉖" R "\t" c(TEXT) fit(name, T - 4) R "\t")
   }
+  # The find line: the filter (icon, name, count) when one is on, else the find hint.
+  n = 0; for (i = 1; i <= na; i++) n += ST[A[i]] == filter
+  if (filter != "" && !find) prompt = sprintf("change-prompt(%s  %s)+change-ghost(%s  %d)", B c(COLOR[filter]) GLYPH[filter], R,
+    filter, n)
+  else prompt = sprintf("change-prompt(%s󰍉  %s)+change-ghost(%s)", B c(COLOR["accent"]), R,
+    (find ? "" : "find ") "sessions, agents, directories")
+  OUT = OUT "\n"; while ((getline t < rowsfile) > 0) old = old t "\n"
+  close(rowsfile); getline t < modefile; close(modefile)
+  if (OUT == old && prompt == t) { print "ignore"; return }
+  printf "%s", OUT > rowsfile; close(rowsfile); print prompt > modefile; close(modefile)
+  for (i = 2; i <= NROW; i++) if (ROWID[i] == sel) { pos = i - 1; break }
+  if (pos) { print NROW - 1, "pos(" pos ")+unbind(result)" > posfile; close(posfile); printf "rebind(result)+" }
+  printf "reload-sync(cat '%s')+%s", rowsfile, prompt
 }
+function out(row,   f) { OUT = OUT (NROW ? "\n" : "") row; split(row, f, "\t"); ROWID[++NROW] = f[2] }
 function pad(n) { return n > 0 ? sprintf("%" n "s", "") : "" }
 function counts(s,   out, k, i) {  # awaiting, working, and done agents as icons, with a number when more than one
   split("awaiting working done", k, " ")
@@ -213,10 +223,13 @@ function counts(s,   out, k, i) {  # awaiting, working, and done agents as icons
   if (out == "" && (COUNT[s, "idle"] || COUNT[s, "unknown"])) out = c(COLOR["idle"]) GLYPH["idle"]
   return out R
 }
-function agent(p, last,   t, st, a, shown) {
+function agent(p, last,   t, st, a, shown, i, icons) {
   st = ST[p]; t = title(TITLE[p]); a = st ~ /awaiting|working|done/ ? age(SINCE[p]) : ""
   t = t == "-" ? "new agent" : fit(t, IC - 8)
   shown = TITLE[p] ~ /^(GitHub Copilot)?$/ ? "\033[3m" c(DETAIL) t : c(SUB) t
-  printf "a\t%s\t%s\t%s\t%s\t%s\n", p, c(DETAIL) " 󰒉 " TARGET[p] " · " st (a != "" ? " " a : "") R, c(RULE) "   " (last ? "╰─" : "├─") R,
-    shown R, pad(IC - 7 - w(t)) B c(COLOR[st]) GLYPH[st] R c(DETAIL) pad(T - IC - 4) sprintf("%3s", a) R
+  out(sprintf("a\t%s\t%s\t%s\t%s\t%s", p, c(DETAIL) " 󰒉 " TARGET[p] " · " st (a != "" ? " " a : "") R, c(RULE) "   " (last ? "╰─" : "├─") R,
+    shown R, pad(IC - 8 - w(t))))
+  # The icon is in 14 fields, one for each spinner frame, and the panel's fzf shows a different one every 100 ms.
+  for (i = 1; i <= 14; i++) icons = icons "\t" B c(COLOR[st]) (st == "working" ? SPIN[i] : GLYPH[st]) R
+  OUT = OUT icons "\t" c(DETAIL) pad(T - IC - 5) sprintf("%3s", a) R
 }
