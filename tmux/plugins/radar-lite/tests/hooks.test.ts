@@ -57,6 +57,24 @@ describe("hook transitions", () => {
   }
 });
 
+describe("radar event", () => {
+  test("any agent can drive the state machine with the public events", () => {
+    const pane = lab.agent("main");
+    const step = (event: string) => expect(lab.radar(["event", pane, event]).code).toBe(0);
+    step("work");
+    expect(lab.status(pane)).toBe("working");
+    step("ask");
+    expect(lab.status(pane)).toBe("awaiting");
+    step("work");
+    step("stop");
+    expect(lab.status(pane)).toBe("done");
+    step("end");
+    expect(lab.option("@radar_state", pane)).toBe("");
+    expect(lab.radar(["event", pane, "bogus"]).code).toBe(2);
+    lab.tmux("kill-pane", "-t", pane);
+  });
+});
+
 describe("hook input", () => {
   test("the event name can come from the JSON", () => {
     const pane = lab.agent("main");
@@ -112,6 +130,14 @@ describe("agent detection", () => {
     expect(panes).not.toContain(shell);
     lab.tmux("kill-pane", "-t", shell);
     lab.tmux("kill-pane", "-t", agent);
+  });
+
+  test("a wrapped agent (copilot under another foreground process) is found when it has a state", () => {
+    const wrapped = lab.agent("main", undefined, true);
+    expect(lab.list().map((row) => row.pane)).not.toContain(wrapped);
+    lab.hook(wrapped, "userPromptSubmitted");
+    expect(lab.status(wrapped)).toBe("working");
+    lab.tmux("kill-pane", "-t", wrapped);
   });
 
   test("rows sort by urgency, then the longest wait", () => {

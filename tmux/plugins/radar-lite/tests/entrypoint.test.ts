@@ -62,6 +62,15 @@ describe("entry point", () => {
     expect(rootKey("M-p")).toContain("display-popup");
   });
 
+  test("@radar-keys off binds no keys, but keeps the hooks and the fragment", () => {
+    lab = Lab.start();
+    lab.tmux("set-option", "-g", "@radar-keys", "off");
+    lab.load();
+    for (const key of ["M-Space", "M-a", "M->", "M-1"]) expect(rootKey(key)).toBe("");
+    expect(lab.tryTmux("show-hooks", "-g")).toContain("after-select-pane[90]");
+    expect(lab.option("status-right")).toContain("#{@radar-status-text}");
+  });
+
   test("sets the focus and session hooks at index 90", () => {
     lab = Lab.start();
     lab.load();

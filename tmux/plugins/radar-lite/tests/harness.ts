@@ -1,8 +1,26 @@
 // Black-box test lab: a private tmux server, a private HOME, and a fake `copilot` process.
 // RADAR_IMPL=rust runs the same tests against the Rust reference version.
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+/**
+ * A copy of sleep with the file name `copilot`. tmux names a pane's foreground command from the executable file,
+ * so a symlink to /bin/sleep shows as `sleep`. macOS kills a copied system binary, so the copy is signed again.
+ */
+let fake = "";
+function fakeCopilot(): string {
+  if (fake) return fake;
+  const dir = join(tmpdir(), "radar-lite-fake");
+  fake = join(dir, "copilot");
+  if (!existsSync(fake)) {
+    mkdirSync(dir, { recursive: true });
+    copyFileSync("/bin/sleep", `${fake}.tmp`);
+    Bun.spawnSync(["codesign", "--force", "-s", "-", `${fake}.tmp`]);
+    Bun.spawnSync(["mv", `${fake}.tmp`, fake]);
+  }
+  return fake;
+}
 
 export const IMPL = process.env.RADAR_IMPL === "rust" ? "rust" : "lite";
 export const PLUGIN = resolve(import.meta.dir, IMPL === "rust" ? "../../radar" : "..");
@@ -56,7 +74,7 @@ export class Lab {
     for (const path of [this.bin, home, join(home, "code")]) mkdirSync(path, { recursive: true });
     writeFileSync(join(this.bin, "tmux"), `#!/bin/sh\nexec "${REAL_TMUX}" -L "${this.server}" "$@"\n`);
     chmodSync(join(this.bin, "tmux"), 0o755);
-    symlinkSync("/bin/sleep", join(this.bin, "copilot"));
+    symlinkSync(fakeCopilot(), join(this.bin, "copilot"));
     this.env = {
       PATH: `${this.bin}:${process.env.PATH}`,
       HOME: home,
@@ -116,13 +134,22 @@ export class Lab {
     return this.tmux("display-message", "-p", "-t", `=${name}:`, "#{pane_id}");
   }
 
-  /** Opens a window in `session` with a pane that runs a process named `copilot`. */
-  agent(session: string, title?: string): string {
-    const pane = this.tmux("new-window", "-d", "-t", `=${session}:`, "-P", "-F", "#{pane_id}", `${this.bin}/copilot 86400; true`);
+  /**
+   * Opens a window in `session` with a pane that runs a process named `copilot` in the foreground, as an
+   * interactive shell does. `wrapped` puts a shell in the foreground and copilot under it, as a wrapper does.
+   */
+  agent(session: string, title?: string, wrapped = false): string {
+    const command = wrapped ? `${this.bin}/copilot 86400; true` : `exec ${this.bin}/copilot 86400`;
+    const pane = this.tmux("new-window", "-d", "-t", `=${session}:`, "-P", "-F", "#{pane_id}", command);
     const pid = this.tmux("display-message", "-p", "-t", pane, "#{pane_pid}");
     for (let tries = 0; tries < 200; tries++) {
-      const ps = Bun.spawnSync(["ps", "-axo", "ppid=,comm="]).stdout.toString();
-      if (ps.split("\n").some((line) => line.trim().startsWith(`${pid} `) && line.endsWith("/copilot"))) break;
+      const ps = Bun.spawnSync(["ps", "-axo", "pid=,ppid=,comm="]).stdout.toString();
+      const running = ps.split("\n").some((line) => {
+        const [self, parent] = line.trim().split(/\s+/);
+        return (self === pid || parent === pid) && line.endsWith("/copilot");
+      });
+      const foreground = this.tmux("display-message", "-p", "-t", pane, "#{pane_current_command}");
+      if (running && (foreground === "copilot") !== wrapped) break;
       Bun.sleepSync(10);
     }
     if (title) this.tmux("select-pane", "-t", pane, "-T", `${title} - GitHub Copilot`);
