@@ -222,7 +222,7 @@ for badge in done awaiting; do
   sketchybar --add item "agent.$badge" right \
       --set "agent.$badge" \
           drawing=off \
-          icon="\uec1e" \
+          icon="" \
           icon.font="$FONT:Bold:$AGENT_ICON_SIZE" \
           icon.padding_left=8 \
           icon.padding_right=6 \
