@@ -128,15 +128,14 @@ describe("notifications", () => {
     expect(lab.radar(["notifications"]).out.trim()).toBe(`COLOR\t${COLORS.accent}`);
   });
 
-  test("done shows in notifications only for the TTL", async () => {
+  test("done stays in notifications until the pane is acked, as in the status bar", async () => {
     lab = Lab.start(["main"]);
     const pane = lab.agent("main");
     lab.hook(pane, "userPromptSubmitted");
-    lab.tmux("set-option", "-g", "@radar-done-ttl", "2");
-    lab.hook(pane, "agentStop", {}, { RADAR_DONE_TTL: "2" });
+    lab.hook(pane, "agentStop");
+    await Bun.sleep(4000);
     expect(lab.radar(["notifications"]).out).toContain("LINE\tmain\tdone");
-    await Bun.sleep(3100);
+    lab.radar(["ack", pane]);
     expect(lab.radar(["notifications"]).out.trim()).toBe(`COLOR\t${COLORS.accent}`);
-    expect(lab.status(pane)).toBe("done");
   });
 });

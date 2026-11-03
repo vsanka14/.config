@@ -6,15 +6,14 @@
 #
 # Input on stdin (from panes() in bin/radar):
 #   line 1   the theme colors in theme.conf order, the agent commands, then fields for the caller
-#   line 2+  one pane: id, pid, session, created, window, index, state, since, done_until,
-#            window_active, pane_active, tty, current command, title
+#   line 2+  one pane: id, pid, session, created, window, index, state, since, window_active,
+#            pane_active, tty, current command, title
 # Variables (-v):
 #   theme            the path of theme.conf, for the default colors
 #   agent_commands   the default agent process names, from the adapter (@radar-agent-commands replaces it)
 #   title_noise      the text that the agent adds to the pane title, from the adapter
 #   processes        none: no ps (the views that need no agents)
 #   ps               the command that lists the processes (the tests give a fixed list)
-#   expire_done      1: a done agent after its TTL (@radar_done_until) counts as idle
 #   now              the time in epoch seconds (the tests set it)
 #
 # The model, for the views:
@@ -78,9 +77,8 @@ function read_panes(   line, head, field, names, i, p, tty) {
     INDEX[p] = field[6]
     TARGET[p] = field[3] ":" field[5] "." field[6]
     TITLE[p] = line  # the title is the last field, and it can hold tabs
-    for (i = 1; i < 14; i++) sub(/^[^\t]*\t/, "", TITLE[p])
-    STATE[p] = field[7] == "" ? "idle" : !(field[7] in RANK) ? "unknown" : \
-      expire_done && field[7] == "done" && field[9] + 0 <= now ? "idle" : field[7]
+    for (i = 1; i < 13; i++) sub(/^[^\t]*\t/, "", TITLE[p])
+    STATE[p] = field[7] == "" ? "idle" : !(field[7] in RANK) ? "unknown" : field[7]
     SINCE[p] = field[8] + 0
     if (!(field[3] in CREATED)) {
       SESSIONS[++session_count] = field[3]
@@ -88,9 +86,9 @@ function read_panes(   line, head, field, names, i, p, tty) {
     }
     # tmux knows the foreground command of each pane, and that costs no process. A pane with an agent state but
     # another foreground command (a wrapper, or an agent that stopped) goes to ps.
-    tty = field[12]
+    tty = field[11]
     sub(/^\/dev\//, "", tty)
-    if (field[13] in AGENT_COMMAND) IS_AGENT[p] = 1
+    if (field[12] in AGENT_COMMAND) IS_AGENT[p] = 1
     else if (field[7] != "" && tty != "" && !(tty in TTY)) {
       TTY[tty] = 1
       ttys = ttys (ttys == "" ? "" : ",") tty

@@ -35,29 +35,18 @@ consumer:
   reuses the tmux pill/radar scan and priority folding, emitting one `LINE` per
   session). Do **not** reimplement the pane scan in the plugin — extend
   `notifications` instead so the bar and tmux stay in lockstep.
-- **Label**: a compact, count-based summary of the notable sessions rather than a
-  list of names, so it never overflows the bar regardless of how many agents are
-  tracked: `⏸ N awaiting` (awaiting only), `✓ M done` (done only), or
-  `⏸ N awaiting  ✓ M done` (both, awaiting first). The plugin counts the engine's
-  `LINE` records; the `label.max_chars` in `sketchybarrc` is just a safety net the
-  counts stay well under.
-- **Item contract**: `agent` is hidden (`drawing=off`) unless there is a
-  **notable** agent (awaiting or done). Idle/working-only agents draw nothing, so
-  the icon only appears when it needs attention. `plugins/agent.sh` is its single
-  owner.
-- **Transient vs blocking** is derived from state, not a trigger flag:
-  - a completion ("done") shows a **transient** green label; in the notify view
-    `effective_status` drops the completion once `flash.kind=done` passes its
-    done TTL. Nothing re-fires the on-change command at that expiry, so the
-    `agent` item relies on its short `update_freq` poll (re-deriving from
-    `notifications`) to clear the label promptly, matching the tmux pill's own
-    poll cadence;
-  - an awaiting-permission agent shows a **blocking** red label with a red-tinted
-    item background, and it persists until the agent leaves the awaiting state.
-- **Colours** mirror the tmux mapping: awaiting `#f7768e`, done `#3fb950`,
-  other `#7dcfff`. Awaiting outranks done for the icon colour, label colour, and
-  background tint. Idle/working-only agents are not notable, so the item is
-  hidden for them.
+- **Badges**: the `agent` item shows only the icon. Each kind that needs attention has its own badge item, with
+  its own colour, so the kinds never merge into one colour: `agent.awaiting` shows `⏸ N awaiting` (red) and
+  `agent.done` shows `✓ M done` (green). The plugin counts the engine's `LINE` records.
+- **Item contract**: the items are hidden (`drawing=off`) unless there is a **notable** agent (awaiting or done).
+  Idle/working-only agents draw nothing. A badge is hidden when its count is 0. `plugins/agent.sh` is the single
+  owner of all three items.
+- **Persistence** is the same as the tmux status bar: an awaiting badge stays until the agent leaves the awaiting
+  state, and a done badge stays until you look at the pane (Radar's focus hook acks it and runs the on-change
+  command). The short `update_freq` poll re-derives from `notifications`, for changes that run no on-change
+  command (process exit, pane close).
+- **Colours** mirror the tmux mapping: awaiting `#f7768e`, done `#3fb950`, other `#7dcfff`. The icon takes the
+  colour of the most urgent kind (awaiting outranks done). Each badge keeps its own colour.
 
 If the `agent_notify` contract changes, update Radar's `notifications`
 API, the `@radar-on-change` setting, and `plugins/agent.sh`.

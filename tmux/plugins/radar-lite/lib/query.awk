@@ -1,6 +1,6 @@
 # query.awk: the views that answer a question. bin/radar sets mode:
 #   list      one agent on each line: rank, pane, session, target, label, title, row (tab separated)
-#   notify    COLOR and LINE records for bars such as SketchyBar (run with expire_done=1)
+#   notify    COLOR and LINE records for bars such as SketchyBar
 #   cycle     the pane to go to: dir=next|prev|attention, here=PANE
 #   session   the session to go to: to=next|prev|N, here=PANE
 

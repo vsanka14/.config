@@ -11,7 +11,6 @@ describe("entry point", () => {
     lab = Lab.start();
     lab.load();
     expect(lab.option("@radar-status")).toBe("on");
-    expect(lab.option("@radar-done-ttl")).toBe("3");
     expect(lab.option("@radar-color-awaiting")).toBe("#f7768e");
     expect(lab.option("@radar-color-accent")).toBe("#7dcfff");
   });

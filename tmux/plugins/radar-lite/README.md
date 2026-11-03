@@ -94,7 +94,6 @@ Set these in `~/.tmux.conf` before the plugin loads.
 | `@radar-projects-zoxide`     | `on`          | Put the folders that zoxide knows first                  |
 | `@radar-projects-command`    | (empty)       | A command that prints the project folders, one each line |
 | `@radar-new-session`         | `tmux new...` | The command that makes a session. `$1` name, `$2` folder |
-| `@radar-done-ttl`            | `3`           | Seconds that a new done status counts as a notification  |
 | `@radar-on-change`           | (empty)       | A shell command to run when the agent status changes     |
 | `@radar-status`              | `on`          | Add the fragment to `status-right`                       |
 | `@radar-session-jump-prefix` | `M-`          | The prefix for the session digit keys                    |

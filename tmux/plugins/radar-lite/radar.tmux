@@ -18,7 +18,6 @@ bind_root() {  # tmux reads a trailing ';' as a command separator, so escape it
 }
 
 default @radar-status on
-default @radar-done-ttl 3
 while read -r name color; do
   case $name in '' | '#'*) continue ;; esac
   default "@radar-color-$name" "$color"

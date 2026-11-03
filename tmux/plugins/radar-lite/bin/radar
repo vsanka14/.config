@@ -2,7 +2,7 @@
 # radar: agent status and sessions for tmux. No daemon: each command reads tmux and ps, acts, and exits.
 #
 # The modules (lib/):
-#   state.sh          the agent state machine; the only writer of @radar_state, @radar_since, @radar_done_until
+#   state.sh          the agent state machine; the only writer of @radar_state and @radar_since
 #   agents/NAME.sh    an adapter: it changes the hook events of one agent CLI into state events
 #   model.awk         one scan of tmux and ps: sessions, agents, states, colors
 #   status.awk        the status view: tmux options for the status bar
@@ -31,7 +31,7 @@ while read -r name default; do
 done < "$LIB/theme.conf"
 HEAD="$HEAD#{@radar-agent-commands}"
 ROW='#{pane_id}	#{pane_pid}	#{session_name}	#{session_created}	#{window_index}	#{pane_index}	#{@radar_state}'
-ROW="$ROW	#{@radar_since}	#{@radar_done_until}	#{window_active}	#{pane_active}	#{pane_tty}	#{pane_current_command}	#{pane_title}"
+ROW="$ROW	#{@radar_since}	#{window_active}	#{pane_active}	#{pane_tty}	#{pane_current_command}	#{pane_title}"
 
 panes() {  # panes [EXTRA]: EXTRA is a tab-separated list of formats for the end of the first line
   tmux -u display-message -p "$HEAD${1:+	$1}" \; list-panes -a -F "$ROW" 2>/dev/null
@@ -84,7 +84,7 @@ case $command in
       *) usage 'event PANE start|work|ask|stop|error|end' ;;
     esac ;;
   list) scan list ;;
-  notifications) scan notify -v expire_done=1 ;;
+  notifications) scan notify ;;
   cycle)
     case $1 in attention | next | prev) ;; *) usage 'cycle attention|next|prev PANE' ;; esac
     pane=$(scan cycle -v dir="$1" -v here="${2:-$TMUX_PANE}")

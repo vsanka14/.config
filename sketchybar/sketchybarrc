@@ -210,32 +210,35 @@ sketchybar --add bracket clock_container "${STATUS_MEMBERS[@]}" \
         background.height=24 \
         background.drawing=on
 
-# Copilot agent status (right side, left of the clock cluster). Persistent only
-# while at least one agent is tracked. A completion shows a transient green label
-# next to the icon; an awaiting-permission agent shows a blocking red label with
-# a red-tinted background. The plugin owns visibility, colour, and label text.
-# `agent_notify` pushes hook-driven transitions, but some changes reach the
-# engine without an on-change push (done-flash TTL expiry, process exit/pane
-# close, coalesced refreshes). A short `update_freq` re-derives from
-# `notifications` so this item self-heals on roughly the same 2-5s cadence as
-# the tmux status pill instead of lingering until the next incidental push.
-# The label is a count-based summary ("⏸ N awaiting  ✓ M done"), so the plugin
-# self-limits width via counts rather than listing names; `label.max_chars`
-# below is only a safety net that the counts stay well under.
+# Copilot agent status (right side, left of the clock cluster): the agent icon, then one badge for each kind that
+# needs attention, each in its own color: "⏸ N awaiting" (red) and "✓ M done" (green). An awaiting or done agent
+# stays until it leaves that state (a done agent stays until you look at its pane), the same as the tmux status bar.
+# The items are hidden when no agent needs attention. plugins/agent.sh owns all three items.
+# `agent_notify` pushes hook-driven transitions, but some changes reach the engine without an on-change push
+# (process exit, pane close). The short `update_freq` re-derives from `notifications` so the items self-heal.
+# Right items are placed right to left, so the badges are added first and show to the right of the icon.
 # Icon and label sizes come from the display profile (AGENT_*_SIZE).
+for badge in done awaiting; do
+  sketchybar --add item "agent.$badge" right \
+      --set "agent.$badge" \
+          drawing=off \
+          icon.drawing=off \
+          label.font="$FONT:Medium:$AGENT_LABEL_SIZE" \
+          label.padding_left=8 \
+          label.padding_right=8 \
+          background.corner_radius=6 \
+          background.height=24 \
+          background.drawing=on
+done
 sketchybar --add item agent right \
     --set agent \
         drawing=off \
-        icon="" \
+        icon="" \
         icon.font="$FONT:Bold:$AGENT_ICON_SIZE" \
         icon.color=$ACCENT_CYAN \
         icon.padding_left=8 \
-        icon.padding_right=6 \
+        icon.padding_right=8 \
         label.drawing=off \
-        label.font="$FONT:Medium:$AGENT_LABEL_SIZE" \
-        label.max_chars=42 \
-        label.padding_left=2 \
-        label.padding_right=10 \
         background.color=$CONTAINER_BG_COLOR \
         background.corner_radius=6 \
         background.height=24 \

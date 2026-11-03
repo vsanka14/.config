@@ -1,24 +1,13 @@
 #!/bin/bash
 
-# Single owner of the `agent` menu-bar item. Renders Copilot agent status inline
-# as a count-based summary next to the agent icon (no popup):
-#   - a completion ("done") shows a transient green count that clears itself when
-#     the underlying Radar done flash expires;
-#   - awaiting-permission agents show a blocking red count (with a red-tinted
-#     item background) that persists until they move on.
-# The label collapses the notable sessions into per-kind counts rather than
-# listing names, so it stays compact and never overflows the bar no matter how
-# many agents are tracked:
-#   - awaiting only:     "⏸ N awaiting"
-#   - done only:         "✓ M done"
-#   - awaiting + done:   "⏸ N awaiting  ✓ M done"
-# The item is hidden entirely unless there is a notable agent (awaiting or done);
-# idle/working-only agents draw nothing, so the icon only appears when it needs
-# attention.
-# Radar invokes the configured `@radar-on-change` command on real
-# transitions. The notable set + colour are re-derived from its `notifications`
-# API (one LINE per session), so this plugin never duplicates pane-scan logic; it
-# only counts the lines the engine already emits.
+# Single owner of the `agent` menu-bar items: the `agent` icon and one badge for each kind that needs attention.
+#   - `agent.awaiting`: "⏸ N awaiting", red, on a red tint.
+#   - `agent.done`:     "✓ M done", green, on a green tint.
+# Each badge has its own color, so an awaiting and a done agent never merge into one color. A badge stays until its
+# agents leave that state: a done agent stays until you look at its pane, the same as the tmux status bar. The
+# items are hidden when no agent is awaiting or done.
+# Radar runs `@radar-on-change` on real transitions. The counts and the icon color come from its `notifications`
+# API (one LINE per session), so this plugin never duplicates the pane scan.
 #
 # Bash 3.2 (macOS) safe: indexed arrays only, no associative arrays / mapfile.
 
@@ -29,10 +18,9 @@ ENGINE=${RADAR_BIN:-$HOME/.config/tmux/plugins/radar-lite/bin/radar}
 COLOR_AWAITING=0xfff7768e
 COLOR_DONE=0xff3fb950
 COLOR_OTHER=0xff7dcfff
-COLOR_MUTED=0xff636da6
-# Item background: neutral by default, red-tinted while blocking (awaiting).
-BG_NEUTRAL=0x991e2030
-BG_BLOCKING=0x66f7768e
+# Badge backgrounds: a tint of the badge color.
+BG_AWAITING=0x33f7768e
+BG_DONE=0x333fb950
 
 # `#rrggbb` (engine output) -> `0xffrrggbb` (SketchyBar).
 hex_to_color() {
@@ -44,7 +32,8 @@ hex_to_color() {
 }
 
 hide_item() {
-  sketchybar --set "$ITEM" drawing=off label.drawing=off >/dev/null 2>&1
+  sketchybar --set "$ITEM" drawing=off --set "$ITEM.awaiting" drawing=off \
+    --set "$ITEM.done" drawing=off >/dev/null 2>&1
 }
 
 [ -x "$ENGINE" ] || { hide_item; exit 0; }
@@ -88,33 +77,24 @@ EOF
 
 icon_color=$(hex_to_color "${color:-#7dcfff}")
 
-# Collapse the notable sessions into per-kind counts. Blocking (awaiting)
-# outranks transient (done) for both colour and background; when both are
-# present the label shows awaiting first, then done. No notable sessions
-# (idle/working-only agents) => hide the item entirely so the icon only appears
-# when it needs attention (an awaiting-permission or freshly-completed agent).
-label_color=$COLOR_MUTED
-bg_color=$BG_NEUTRAL
-label=
-if [ "$awaiting_count" -gt 0 ]; then
-  label_color=$COLOR_AWAITING
-  bg_color=$BG_BLOCKING
-  label="⏸ $awaiting_count awaiting"
-  [ "$done_count" -gt 0 ] && label="$label  ✓ $done_count done"
-elif [ "$done_count" -gt 0 ]; then
-  label_color=$COLOR_DONE
-  label="✓ $done_count done"
-else
+if [ "$awaiting_count" -eq 0 ] && [ "$done_count" -eq 0 ]; then
   hide_item
   exit 0
 fi
 
-sketchybar --set "$ITEM" \
-  drawing=on \
-  "icon.color=$icon_color" \
-  "background.color=$bg_color" \
-  label.drawing=on \
-  "label=$label" \
-  "label.color=$label_color" >/dev/null 2>&1
+# badge KIND COUNT LABEL COLOR BACKGROUND: the sketchybar arguments that show the badge, or hide it when COUNT is 0.
+badge() {
+  if [ "$2" -gt 0 ]; then
+    args+=(--set "$ITEM.$1" drawing=on "label=$3" "label.color=$4" "background.color=$5")
+  else
+    args+=(--set "$ITEM.$1" drawing=off)
+  fi
+}
+
+args=()
+badge awaiting "$awaiting_count" "⏸ $awaiting_count awaiting" "$COLOR_AWAITING" "$BG_AWAITING"
+badge done "$done_count" "✓ $done_count done" "$COLOR_DONE" "$BG_DONE"
+
+sketchybar --set "$ITEM" drawing=on "icon.color=$icon_color" "${args[@]}" >/dev/null 2>&1
 
 exit 0
