@@ -78,7 +78,11 @@ Panel keys:
 | `C-x`               | Kill the selected session                    |
 | `r`                 | Refresh                                      |
 | `?`                 | Help                                         |
-| `Esc` or `q`        | Close find, or close the panel               |
+| `Esc`               | Back: find, filter, `v` view; else close     |
+| `q`                 | Close the panel                              |
+
+The top line of the panel shows the view and its count: sessions, and agents after `Tab`, or agents in the `v` view.
+When a filter is on, it shows the filter and its count. `/` changes it into the find input.
 
 Press `v` to show only the agents of all sessions: each row has the agent title, status, and age. Radar Lite
 remembers the view until tmux stops.

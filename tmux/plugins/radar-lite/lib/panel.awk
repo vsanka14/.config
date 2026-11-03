@@ -37,12 +37,9 @@ function write_fzf_options(   frames, f, fields) {
   close(fzfopts)
 }
 
-# The header line is a rule, or a space in zen mode, so the rows never move. The footer shows the key hints, or
-# nothing in zen mode. It changes only with the mode, so moving the selection starts no process and never resizes the
-# list.
-function header(   rule, n, key, word, hints) {
-  for (n = cols - 2; n > 0 && zen != "on"; n--) rule = rule "─"
-  printf "change-header(%s%s%s)", color(COLOR["rule"]), (rule == "" ? " " : rule), RESET
+# The footer shows the key hints, or nothing in zen mode. It changes only with the mode, so moving the selection
+# starts no process and never resizes the list.
+function header(   key, word, hints) {
   key = BOLD color(COLOR["accent"])
   word = RESET color(COLOR["detail"])
   if (zen == "on") hints = ""
@@ -50,15 +47,15 @@ function header(   rule, n, key, word, hints) {
     key "a/w/d/i" word " filter  " key "?" word " help" (sort == "grouped" ? "    grouped" : "") RESET
   else hints = " " key "↵" word " go  " key "^j ^k" word " move  " key "tab" word " agents  " key "esc" word \
     (find == 2 ? " close" : " back") RESET
-  printf "+change-footer~%s~+", hints
+  printf "change-footer~%s~+", hints
 }
 
 function help_rows(   keys, i, n) {
   n = split("j k g G|move, first, last|↵ l|go to the selection|1-9 0|go to session|" \
     "tab|show or hide the agents|v|sessions or agents view|a w d i|filter: awaiting, working, done, idle|" \
     "s|sort by priority or by session|/|find sessions, agents, directories|^x|kill the selected session|" \
-    "z|zen view|r|rescan|q esc|close|?|close this help", keys, "|")
-  printf "H\t-\t%s%skeys%s\t\t\n", BOLD, color(COLOR["subtext"]), RESET > rowsfile
+    "z|zen view|r|rescan|esc|back: find, filter, view; or close|q|close|?|close this help", keys, "|")
+  printf "%sH\t-\t%s%skeys%s\t\t\n", rule_row(), BOLD, color(COLOR["subtext"]), RESET > rowsfile
   for (i = 1; i < n; i += 2)
     printf "k\t-\t%s%s%-9s%s\t%s%s%s\t\n", BOLD, color(COLOR["accent"]), keys[i], RESET,
       color(COLOR["detail"]), keys[i + 1], RESET > rowsfile
@@ -73,6 +70,7 @@ function rows(   current, i, number, name, list, count, folder, key, previous, p
   EDGE = cols - 2
   ICONS = EDGE - 12
   current = SESSION[here]
+  OUT = rule_row()
   if (find) add_row("H\t-\t \t \t")
   else add_row("H\t-\t" color(COLOR["detail"]) (flat ? " \tagent\t" spaces(ICONS - 8) : \
     "# \tsession · agent\t" spaces(ICONS - 19)) "status" \
@@ -181,14 +179,28 @@ function agent_row(p, last,   state, title, shown, since, f, room) {
   OUT = OUT "\t" color(COLOR["detail"]) spaces(EDGE - ICONS - 7) sprintf("%3s", since) RESET
 }
 
-# The find line: the filter (icon, name, and count) when one is on, else the find hint.
-function find_line(   i, count) {
-  for (i = 1; i <= agent_count; i++) count += STATE[AGENTS[i]] == filter
-  if (filter != "" && !find)
-    return sprintf("change-prompt(%s  %s)+change-ghost(%s  %d)", BOLD color(COLOR[filter]) GLYPH[filter], RESET,
-      filter, count)
-  return sprintf("change-prompt(%s󰍉  %s)+change-ghost(%s)", BOLD color(COLOR["accent"]), RESET,
-    (find ? "" : "find ") "sessions, agents, directories")
+# The first header row: a rule, or a space in zen mode.
+function rule_row(   n, rule) {
+  for (n = cols - 2; n > 0 && zen != "on"; n--) rule = rule "─"
+  return "H\t-\t" color(COLOR["rule"]) (rule == "" ? " " : rule) RESET "\t\t\n"
+}
+
+# The top line has one height in all modes, so the rows never move. Find shows the input. Browse hides it and shows
+# pills: the view (and the agents after tab), or the filter.
+function find_line(   i, count, top) {
+  if (find) return sprintf("show-input+change-header()+change-prompt( %s󰍉  %s)+change-ghost(%s)",
+    BOLD color(COLOR["accent"]), RESET, "sessions, agents, directories")
+  if (filter != "") {
+    for (i = 1; i <= agent_count; i++) count += STATE[AGENTS[i]] == filter
+    top = pill(color(COLOR[filter]), status_icon(filter, 4), count, filter)
+  } else if (flat) top = pill(color(COLOR["accent"]), "󰚩", agent_count, "agents")
+  else top = pill(color(COLOR["accent"]), "󰆍", session_count, "sessions") (agents ? color(COLOR["rule"]) "  │  " \
+    pill(color(COLOR["accent"]), "󰚩", agent_count, "agents") : "")
+  return "hide-input+change-header(" top ")"
+}
+
+function pill(tint, icon, count, word) {
+  return tint icon " " BOLD count + 0 RESET color(COLOR["detail"]) " " word RESET
 }
 
 function add_row(row,   field) {

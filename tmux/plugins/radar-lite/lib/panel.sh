@@ -33,12 +33,6 @@ draw() {  # draw [awk -v assignments]: live=1 reads tmux again, live=0 uses the 
 }
 
 key() {  # key KEY KIND TARGET
-  if [ "$1" = typed ]; then  # text typed in browse mode: remove it
-    [ "$find" = 0 ] && [ -n "$FZF_QUERY" ] || return
-    printf clear-query
-    [ "$help" = 1 ] || return
-    printf +
-  fi
   if [ "$help" = 1 ] && [ "$1" != q ]; then
     help=0
     save
@@ -52,6 +46,15 @@ key() {  # key KEY KIND TARGET
         find=0
         save
         printf 'clear-query+rebind(%s)+' "$LETTERS"
+        draw
+      elif [ -n "$filter" ]; then
+        filter=
+        save
+        draw
+      elif [ "$flat" = 1 ]; then
+        flat=0
+        tmux set -g @radar-panel-view sessions
+        save
         draw
       else
         echo abort
@@ -133,14 +136,14 @@ open() {
   # Apply pos() only after fzf loads the new row count.
   FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= SHELL=/bin/sh fzf --ansi --layout=reverse --info=hidden \
     --no-separator --footer-border=none --delimiter='\t' --with-nth="$layout" --nth=2 --tabstop=1 \
-    --header-lines=1 --pointer='▌' --marker='' --gutter=' ' --gutter-raw=' ' --highlight-line --prompt='󰍉  ' \
+    --header-lines=2 --no-input --pointer='▌' --marker='' --gutter=' ' --gutter-raw=' ' --highlight-line --prompt=' 󰍉  ' \
     --listen="$P/$id.sock" --no-mouse --color="$colors" < "$P/$id.rows" \
     --bind="start:unbind(result)+$start" \
     --bind="result:transform(read -r n l < '$P/$id.pos'; [ \"\$n\" = \"\$FZF_TOTAL_COUNT\" ] && echo \"\$l\")" \
     --bind="every(2):transform(set -- _reload $id {2}$run" --bind="every(0.25):change-with-nth($frames)" \
     --bind='j:down,k:up,ctrl-j:down,ctrl-n:down,ctrl-k:up,ctrl-p:up,g:first,G:last,home:first,end:last' \
     --bind="r:transform(set -- _reload $id {2}$run" \
-    --bind="change:best+transform(set -- _key $id typed$run" \
+    --bind=change:best \
     --bind='alt-space:abort,alt-a:abort,alt-s:abort,ctrl-c:abort' \
     --bind="enter:transform(set -- _key $id enter {1} {2}$run,l:transform(set -- _key $id enter {1} {2}$run" "$@"
 }

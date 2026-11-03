@@ -41,12 +41,12 @@ describe("panel", () => {
     expect(lab.option("@radar-panel-zen")).toBe("off");
   });
 
-  test("? shows the help, any key closes it, and q and Esc close the panel", async () => {
+  test("? shows the help, a panel key closes it, and q and Esc close the panel", async () => {
     lab = Lab.start(["main"]);
     let panel = await open("main");
     panel.keys("?");
     await panel.see("close this help");
-    panel.keys("x");
+    panel.keys("Escape");
     await panel.gone("close this help");
     panel.keys("q");
     await panel.closed();
@@ -109,7 +109,7 @@ describe("panel", () => {
     await panel.gone("other");
   });
 
-  test("Tab shows the agents; a filter with no match shows a note", async () => {
+  test("Tab shows the agents; a filter with no match shows a note; Esc clears the filter, then closes", async () => {
     lab = Lab.start(["main"]);
     const agent = lab.agent("main", "Fix the sidebar");
     lab.hook(agent, "preToolUse", { toolName: "ask_user" });
@@ -121,6 +121,12 @@ describe("panel", () => {
     await panel.see("no agents are working");
     panel.keys("w");
     await panel.see("Fix the sidebar");
+    panel.keys("i");
+    await panel.see("no agents are idle");
+    panel.keys("Escape");
+    await panel.see("╰─ Fix the sidebar");
+    panel.keys("Escape");
+    await panel.closed();
   });
 
   test("v shows the agents of all sessions with their status and age, and remembers the view", async () => {
@@ -146,6 +152,25 @@ describe("panel", () => {
     await waitFor(() => lab.here() === other, "client on the agent pane");
   });
 
+  test("Esc in the agents view clears the filter, then goes back to sessions, then closes", async () => {
+    lab = Lab.start(["main", "other"]);
+    lab.agent("main", "Main task");
+    lab.hook(lab.agent("other", "Other task"), "userPromptSubmitted");
+    const panel = await open("main");
+    panel.keys("v");
+    await panel.see(/agent +status +age/);
+    panel.keys("w");
+    await panel.gone("Main task");
+    panel.keys("Escape");
+    await panel.see("Main task");
+    await panel.see(/agent +status +age/);
+    panel.keys("Escape");
+    await panel.see("session · agent");
+    expect(lab.option("@radar-panel-view")).toBe("sessions");
+    panel.keys("Escape");
+    await panel.closed();
+  });
+
   test("the selection stays on its row when Tab adds rows above it", async () => {
     lab = Lab.start(["main", "other"]);
     lab.hook(lab.agent("main", "Busy task"), "userPromptSubmitted");
@@ -162,7 +187,7 @@ describe("panel", () => {
     const agent = lab.agent("main", "Busy task");
     const panel = await open("main");
     panel.keys("/");
-    await panel.gone("find sessions");
+    await panel.see("sessions, agents, directories");
     for (const word of ["abc", "def", "ghi", "jkl"]) {
       lab.tmux("send-keys", "-t", panel.pane, "-l", word);
       lab.hook(agent, "userPromptSubmitted");
