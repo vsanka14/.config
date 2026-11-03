@@ -115,6 +115,8 @@ The assumptions:
 - The agent CLI has hooks. A hook tells radar when the agent starts, works, asks, stops, or ends.
 - You want to see the agent that needs you first: awaiting, then done, then working, then idle.
 - A done agent stays done until you look at its pane.
+  When the agent stops in the pane that you look at, it goes to idle and does not notify you. This needs
+  `set -s focus-events on`, and the terminal must have focus: in another app, you get done.
 - A session is a project. A session number is its place in creation order.
 
 The data (tmux options, for your own formats):

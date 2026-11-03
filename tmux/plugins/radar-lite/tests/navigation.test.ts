@@ -97,6 +97,21 @@ describe("ack", () => {
     await waitFor(() => !lab.statusText("a-main").includes("#3fb950"), "the status bar after the ack");
   });
 
+  test("an agent that stops in the pane you look at goes to idle, not done", async () => {
+    lab = Lab.start(["a-main", "b-web"]);
+    const seen = lab.agent("a-main");
+    const away = lab.agent("b-web");
+    lab.tmux("set-option", "-s", "focus-events", "on");
+    await lab.attach("a-main");
+    lab.tmux("select-window", "-t", seen);
+    for (const pane of [seen, away]) {
+      lab.hook(pane, "userPromptSubmitted");
+      lab.hook(pane, "agentStop");
+    }
+    expect(lab.status(seen)).toBe("idle");
+    expect(lab.status(away)).toBe("done");
+  });
+
   test("a second ack for one jump does not put the pane in view mode", async () => {
     lab = Lab.start(["a-main", "b-web"]);
     lab.load();
@@ -108,7 +123,7 @@ describe("ack", () => {
     expect(lab.tmux("display-message", "-p", "-t", pane, "#{pane_in_mode}").trim()).toBe("0");
   });
 
-  test("a done agent in the focused pane stays done until focus comes back", async () => {
+  test("without focus-events, an agent that stops in the pane you look at stays done", async () => {
     lab = Lab.start(["main"]);
     lab.load();
     const pane = lab.agent("main");

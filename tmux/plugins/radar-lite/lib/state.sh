@@ -7,7 +7,9 @@
 #   start   idle, but a working or awaiting agent keeps its state (a resumed session)
 #   work    working
 #   ask     awaiting
-#   stop    done when it was working, else idle
+#   stop    done when it was working, else idle. Idle when you look at the pane: it is the current pane of a
+#           client whose terminal has focus. In another app, you get done. This needs focus-events on: without
+#           it, tmux cannot know that you are in another app, so stop always gives done.
 #   error   idle
 #   end     no state: the options go away
 #
@@ -20,7 +22,12 @@ event() {  # event PANE EVENT
     start) keep="#{||:${is}working},${is}awaiting}}" next=idle ;;
     work) next=working ;;
     ask) next=awaiting ;;
-    stop) next="#{?${is}working},done,idle}" ;;
+    stop)
+      next="#{?${is}working},done,idle}"
+      # One line for each client: "1" when the client shows this pane and its terminal has focus.
+      seen=$(tmux list-clients -F \
+        "#{&&:#{focus-events},#{&&:#{==:#{pane_id},$pane},#{m:*focused*,#{client_flags}}}}" 2>/dev/null)
+      case $seen in *1*) next=idle ;; esac ;;
     error) next=idle ;;
     end)
       tmux set-option -pu -t "$pane" @radar_state \; set-option -pu -t "$pane" @radar_since 2>/dev/null || return 1
