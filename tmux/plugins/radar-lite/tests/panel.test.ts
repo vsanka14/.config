@@ -167,18 +167,46 @@ describe("panel", () => {
     expect(panel.pointer().slice(0, 20)).toBe(selected.slice(0, 20));
   });
 
-  test("the working icon spins on the agent row and on its session row", async () => {
+  test("the working icon spins with constant color on the agent and session rows", async () => {
     lab = Lab.start(["main"]);
     lab.hook(lab.agent("main", "Busy task"), "userPromptSubmitted");
-    const panel = await open("main");
+    const panel = await open("main", { NO_COLOR: "" });
     panel.keys("Tab");
     await panel.see("Busy task");
-    for (const row of ["Busy task", " main "]) {
-      const icon = () => panel.lines().find((line) => line.includes(row))!.match(/[\u{f0a9e}-\u{f0aa5}]/u)?.[0];
-      const seen = new Set<string | undefined>();
-      for (let i = 0; i < 8; i++, await Bun.sleep(70)) seen.add(icon());
-      expect(seen.has(undefined)).toBe(false);
-      expect(seen.size).toBeGreaterThan(2);
+    const seen = new Map(["Busy task", "main"].map((row) =>
+      [row, { icons: new Set<string>(), colors: new Set<string>() }] as const));
+    for (let i = 0; i < 16; i++, await Bun.sleep(150)) {
+      const lines = lab.tmux("capture-pane", "-p", "-e", "-N", "-t", panel.pane).split("\n");
+      for (const [row, frames] of seen) {
+        const line = lines.find((line) => line.includes(row))!;
+        const frame = line.match(/\x1b\[38;2;(\d+;\d+;\d+)m([\u{f0a9e}-\u{f0aa5}]) /u);
+        expect(frame).not.toBeNull();
+        if (frame) {
+          frames.colors.add(frame[1]);
+          frames.icons.add(frame[2]);
+        }
+      }
+    }
+    for (const frames of seen.values()) {
+      expect(frames.icons.size).toBeGreaterThan(2);
+      expect(frames.colors.size).toBe(1);
+    }
+  });
+
+  test("icons keep a styled second cell with and without an age when the selection moves", async () => {
+    lab = Lab.start(["main"]);
+    lab.hook(lab.agent("main", "Busy task"), "userPromptSubmitted");
+    lab.agent("main", "Quiet task");
+    const panel = await open("main", { NO_COLOR: "" });
+    panel.keys("Tab");
+    await panel.see("Quiet task");
+    for (const key of ["", "j", "j", "k", "k"]) {
+      if (key) panel.keys(key);
+      const lines = lab.tmux("capture-pane", "-p", "-e", "-N", "-t", panel.pane).split("\n");
+      for (const row of ["main", "Busy task", "Quiet task"]) {
+        const icon = row === "Quiet task" ? /󰖔 / : /[\u{f0a9e}-\u{f0aa5}] /u;
+        expect(lines.find((line) => line.includes(row))).toMatch(icon);
+      }
     }
   });
 });

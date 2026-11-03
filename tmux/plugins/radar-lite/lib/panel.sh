@@ -123,14 +123,14 @@ open() {
   for k in a w d i s z q / tab ctrl-x esc bspace 0 1 2 3 4 5 6 7 8 9 '?'; do
     set -- "$@" "--bind=$k:transform(set -- _key $id $k {1} {2}$run"
   done
-  # The result guard: the spinner also starts result events, so pos() waits for a list with the new row count.
+  # Apply pos() only after fzf loads the new row count.
   FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= SHELL=/bin/sh fzf --ansi --layout=reverse --info=hidden \
     --no-separator --footer-border=none --delimiter='\t' --with-nth="$layout" --nth=2 --tabstop=1 \
     --header-lines=1 --pointer='▌' --marker='' --gutter=' ' --gutter-raw=' ' --highlight-line --prompt='󰍉  ' \
     --listen="$P/$id.sock" --no-mouse --color="$colors" < "$P/$id.rows" \
     --bind="start:unbind(result)+$start" \
     --bind="result:transform(read -r n l < '$P/$id.pos'; [ \"\$n\" = \"\$FZF_TOTAL_COUNT\" ] && echo \"\$l\")" \
-    --bind="every(2):transform(set -- _reload $id {2}$run" --bind="every(0.1):change-with-nth($frames)" \
+    --bind="every(2):transform(set -- _reload $id {2}$run" --bind="every(0.25):change-with-nth($frames)" \
     --bind='j:down,k:up,ctrl-j:down,ctrl-n:down,ctrl-k:up,ctrl-p:up,g:first,G:last,home:first,end:last' \
     --bind="r:transform(set -- _reload $id {2}$run" \
     --bind="change:best+transform(set -- _key $id typed$run" \

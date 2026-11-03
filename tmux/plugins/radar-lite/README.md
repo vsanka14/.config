@@ -173,8 +173,8 @@ Copilot CLI hook ──> radar hook EVENT ──> adapter ──> state.sh: set 
 - `lib/panel.sh` drives fzf. Each key sources `bin/radar` in fzf's shell and prints fzf actions. A key uses the last
   scan, so it starts only `awk`. When the rows did not change, fzf does not reload. An open panel scans again each 2
   seconds and when a hook pokes its socket.
-- The working icon spins with no process: each row has one field for each spinner frame, and
-  `every(0.1):change-with-nth(...)` shows the next field.
+- Working icons use a slow spinner with constant color, at 250 ms per frame, on both the session row and the agent
+  row. The spinner uses fzf field changes, with no extra process.
 - `lib/projects.sh` is the sessionizer. `lib/setup.sh` writes and checks the hook descriptor. `lib/theme.conf` has the
   colors.
 

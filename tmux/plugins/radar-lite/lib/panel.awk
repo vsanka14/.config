@@ -10,13 +10,12 @@
 # The row layout. Each row is tab separated, and fzf shows a tab as one column (--tabstop=1):
 #   1 kind (H header, s session, a agent, d folder, h heading, n note, k help)   2 id
 #   3 prefix   4 name (find matches this field)   5 pad
-#   6..19 the status icons, one field for each spinner frame   20 the age
-# fzf shows fields 3, 4, 5, one icon field, and 20; every 100 ms it shows the next icon field.
+#   6..19 status icons, one field per spinner frame   20 age
+# fzf shows fields 3, 4, 5, one icon field, and 20.
 
 # model.awk's BEGIN calls render() and exits, so a BEGIN in this file never runs: render() sets the constants.
 function render() {
   FIRST_FRAME = 6
-  # Material circle slices that fill and empty
   FRAMES = split("󰪞 󰪟 󰪠 󰪡 󰪢 󰪣 󰪤 󰪥 󰪤 󰪣 󰪢 󰪡 󰪠 󰪟", SPIN, " ")
   if (fzfopts != "") write_fzf_options()
   if (!rescan) header()  # a rescan changes only the rows
@@ -147,16 +146,19 @@ function session_row(number, name, current,   tag, top, accent, shown, f) {
   for (f = 1; f <= FRAMES; f++) OUT = OUT "\t" counts(name, f)
 }
 
+function status_icon(state, frame) { return state == "working" ? SPIN[frame] : GLYPH[state] }
+
 # The awaiting, working, and done agents of a session as icons, each with its number when it is more than 1.
 # Kitty draws an icon two cells wide only when a space in the same bold style comes after it.
 function counts(name, frame,   i, state, out) {
   for (i = 1; i <= 3; i++) {
     if (!COUNT[name, state = STATE_NAME[i]]) continue
-    out = out BOLD color(COLOR[state]) (state == "working" ? SPIN[frame] : GLYPH[state]) " "
+    out = out BOLD color(COLOR[state]) status_icon(state, frame) " "
     if (COUNT[name, state] > 1) out = out COUNT[name, state] " "
   }
   if (out == "" && (COUNT[name, "idle"] || COUNT[name, "unknown"])) out = BOLD color(COLOR["idle"]) GLYPH["idle"] " "
-  return out RESET
+  # A word joiner after the padding stops fzf from stripping Kitty's styled second icon cell.
+  return out " \342\201\240" RESET
 }
 
 function agent_row(p, last,   state, title, shown, since, f) {
@@ -171,8 +173,8 @@ function agent_row(p, last,   state, title, shown, since, f) {
     shown RESET,
     spaces(ICONS - 8 - width(title))))
   for (f = 1; f <= FRAMES; f++)
-    OUT = OUT "\t" BOLD color(COLOR[state]) (state == "working" ? SPIN[f] : GLYPH[state]) " " RESET
-  OUT = OUT "\t" color(COLOR["detail"]) spaces(EDGE - ICONS - 6) sprintf("%3s", since) RESET
+    OUT = OUT "\t" BOLD color(COLOR[state]) status_icon(state, f) "  \342\201\240" RESET
+  OUT = OUT "\t" color(COLOR["detail"]) spaces(EDGE - ICONS - 7) sprintf("%3s", since) RESET
 }
 
 # The find line: the filter (icon, name, and count) when one is on, else the find hint.
