@@ -233,7 +233,7 @@ done
 sketchybar --add item agent right \
     --set agent \
         drawing=off \
-        icon="" \
+        icon="" \
         icon.font="$FONT:Bold:$AGENT_ICON_SIZE" \
         icon.color=$ACCENT_CYAN \
         icon.padding_left=8 \
