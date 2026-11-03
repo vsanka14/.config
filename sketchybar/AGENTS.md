@@ -35,20 +35,17 @@ consumer:
   reuses the tmux pill/radar scan and priority folding, emitting one `LINE` per
   session). Do **not** reimplement the pane scan in the plugin — extend
   `notifications` instead so the bar and tmux stay in lockstep.
-- **Badges**: the `agent` item shows only the icon. Each kind that needs attention has its own badge item, with
-  its own colour, so the kinds never merge into one colour: `agent.awaiting` shows `⏸ N awaiting` (red) and
-  `agent.done` shows `✓ M done` (green). The plugin counts the engine's `LINE` records.
-  The `agent_container` bracket draws one pill around the icon and the badges; `agent.end` is a spacer
-  that gives the last badge a right margin.
-- **Item contract**: the items are hidden (`drawing=off`) unless there is a **notable** agent (awaiting or done).
-  Idle/working-only agents draw nothing. A badge is hidden when its count is 0. `plugins/agent.sh` is the single
-  owner of all the agent items.
+- **Pills**: one pill for each kind that needs attention, each with the Copilot icon and its own colour, so the
+  kinds never merge into one colour: `agent.awaiting` shows `N awaiting` (red) and `agent.done` shows `M done`
+  (green). The plugin counts the engine's `LINE` records. The `agent` item is never drawn; it only runs the script.
+- **Item contract**: a pill is hidden (`drawing=off`) when its count is 0, so idle/working-only agents draw
+  nothing. `plugins/agent.sh` is the single owner of all the agent items.
 - **Persistence** is the same as the tmux status bar: an awaiting badge stays until the agent leaves the awaiting
   state, and a done badge stays until you look at the pane (Radar's focus hook acks it and runs the on-change
   command). The short `update_freq` poll re-derives from `notifications`, for changes that run no on-change
   command (process exit, pane close).
-- **Colours** mirror the tmux mapping: awaiting `#f7768e`, done `#3fb950`, other `#7dcfff`. The icon takes the
-  colour of the most urgent kind (awaiting outranks done). Each badge keeps its own colour.
+- **Colours** mirror the tmux mapping: awaiting `#f7768e`, done `#3fb950`. The icon and the label of a pill
+  use its colour, on a tint of the same colour.
 
 If the `agent_notify` contract changes, update Radar's `notifications`
 API, the `@radar-on-change` setting, and `plugins/agent.sh`.
