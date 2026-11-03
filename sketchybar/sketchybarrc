@@ -213,39 +213,49 @@ sketchybar --add bracket clock_container "${STATUS_MEMBERS[@]}" \
 # Copilot agent status (right side, left of the clock cluster): the agent icon, then one badge for each kind that
 # needs attention, each in its own color: "⏸ N awaiting" (red) and "✓ M done" (green). An awaiting or done agent
 # stays until it leaves that state (a done agent stays until you look at its pane), the same as the tmux status bar.
-# The items are hidden when no agent needs attention. plugins/agent.sh owns all three items.
+# The items are hidden when no agent needs attention. plugins/agent.sh owns all the agent items.
 # `agent_notify` pushes hook-driven transitions, but some changes reach the engine without an on-change push
 # (process exit, pane close). The short `update_freq` re-derives from `notifications` so the items self-heal.
-# Right items are placed right to left, so the badges are added first and show to the right of the icon.
+# One pill holds the icon and the badges: the `agent_container` bracket draws the pill, and each badge is a smaller
+# tinted chip in it. `agent.end` is a spacer that gives the last badge a margin from the pill edge.
+# Right items are placed right to left, so the spacer and the badges are added first and show right of the icon.
 # Icon and label sizes come from the display profile (AGENT_*_SIZE).
+sketchybar --add item agent.end right \
+    --set agent.end drawing=off width=4 padding_left=0 padding_right=$DEFAULT_PADDING
 for badge in done awaiting; do
   sketchybar --add item "agent.$badge" right \
       --set "agent.$badge" \
           drawing=off \
+          padding_left=2 \
+          padding_right=2 \
           icon.drawing=off \
           label.font="$FONT:Medium:$AGENT_LABEL_SIZE" \
           label.padding_left=8 \
           label.padding_right=8 \
-          background.corner_radius=6 \
-          background.height=24 \
+          background.corner_radius=4 \
+          background.height=18 \
           background.drawing=on
 done
 sketchybar --add item agent right \
     --set agent \
         drawing=off \
+        padding_right=0 \
         icon="" \
         icon.font="$FONT:Bold:$AGENT_ICON_SIZE" \
         icon.color=$ACCENT_CYAN \
         icon.padding_left=8 \
-        icon.padding_right=8 \
+        icon.padding_right=4 \
         label.drawing=off \
-        background.color=$CONTAINER_BG_COLOR \
-        background.corner_radius=6 \
-        background.height=24 \
-        background.drawing=on \
+        background.drawing=off \
         update_freq=3 \
         script="$CONFIG_DIR/plugins/agent.sh" \
     --subscribe agent agent_notify
+sketchybar --add bracket agent_container agent agent.awaiting agent.done agent.end \
+    --set agent_container \
+        background.color=$CONTAINER_BG_COLOR \
+        background.corner_radius=6 \
+        background.height=24 \
+        background.drawing=on
 
 # Reload when the external display is connected or disconnected.
 sketchybar --add item display_watcher left \

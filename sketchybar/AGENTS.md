@@ -38,9 +38,11 @@ consumer:
 - **Badges**: the `agent` item shows only the icon. Each kind that needs attention has its own badge item, with
   its own colour, so the kinds never merge into one colour: `agent.awaiting` shows `⏸ N awaiting` (red) and
   `agent.done` shows `✓ M done` (green). The plugin counts the engine's `LINE` records.
+  The `agent_container` bracket draws one pill around the icon and the badges; `agent.end` is a spacer
+  that gives the last badge a right margin.
 - **Item contract**: the items are hidden (`drawing=off`) unless there is a **notable** agent (awaiting or done).
   Idle/working-only agents draw nothing. A badge is hidden when its count is 0. `plugins/agent.sh` is the single
-  owner of all three items.
+  owner of all the agent items.
 - **Persistence** is the same as the tmux status bar: an awaiting badge stays until the agent leaves the awaiting
   state, and a done badge stays until you look at the pane (Radar's focus hook acks it and runs the on-change
   command). The short `update_freq` poll re-derives from `notifications`, for changes that run no on-change

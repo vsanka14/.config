@@ -1,6 +1,7 @@
 #!/bin/bash
 
-# Single owner of the `agent` menu-bar items: the `agent` icon and one badge for each kind that needs attention.
+# Single owner of the `agent` menu-bar items: the `agent` icon and one badge for each kind that needs attention,
+# in one pill (the `agent_container` bracket; `agent.end` is its right margin).
 #   - `agent.awaiting`: "⏸ N awaiting", red, on a red tint.
 #   - `agent.done`:     "✓ M done", green, on a green tint.
 # Each badge has its own color, so an awaiting and a done agent never merge into one color. A badge stays until its
@@ -33,7 +34,7 @@ hex_to_color() {
 
 hide_item() {
   sketchybar --set "$ITEM" drawing=off --set "$ITEM.awaiting" drawing=off \
-    --set "$ITEM.done" drawing=off >/dev/null 2>&1
+    --set "$ITEM.done" drawing=off --set "$ITEM.end" drawing=off >/dev/null 2>&1
 }
 
 [ -x "$ENGINE" ] || { hide_item; exit 0; }
@@ -95,6 +96,6 @@ args=()
 badge awaiting "$awaiting_count" "⏸ $awaiting_count awaiting" "$COLOR_AWAITING" "$BG_AWAITING"
 badge done "$done_count" "✓ $done_count done" "$COLOR_DONE" "$BG_DONE"
 
-sketchybar --set "$ITEM" drawing=on "icon.color=$icon_color" "${args[@]}" >/dev/null 2>&1
+sketchybar --set "$ITEM" drawing=on "icon.color=$icon_color" "${args[@]}" --set "$ITEM.end" drawing=on >/dev/null 2>&1
 
 exit 0
