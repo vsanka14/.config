@@ -141,6 +141,7 @@ pub struct ViewState {
     pub filter: Filter,
     /// Show the agents under each session. Off: one line for each session, with its counts.
     pub agents: bool,
+    pub flat: bool,
     pub selected: Option<Item>,
     /// The search query while find mode is on.
     pub search: Option<String>,
@@ -242,6 +243,9 @@ fn push_block<'a>(
 /// Every session in number order, one line each; `state.agents` adds their agents.
 /// With a filter, every session that has a matching agent, with its agents.
 fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
+    if state.flat {
+        return flat_rows(snapshot, state);
+    }
     if let Some(query) = &state.search {
         return search_rows(snapshot, query, state.agents).0;
     }
@@ -258,6 +262,30 @@ fn rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
             state.filter.empty_note()
         } else {
             " no sessions"
+        }));
+    }
+    rows
+}
+
+fn flat_rows<'a>(snapshot: &'a Snapshot, state: &ViewState) -> Vec<Row<'a>> {
+    let agents = snapshot.visible_agents(state.sort, state.filter);
+    let mut rows: Vec<_> = if let Some(query) = &state.search {
+        let entries: Vec<_> = agents
+            .iter()
+            .map(|agent| (agent.title.as_str(), agent.session.clone()))
+            .collect();
+        fuzzy::rank(query, &entries)
+            .into_iter()
+            .map(|hit| Row::Found(agents[hit.index], hit.marks))
+            .collect()
+    } else {
+        agents.into_iter().map(Row::Agent).collect()
+    };
+    if rows.is_empty() {
+        rows.push(Row::Note(if state.search.is_some() {
+            " no matches"
+        } else {
+            state.filter.empty_note()
         }));
     }
     rows
@@ -373,6 +401,9 @@ fn search_rows<'a>(
 /// The best match of the find query, which takes the selection as the user types.
 pub fn best_match(snapshot: &Snapshot, state: &ViewState) -> Option<Item> {
     let query = state.search.as_deref()?;
+    if state.flat {
+        return flat_rows(snapshot, state).iter().find_map(Row::item);
+    }
     search_rows(snapshot, query, state.agents).1
 }
 
@@ -447,7 +478,7 @@ pub fn render(
 
     let zen = state.zen;
     let header = if let Some(query) = &state.search {
-        render_prompt(buf, area, Some(query), palette);
+        render_prompt(buf, area, Some(query), state.flat, palette);
         true
     } else if let Some(status) = state.filter.status() {
         let count = snapshot.visible_agents(state.sort, state.filter).len();
@@ -455,7 +486,7 @@ pub fn render(
         true
     } else {
         // A dim find line, also in zen, so the user always sees which mode the panel is in.
-        render_prompt(buf, area, None, palette);
+        render_prompt(buf, area, None, state.flat, palette);
         true
     };
     if header && !zen {
@@ -476,10 +507,17 @@ pub fn render(
         let style = Style::default()
             .fg(palette.overlay)
             .add_modifier(Modifier::BOLD);
-        put(buf, line.x, top, 2, " #", style);
+        if !state.flat {
+            put(buf, line.x, top, 2, " #", style);
+        }
         let (status_x, age_x) = columns(line);
         let room = status_x.saturating_sub(line.x + NAME_X + 1);
-        put(buf, line.x + NAME_X, top, room, "session · agent", style);
+        let label = if state.flat {
+            "agent · session"
+        } else {
+            "session · agent"
+        };
+        put(buf, line.x + NAME_X, top, room, label, style);
         put(buf, status_x, top, STATUS_W, "status", style);
         put(buf, age_x, top, AGE_W, "age", style);
         top += 1;
@@ -512,14 +550,16 @@ pub fn render(
                         rect,
                         agent,
                         None,
-                        false,
+                        state.flat,
                         snapshot.now,
                         frame,
                         background(&item, agent.focused),
                         palette,
                     );
                     let last = !matches!(rows.get(index + 1), Some(Row::Agent(_)));
-                    render_guide(buf, rect, last, palette);
+                    if !state.flat {
+                        render_guide(buf, rect, last, palette);
+                    }
                 }
                 Row::Found(agent, marks) => {
                     let item = Item::Agent(agent.pane_id.clone());
@@ -528,14 +568,16 @@ pub fn render(
                         rect,
                         agent,
                         Some(marks),
-                        false,
+                        state.flat,
                         snapshot.now,
                         frame,
                         background(&item, agent.focused),
                         palette,
                     );
                     let last = !matches!(rows.get(index + 1), Some(Row::Found(..)));
-                    render_guide(buf, rect, last, palette);
+                    if !state.flat {
+                        render_guide(buf, rect, last, palette);
+                    }
                 }
                 Row::Header(text) => {
                     // Each section has its own color: directories in purple.
@@ -657,7 +699,9 @@ pub fn render(
 
     if hints {
         let escape = if state.search_only { "close" } else { "back" };
-        let hints: &[(&str, &str)] = if state.search.is_some() {
+        let hints: &[(&str, &str)] = if state.search.is_some() && state.flat {
+            &[("↵", "go"), ("^j ^k", "move"), ("esc", escape)]
+        } else if state.search.is_some() {
             &[
                 ("↵", "go"),
                 ("^j ^k", "move"),
@@ -668,7 +712,7 @@ pub fn render(
             &[
                 ("↵", "jump"),
                 ("/", "find"),
-                ("tab", "agents"),
+                ("v", "view"),
                 ("a/w/d/i", "filter"),
                 ("?", "help"),
             ]
@@ -715,10 +759,11 @@ pub fn render(
 
 /// The key list, shown by `?`. Any key closes it.
 fn render_help(buf: &mut Buffer, area: Rect, palette: &Palette) {
-    const KEYS: [(&str, &str); 12] = [
+    const KEYS: [(&str, &str); 13] = [
         ("j k g G", "move, first, last"),
         ("↵ l", "go to the selection"),
         ("1-9 0", "go to session"),
+        ("v", "sessions or flat agents view"),
         ("tab", "show or hide the agents"),
         ("a w d i", "filter: awaiting, working, done, idle"),
         ("s", "sort by priority or by session"),
@@ -806,8 +851,12 @@ fn render_filter(
 
 /// The find line. In find mode: an accent icon, the query, and a cursor; while the query is empty, a hint.
 /// In the list (`query` is `None`): the same line, dim, without a cursor, so letters are keys and not text.
-fn render_prompt(buf: &mut Buffer, area: Rect, query: Option<&str>, palette: &Palette) {
-    const HINT: &str = "sessions, agents, directories";
+fn render_prompt(buf: &mut Buffer, area: Rect, query: Option<&str>, flat: bool, palette: &Palette) {
+    let hint = if flat {
+        "agents, sessions"
+    } else {
+        "sessions, agents, directories"
+    };
     let Some(query) = query else {
         let dim = Style::default().fg(palette.overlay);
         let key = Style::default().fg(palette.accent);
@@ -817,7 +866,7 @@ fn render_prompt(buf: &mut Buffer, area: Rect, query: Option<&str>, palette: &Pa
             x + 1,
             area.y,
             area.right().saturating_sub(x + 2),
-            &format!("find {HINT}"),
+            &format!("find {hint}"),
             dim.add_modifier(Modifier::DIM),
         );
         return;
@@ -866,7 +915,7 @@ fn render_prompt(buf: &mut Buffer, area: Rect, query: Option<&str>, palette: &Pa
             x + 1,
             area.y,
             area.right().saturating_sub(x + 2),
-            HINT,
+            hint,
             Style::default().fg(palette.overlay),
         );
     }
@@ -1112,13 +1161,23 @@ fn render_agent(
         &icon_cell(agent.status, frame),
         icon_style(agent.status, palette),
     );
-    let x = rect.x + TITLE_X - 1;
+    let title_x = rect.x + if session { NAME_X } else { TITLE_X };
     let title_color = if agent.focused {
         palette.text
     } else {
         palette.subtext
     };
-    let room = status_x.saturating_sub(x + 2);
+    let room = status_x.saturating_sub(title_x + 1);
+    let session_room = if session {
+        (agent.session.width() as u16).min(room / 3)
+    } else {
+        0
+    };
+    let title_room = if session_room > 0 {
+        room.saturating_sub(session_room + 3)
+    } else {
+        room
+    };
     // Copilot has not named the task yet: `clean_title` gives "-".
     let (title, title_style) = if agent.title == "-" {
         (
@@ -1131,12 +1190,22 @@ fn render_agent(
         // Normal weight sets agents apart from the bold session names.
         (agent.title.as_str(), Style::default().fg(title_color))
     };
-    let end = put(buf, x + 1, rect.y, room, title, title_style);
+    let end = put(buf, title_x, rect.y, title_room, title, title_style);
+    if session_room > 0 {
+        put(
+            buf,
+            end,
+            rect.y,
+            session_room + 3,
+            &format!(" · {}", fit(&agent.session, session_room as usize)),
+            Style::default().fg(palette.detail),
+        );
+    }
     if let Some(marks) = marks.filter(|_| title == agent.title) {
         paint_marks(
             buf,
             rect.y,
-            (x + 1, end, room),
+            (title_x, end, title_room),
             title,
             marks,
             palette.highlight,
@@ -1156,7 +1225,7 @@ fn render_agent(
         let y = rect.y + 1;
         let x = put(
             buf,
-            rect.x + TITLE_X,
+            title_x,
             y,
             2,
             PANE_ICON,
@@ -1280,6 +1349,76 @@ mod tests {
         assert_eq!(buf[(age_x, 2)].symbol(), "a");
         assert_eq!(buf[(age_x + 1, 4)].symbol(), "2");
         assert_eq!(buf[(20, 4)].bg, palette.active_bg);
+    }
+
+    #[test]
+    fn flat_agents_keep_global_order_and_support_filters_and_search() {
+        let mut snapshot = snapshot();
+        let mut other = snapshot.agents[0].clone();
+        other.pane_id = "%9".into();
+        other.session = "notes".into();
+        other.session_number = 2;
+        other.title = "Write notes".into();
+        other.status = Status::Working;
+        other.focused = false;
+        snapshot.agents.insert(0, other);
+        let mut state = ViewState {
+            flat: true,
+            ..ViewState::default()
+        };
+        let agent = |pane: &str| Item::Agent(pane.into());
+        assert_eq!(items(&snapshot, &state), [agent("%9"), agent("%1")]);
+        state.sort = Sort::Grouped;
+        assert_eq!(items(&snapshot, &state), [agent("%1"), agent("%9")]);
+        state.filter = Filter::Working;
+        assert_eq!(items(&snapshot, &state), [agent("%9")]);
+        state.search = Some("notes".into());
+        assert_eq!(best_match(&snapshot, &state), Some(agent("%9")));
+        state.search = Some("api".into());
+        assert!(items(&snapshot, &state).is_empty());
+        state.filter = Filter::All;
+        assert_eq!(items(&snapshot, &state), [agent("%1")]);
+        state.search = Some("sidebar".into());
+        assert_eq!(best_match(&snapshot, &state), Some(agent("%1")));
+        state.search = Some(String::new());
+        assert_eq!(items(&snapshot, &state), [agent("%1"), agent("%9")]);
+        snapshot.agents.clear();
+        assert!(items(&snapshot, &state).is_empty());
+        assert_eq!(best_match(&snapshot, &state), None);
+        state.search = None;
+        assert!(matches!(
+            rows(&snapshot, &state)[0],
+            Row::Note(" no agents")
+        ));
+    }
+
+    #[test]
+    fn flat_agents_show_session_names_without_tree_guides() {
+        let area = Rect::new(0, 0, 60, 16);
+        let palette = Palette::from_theme(&RadarConfig::default());
+        let mut state = ViewState {
+            flat: true,
+            focused: true,
+            selected: Some(Item::Agent("%1".into())),
+            ..ViewState::default()
+        };
+        for search in [None, Some("sidebar".to_owned())] {
+            state.search = search;
+            let mut buf = Buffer::empty(area);
+            render(area, &mut buf, &snapshot(), &mut state, &palette);
+            let text = lines(&buf);
+            let row = text
+                .iter()
+                .position(|line| line.contains("Refactor"))
+                .unwrap();
+            assert!(text[row].contains(" · api"), "{text:?}");
+            assert!(text[row].starts_with("▌   Refactor"), "{text:?}");
+            assert!(text[row + 1].contains("api:1.2"), "{text:?}");
+            assert!(!text
+                .iter()
+                .any(|line| line.contains('─') && line.contains('╰')));
+            assert!(!text.iter().any(|line| line.contains("notes")));
+        }
     }
 
     #[test]
@@ -1665,7 +1804,7 @@ mod tests {
             "the selected agent shows its pane"
         );
         assert!(!text[row - 1].contains("1.2"), "other agents use one line");
-        assert!(text[15].starts_with(" ↵ jump  / find  tab agents"));
+        assert!(text[15].starts_with(" ↵ jump  / find  v view"));
         assert!(["│", "┃"].contains(&buf[(29, row as u16)].symbol()));
     }
 

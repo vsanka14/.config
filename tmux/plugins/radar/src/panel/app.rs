@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 const RESCAN: Duration = Duration::from_secs(2);
 const SORT_OPTION: &str = "@radar-panel-sort";
 const ZEN_OPTION: &str = "@radar-panel-zen";
+const VIEW_OPTION: &str = "@radar-panel-view";
 const PROJECTS_OPTION: &str = "@radar-projects";
 const NEW_SESSION_OPTION: &str = "@radar-new-session";
 const ZOXIDE_OPTION: &str = "@radar-projects-zoxide";
@@ -186,9 +187,35 @@ impl App {
     }
 
     fn toggle_agents(&mut self) {
+        if self.state.flat {
+            return;
+        }
         self.state.agents = !self.state.agents;
         self.state.reveal = true;
         self.keep_selection();
+    }
+
+    fn toggle_view(&mut self) {
+        self.state.flat = !self.state.flat;
+        if self.state.flat {
+            if let Some(Item::Session(name)) = &self.state.selected {
+                self.state.selected = self
+                    .snapshot
+                    .visible_agents(self.state.sort, self.state.filter)
+                    .into_iter()
+                    .find(|agent| agent.session == *name)
+                    .map(|agent| Item::Agent(agent.pane_id.clone()));
+            }
+        }
+        self.state.scroll = 0;
+        self.state.reveal = true;
+        self.keep_selection();
+        let value = if self.state.flat {
+            "agents"
+        } else {
+            "sessions"
+        };
+        let _ = self.tmux.run(&["set-option", "-g", VIEW_OPTION, value]);
     }
 
     fn toggle_zen(&mut self) {
@@ -407,6 +434,7 @@ impl App {
             }
             KeyCode::Char('?') => self.state.help = true,
             KeyCode::Char('z') => self.toggle_zen(),
+            KeyCode::Char('v') => self.toggle_view(),
             KeyCode::Char('j') | KeyCode::Down => self.step(1),
             KeyCode::Char('k') | KeyCode::Up => self.step(-1),
             KeyCode::Char('g') | KeyCode::Home => self.step(isize::MIN / 2),
@@ -456,7 +484,7 @@ pub fn run(config: &Config) -> Result<(), String> {
     let outside = std::env::var_os("TMUX").is_none();
     let me = if outside { None } else { target_pane(&tmux) };
     let scanner = Scanner::spawn(config.clone(), tmux.clone(), me);
-    let [sort, projects, new_session, zen, zoxide] = read_options(
+    let [sort, projects, new_session, zen, zoxide, view] = read_options(
         &tmux,
         [
             SORT_OPTION,
@@ -464,6 +492,7 @@ pub fn run(config: &Config) -> Result<(), String> {
             NEW_SESSION_OPTION,
             ZEN_OPTION,
             ZOXIDE_OPTION,
+            VIEW_OPTION,
         ],
     );
     let or = |value: String, default: &str| {
@@ -492,6 +521,7 @@ pub fn run(config: &Config) -> Result<(), String> {
         snapshot: Snapshot::default(),
         state: ViewState {
             sort: Sort::parse(&sort),
+            flat: view == "agents",
             focused: true,
             zen: zen != "off",
             search_only,

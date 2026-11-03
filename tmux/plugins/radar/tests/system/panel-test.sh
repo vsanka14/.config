@@ -108,6 +108,37 @@ t send-keys -t "$pane" q
 wait_for_exit 'q did not close the view after search'
 printf 'ok - / enters find mode and Escape goes back to the agents\n'
 
+for agent_pane in "$first" "$(t display-message -p -t other '#{pane_id}')"; do
+  t select-pane -t "$agent_pane" -T 'Test agent'
+  pid=$(t display-message -p -t "$agent_pane" '#{pane_pid}')
+  printf '%s 1 bash\n%s %s copilot\n' "$pid" "$((pid + 1000000))" "$pid" >>"$temp_dir/processes"
+done
+pane=$(view)
+wait_for_line "$pane" '▌.*main'
+t send-keys -t "$pane" v
+wait_for_text "$pane" 'agent · session'
+wait_for_line "$pane" '▌.*Test agent.*main'
+wait_for_line "$pane" 'Test agent.*other'
+[ "$(t show-option -gqv @radar-panel-view)" = agents ] || fail 'v did not keep the agents view'
+t send-keys -t "$pane" Tab
+wait_for_line "$pane" 'Test agent.*other'
+t send-keys -t "$pane" /
+t send-keys -t "$pane" -l other
+wait_for_line "$pane" '▌.*Test agent.*other'
+t capture-pane -p -t "$pane" | grep -Eq 'Test agent.*main' && fail 'flat search showed a non-match'
+t send-keys -t "$pane" Escape
+wait_for_text "$pane" '↵ jump'
+t send-keys -t "$pane" q
+wait_for_exit 'q did not close the flat view'
+pane=$(view)
+wait_for_text "$pane" 'agent · session'
+t send-keys -t "$pane" v
+wait_for_text "$pane" 'session · agent'
+wait_for_line "$pane" '▌.*main'
+t send-keys -t "$pane" q
+wait_for_exit 'q did not close the sessions view'
+printf 'ok - v switches to a flat agent list, searches sessions, remembers the view, and switches back\n'
+
 mkdir -p "$temp_dir/code/zeta.proj" "$temp_dir/code/omega.proj" "$temp_dir/code/alpha"
 t set-option -g @radar-projects "$temp_dir/code/*"
 pane=$(view 1)

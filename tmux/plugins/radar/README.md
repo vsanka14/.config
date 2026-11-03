@@ -43,6 +43,7 @@ agents. `M-a` visits awaiting agents first (longest wait first), then done agent
 | `Enter` `l`     | Go to the selection and close                   |
 | `1`–`9` `0`     | Go to session and close                         |
 | `Tab`           | Show or hide the agents under the sessions      |
+| `v`             | Switch between Sessions and flat Agents views  |
 | `a` `w` `d` `i` | Filter: awaiting, working, done, idle           |
 | `s`             | Sort by priority, or group by session           |
 | `/`             | Find mode: sessions, agents, and directories    |
@@ -55,6 +56,11 @@ The panel lists every session in number order, one line each, with its counts. I
 hidden; press `Tab` to show them under their sessions. When `Tab` hides the selected agent, its session takes the
 selection. A filter (`a` `w` `d` `i`) always shows the matching agents. In find mode, `Tab` uses the same setting,
 and agents whose titles match show also when the agents are hidden.
+
+Press `v` in the list to switch to the Agents view. This view lists only agents across all sessions, without session
+headers or tree guides. Each row shows the agent title and session name. Filters and sorting apply to the flat list.
+Find mode searches agent titles and session names, and Enter goes to the selected agent. `Tab` has no effect in this
+view. Press Escape to leave find mode, then `v` to return to Sessions. Radar remembers the view until tmux stops.
 
 The panel is a table with a header row: each agent uses one line, and its status icon and age sit in fixed columns at
 the right. Only awaiting, working, and done agents show an age, in their status color. Session counts align with the
@@ -134,6 +140,7 @@ extension `~/.copilot/extensions/radar/extension.mjs`, because Copilot has no pu
 | `@radar-done-ttl`              | `3`                     | Seconds that SketchyBar shows done   |
 | `@radar-panel-key`             | `M-Space`               | Panel key                            |
 | `@radar-panel-width`           | `60`                    | Panel width                          |
+| `@radar-panel-view`            | `sessions`              | `sessions` or flat `agents` view      |
 | `@radar-session-jump-prefix`   | `M-`                    | Prefix for session numbers           |
 | `@radar-session-next/prev-key` | `M->` / `M-<`           | Session keys                         |
 | `@radar-cycle-next/prev-key`   | `M-'` / `M-;`           | Agent keys                           |
