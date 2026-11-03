@@ -123,6 +123,29 @@ describe("panel", () => {
     await panel.see("Fix the sidebar");
   });
 
+  test("v shows the agents of all sessions with their status and age, and remembers the view", async () => {
+    lab = Lab.start(["main", "other"]);
+    await lab.attach("main");
+    lab.agent("main", "Main task");
+    const other = lab.agent("other", "Other task");
+    lab.hook(other, "userPromptSubmitted");
+    let panel = await open("main");
+    panel.keys("v");
+    await panel.see(/agent +status +age/);
+    const row = await waitFor(() => panel.lines().find((line) => line.includes("Other task")), "flat agent row");
+    expect(row).toMatch(/\d+[smhd]$/);
+    expect(panel.screen()).not.toMatch(/[╰├]─|··|session ·/);
+    expect(lab.option("@radar-panel-view")).toBe("agents");
+    panel.keys("q");
+    await panel.closed();
+    panel = await open("main");
+    await panel.see(/agent +status +age/);
+    panel.keys("w");
+    await panel.gone("Main task");
+    panel.keys("Enter");
+    await waitFor(() => lab.here() === other, "client on the agent pane");
+  });
+
   test("the selection stays on its row when Tab adds rows above it", async () => {
     lab = Lab.start(["main", "other"]);
     lab.hook(lab.agent("main", "Busy task"), "userPromptSubmitted");

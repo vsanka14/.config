@@ -71,6 +71,7 @@ Panel keys:
 | `1` to `9`, `0`     | Go to session 1 to 10                        |
 | `/`                 | Find sessions, agents, and project folders   |
 | `Tab`               | Show or hide the agents                      |
+| `v`                 | Sessions or agents view                      |
 | `a` `w` `d` `i`     | Filter: awaiting, working, done, idle        |
 | `s`                 | Sort: priority or grouped                    |
 | `z`                 | Show or hide the key hints (zen)             |
@@ -78,6 +79,9 @@ Panel keys:
 | `r`                 | Refresh                                      |
 | `?`                 | Help                                         |
 | `Esc` or `q`        | Close find, or close the panel               |
+
+Press `v` to show only the agents of all sessions: each row has the agent title, status, and age. Radar Lite
+remembers the view until tmux stops.
 
 ## Options
 
@@ -90,6 +94,7 @@ Set these in `~/.tmux.conf` before the plugin loads.
 | `@radar-panel-width`         | `60`          | The panel width in columns                               |
 | `@radar-panel-zen`           | `on`          | Hide the key hints in the panel                          |
 | `@radar-panel-sort`          | `priority`    | `priority` or `grouped`                                  |
+| `@radar-panel-view`          | `sessions`    | `sessions` or flat `agents` view                         |
 | `@radar-projects`            | `~/code/*`    | Project folders for find. `DIR/*` means each subfolder.  |
 | `@radar-projects-zoxide`     | `on`          | Put the folders that zoxide knows first                  |
 | `@radar-projects-command`    | (empty)       | A command that prints the project folders, one each line |

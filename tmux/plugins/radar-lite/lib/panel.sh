@@ -5,16 +5,16 @@
 #   _key ID KEY KIND TARGET   do a key, then print the fzf actions
 #   _go KIND TARGET           go to a session (s), an agent (a), or a project folder (d)
 # fzf runs these with `. bin/radar` (RADAR_SELF), so a key starts only awk. A key draws from the last scan.
-# The state of a panel is a small sh file, $STATE/panels/ID: agents, filter, sort, find, help, zen, and here.
+# The state of a panel is a small sh file, $STATE/panels/ID: agents, flat, filter, sort, find, help, zen, and here.
 P=$STATE/panels
-# The panel adds these fields to the first line of the scan: the pane under the popup, the sort, and zen.
-PANEL_FIELDS='#{pane_id}	#{@radar-panel-sort}	#{@radar-panel-zen}'
+# The panel adds these fields to the first line of the scan: the pane under the popup, the sort, zen, and the view.
+PANEL_FIELDS='#{pane_id}	#{@radar-panel-sort}	#{@radar-panel-zen}	#{@radar-panel-view}'
 # In browse mode these letters are keys. Find mode unbinds them, so you can type them.
-LETTERS='j,k,g,G,l,a,w,d,i,s,z,q,r,/'
+LETTERS='j,k,g,G,l,a,w,d,i,s,v,z,q,r,/'
 
 save() {
-  printf 'agents=%s filter=%s sort=%s find=%s help=%s zen=%s here=%s\n' \
-    "$agents" "$filter" "$sort" "$find" "$help" "$zen" "$here" > "$P/$id"
+  printf 'agents=%s flat=%s filter=%s sort=%s find=%s help=%s zen=%s here=%s\n' \
+    "$agents" "$flat" "$filter" "$sort" "$find" "$help" "$zen" "$here" > "$P/$id"
 }
 
 draw() {  # draw [awk -v assignments]: live=1 reads tmux again, live=0 uses the last tmux read
@@ -26,7 +26,7 @@ draw() {  # draw [awk -v assignments]: live=1 reads tmux again, live=0 uses the 
     # The folders are found the first time find needs them: at open, other processes only slow the panel down.
     [ -f "$folders" ] || { . "$LIB/projects.sh" && projects "$folders"; }
   fi
-  view panel -v cols="${FZF_COLUMNS:-60}" -v agents="$agents" -v filter="$filter" -v sort="$sort" \
+  view panel -v cols="${FZF_COLUMNS:-60}" -v agents="$agents" -v flat="$flat" -v filter="$filter" -v sort="$sort" \
     -v find="$find" -v help="$help" -v zen="$zen" -v here="$here" -v sel="$selected" -v projects="$folders" \
     -v orderfile="$P/$id.order" -v modefile="$P/$id.mode" -v rowsfile="$P/$id.rows" \
     -v posfile="$P/$id.pos" "$@" < "$P/$id.tmux"
@@ -63,6 +63,10 @@ key() {  # key KEY KIND TARGET
       return ;;
     /) find=1 ;;
     tab) agents=$((1 - agents)) ;;
+    v)
+      flat=$((1 - flat)) view=sessions
+      [ $flat = 1 ] && view=agents
+      tmux set -g @radar-panel-view $view ;;
     a | w | d | i)
       for state in awaiting working done idle; do case $state in $1*) break ;; esac; done
       if [ "$filter" = "$state" ]; then filter=; else filter=$state; fi ;;
@@ -100,6 +104,9 @@ open() {
   # One tmux read for the whole open. In a popup, display-message sees the pane under the popup.
   panes "$PANEL_FIELDS" > "$P/$id.tmux"
   IFS= read -r head < "$P/$id.tmux"
+  flat=0
+  [ "${head##*	}" = agents ] && flat=1
+  head=${head%	*}
   zen=${head##*	} head=${head%	*}
   sort=${head##*	} head=${head%	*}
   here=${RADAR_PANE:-${head##*	}}
@@ -120,7 +127,7 @@ open() {
   export RADAR_SELF=$SELF
   run="; . '$SELF')"
   set --
-  for k in a w d i s z q / tab ctrl-x esc bspace 0 1 2 3 4 5 6 7 8 9 '?'; do
+  for k in a w d i s v z q / tab ctrl-x esc bspace 0 1 2 3 4 5 6 7 8 9 '?'; do
     set -- "$@" "--bind=$k:transform(set -- _key $id $k {1} {2}$run"
   done
   # Apply pos() only after fzf loads the new row count.

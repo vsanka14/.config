@@ -1,7 +1,7 @@
 # panel.awk: draws the panel. It prints the fzf actions that show the panel for the state that panel.sh gives.
 # Variables (-v): opening (1: the rows go to fzf on stdin), rescan (1: the rows only), cols, agents (0 or 1),
-# filter, sort, find (0, 1, or 2), help, zen, here (the pane under the popup), sel (the row to keep selected),
-# projects (the folder list for find), and the files:
+# flat (1: the agents of all sessions, without the sessions), filter, sort, find (0, 1, or 2), help, zen, here (the
+# pane under the popup), sel (the row to keep selected), projects (the folder list for find), and the files:
 #   rowsfile, modefile   the last rows, and the prompt and footer; when nothing changed, the action is `ignore`
 #   orderfile            the frozen priority order of the agents while the panel is open
 #   posfile              "ROWS pos(N)": the result event selects row N when fzf shows ROWS rows
@@ -55,7 +55,7 @@ function header(   rule, n, key, word, hints) {
 
 function help_rows(   keys, i, n) {
   n = split("j k g G|move, first, last|↵ l|go to the selection|1-9 0|go to session|" \
-    "tab|show or hide the agents|a w d i|filter: awaiting, working, done, idle|" \
+    "tab|show or hide the agents|v|sessions or agents view|a w d i|filter: awaiting, working, done, idle|" \
     "s|sort by priority or by session|/|find sessions, agents, directories|^x|kill the selected session|" \
     "z|zen view|r|rescan|q esc|close|?|close this help", keys, "|")
   printf "H\t-\t%s%skeys%s\t\t\n", BOLD, color(COLOR["subtext"]), RESET > rowsfile
@@ -74,11 +74,14 @@ function rows(   current, i, number, name, list, count, folder, key, previous, p
   ICONS = EDGE - 12
   current = SESSION[here]
   if (find) add_row("H\t-\t \t \t")
-  else add_row("H\t-\t" color(COLOR["detail"]) "# \tsession · agent\t" spaces(ICONS - 19) "status" \
+  else add_row("H\t-\t" color(COLOR["detail"]) (flat ? " \tagent\t" spaces(ICONS - 8) : \
+    "# \tsession · agent\t" spaces(ICONS - 19)) "status" \
     spaces(EDGE - ICONS - 9) "age" RESET)
 
   order_agents()
-  for (number = 1; number <= session_count; number++) {
+  if (flat) for (i = 1; i <= agent_count; i++)
+    if (filter == "" || STATE[AGENTS[i]] == filter) { shown++; agent_row(AGENTS[i]) }
+  for (number = 1; !flat && number <= session_count; number++) {
     name = SESSIONS[number]
     if (filter != "" && !find && !MATCHES[name]) continue
     shown++
@@ -89,10 +92,10 @@ function rows(   current, i, number, name, list, count, folder, key, previous, p
       if (SESSION[AGENTS[i]] == name && (find || filter == "" || STATE[AGENTS[i]] == filter)) list[++count] = AGENTS[i]
     for (i = 1; i <= count; i++) agent_row(list[i], i == count)
   }
-  if (!shown) add_row("n\t-\t" color(COLOR["detail"]) (filter == "" ? " no sessions" : " no agents are " \
-    filter (filter == "awaiting" ? " you" : "")) RESET "\t\t")
+  if (!shown) add_row("n\t-\t" color(COLOR["detail"]) (filter == "" ? (flat ? " no agents" : " no sessions") : \
+    " no agents are " filter (filter == "awaiting" ? " you" : "")) RESET "\t\t")
 
-  while (find && projects != "" && (getline folder < projects) > 0) {
+  while (find && !flat && projects != "" && (getline folder < projects) > 0) {
     name = folder
     sub(/\/$/, "", name)
     sub(/.*\//, "", name)
@@ -161,17 +164,18 @@ function counts(name, frame,   i, state, out) {
   return out " \342\201\240" RESET
 }
 
-function agent_row(p, last,   state, title, shown, since, f) {
+function agent_row(p, last,   state, title, shown, since, f, room) {
   state = STATE[p]
   since = state ~ /awaiting|working|done/ ? age(SINCE[p]) : ""
   title = clean_title(TITLE[p])
-  title = title == "-" ? "new agent" : fit(title, ICONS - 8)
+  room = flat ? ICONS - 4 : ICONS - 8
+  title = title == "-" ? "new agent" : fit(title, room)
   if (TITLE[p] == "" || TITLE[p] == title_noise) shown = "\033[3m" color(COLOR["detail"]) title
   else shown = color(COLOR["subtext"]) title
   add_row(sprintf("a\t%s\t%s\t%s\t%s", p,
-    color(COLOR["rule"]) "   " (last ? "╰─" : "├─") RESET,
+    flat ? " " : color(COLOR["rule"]) "   " (last ? "╰─" : "├─") RESET,
     shown RESET,
-    spaces(ICONS - 8 - width(title))))
+    spaces(room - width(title))))
   for (f = 1; f <= FRAMES; f++)
     OUT = OUT "\t" BOLD color(COLOR[state]) status_icon(state, f) "  \342\201\240" RESET
   OUT = OUT "\t" color(COLOR["detail"]) spaces(EDGE - ICONS - 7) sprintf("%3s", since) RESET
