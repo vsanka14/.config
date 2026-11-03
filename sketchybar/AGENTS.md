@@ -36,7 +36,7 @@ consumer:
   session). Do **not** reimplement the pane scan in the plugin — extend
   `notifications` instead so the bar and tmux stay in lockstep.
 - **Pills**: one pill for each kind that needs attention, each with the Copilot icon and its own colour, so the
-  kinds never merge into one colour: `agent.awaiting` shows `N awaiting` (red) and `agent.done` shows `M done`
+  kinds never merge into one colour: `agent.awaiting` shows `⏸ N awaiting` (red) and `agent.done` shows `✓ M done`
   (green). The plugin counts the engine's `LINE` records. The `agent` item is never drawn; it only runs the script.
 - **Item contract**: a pill is hidden (`drawing=off`) when its count is 0, so idle/working-only agents draw
   nothing. `plugins/agent.sh` is the single owner of all the agent items.

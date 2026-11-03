@@ -211,7 +211,7 @@ sketchybar --add bracket clock_container "${STATUS_MEMBERS[@]}" \
         background.drawing=on
 
 # Copilot agent status (right side, left of the clock cluster): one pill for each kind that needs attention, each
-# with the Copilot icon and its own color: `agent.awaiting` ("N awaiting", red) and `agent.done` ("M done", green).
+# with the Copilot icon and its own color: `agent.awaiting` ("⏸ N awaiting", red) and `agent.done` ("✓ M done", green).
 # A pill stays until its agents leave that state (a done agent stays until you look at its pane), the same as the
 # tmux status bar, and it is hidden when its count is 0.
 # `agent` is never drawn: it only runs plugins/agent.sh, which owns all the agent items.

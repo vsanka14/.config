@@ -2,8 +2,8 @@
 
 # Single owner of the agent menu-bar items: one pill for each kind that needs attention, each with the Copilot
 # icon. The `agent` item is never drawn; it only runs this script.
-#   - `agent.awaiting`: "N awaiting", red, on a red tint.
-#   - `agent.done`:     "M done", green, on a green tint.
+#   - `agent.awaiting`: "⏸ N awaiting", red, on a red tint.
+#   - `agent.done`:     "✓ M done", green, on a green tint.
 # Each badge has its own color, so an awaiting and a done agent never merge into one color. A badge stays until its
 # agents leave that state: a done agent stays until you look at its pane, the same as the tmux status bar. The
 # items are hidden when no agent is awaiting or done.
@@ -78,8 +78,8 @@ badge() {
 }
 
 args=()
-badge awaiting "$awaiting_count" "$awaiting_count awaiting" "$COLOR_AWAITING" "$BG_AWAITING"
-badge done "$done_count" "$done_count done" "$COLOR_DONE" "$BG_DONE"
+badge awaiting "$awaiting_count" "⏸ $awaiting_count awaiting" "$COLOR_AWAITING" "$BG_AWAITING"
+badge done "$done_count" "✓ $done_count done" "$COLOR_DONE" "$BG_DONE"
 
 sketchybar "${args[@]}" >/dev/null 2>&1
 
