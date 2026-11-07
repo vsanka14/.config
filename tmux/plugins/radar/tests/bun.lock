@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "radar-lite-tests",
+      "name": "radar-tests",
       "devDependencies": {
         "@types/bun": "latest",
         "fast-check": "^4.3.0",

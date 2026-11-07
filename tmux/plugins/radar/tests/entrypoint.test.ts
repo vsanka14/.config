@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Lab } from "./harness";
+import { BIN, Lab } from "./harness";
 
 let lab: Lab;
 afterEach(() => lab?.stop());
@@ -91,6 +91,16 @@ describe("setup", () => {
   const EVENTS = ["sessionStart", "userPromptSubmitted", "permissionRequest", "notification", "preToolUse", "postToolUse",
     "postToolUseFailure", "errorOccurred", "agentStop", "sessionEnd", "subagentStart", "subagentStop"];
   const descriptorPath = () => `${lab.env.HOME}/.copilot/hooks/tmux-agent-status.json`;
+
+  test("a symlink to bin/radar finds lib/", () => {
+    lab = Lab.start();
+    const link = `${lab.env.HOME}/bin/radar`;
+    lab.run(["mkdir", "-p", `${lab.env.HOME}/bin`]);
+    lab.run(["ln", "-s", BIN, link]);
+    const { code, err } = lab.run([link, "list"]);
+    expect(err).not.toContain("No such file");
+    expect(code).toBe(0);
+  });
 
   test("doctor fails before install and passes after it", () => {
     lab = Lab.start();

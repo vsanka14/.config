@@ -1,5 +1,4 @@
 // Black-box test lab: a private tmux server, a private HOME, and a fake `copilot` process.
-// RADAR_IMPL=rust runs the same tests against the Rust reference version.
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,7 +10,7 @@ import { join, resolve } from "node:path";
 let fake = "";
 function fakeCopilot(): string {
   if (fake) return fake;
-  const dir = join(tmpdir(), "radar-lite-fake");
+  const dir = join(tmpdir(), "radar-fake");
   fake = join(dir, "copilot");
   if (!existsSync(fake)) {
     mkdirSync(dir, { recursive: true });
@@ -22,8 +21,7 @@ function fakeCopilot(): string {
   return fake;
 }
 
-export const IMPL = process.env.RADAR_IMPL === "rust" ? "rust" : "lite";
-export const PLUGIN = resolve(import.meta.dir, IMPL === "rust" ? "../../radar" : "..");
+export const PLUGIN = resolve(import.meta.dir, "..");
 export const BIN = join(PLUGIN, "bin/radar");
 const REAL_TMUX = Bun.which("tmux") ?? "tmux";
 

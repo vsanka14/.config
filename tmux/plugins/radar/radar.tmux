@@ -1,138 +1,67 @@
-#!/usr/bin/env bash
+#!/bin/sh
+# radar.tmux: load it with `run-shell PATH/radar.tmux`. It sets three parts, and you can turn off the optional ones:
+#   required   the option defaults, and the hooks that keep the state and the status bar correct
+#   @radar-status on|off   the default status fragment at the end of status-right
+#   @radar-keys on|off     the default keys; an empty key option binds nothing
+RADAR=$(cd -- "$(dirname -- "$0")" && pwd)/bin/radar
+LIB=${RADAR%/bin/radar}/lib
 
-set -euo pipefail
-
-CURRENT_DIR=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-ENGINE=${RADAR_BIN:-$CURRENT_DIR/bin/radar}
-[ -x "$ENGINE" ] || {
-  printf 'radar: missing binary at %s\n' "$ENGINE" >&2
-  exit 1
-}
-
-# The value of a global option, or the fallback when the option is not set. An empty value stays empty.
-option() {
-  local name=$1 fallback=$2
-  if [ -n "$(tmux show-option -gq "$name")" ]; then
-    tmux show-option -gqv "$name"
-  else
-    printf '%s' "$fallback"
-  fi
-}
-
-shell_quote() {
-  printf '%q' "$1"
-}
-
-background_hook() {
-  local command=$1 failure=$2
-  command="$command || tmux display-message $(shell_quote "Radar: $failure failed")"
-  printf 'run-shell -b %s' "$(shell_quote "$command")"
-}
-
-set_default() {
-  local name=$1 value=$2
-  [ -n "$(tmux show-option -gqv "$name")" ] || tmux set-option -gq "$name" "$value"
-}
-
-set_default @radar-status 'on'
-set_default @radar-done-ttl '3'
-set_default @radar-state-dir "${XDG_STATE_HOME:-$HOME/.local/state}/radar"
-set_default @radar-color-awaiting '#f7768e'
-set_default @radar-color-working '#e0af68'
-set_default @radar-color-done '#3fb950'
-set_default @radar-color-idle '#9ece6a'
-set_default @radar-color-accent '#7dcfff'
-set_default @radar-color-muted '#565f89'
-set_default @radar-color-dim '#414868'
-set_default @radar-color-pill-bg '#292e42'
-set_default @radar-color-status-bg '#050505'
-
-engine_env="env"
-engine_env="$engine_env RADAR_STATE_DIR=$(shell_quote "$(option @radar-state-dir "${XDG_STATE_HOME:-$HOME/.local/state}/radar")")"
-engine_env="$engine_env RADAR_DONE_TTL=$(shell_quote "$(option @radar-done-ttl 3)")"
-engine_env="$engine_env RADAR_ON_CHANGE=$(shell_quote "$(option @radar-on-change '')")"
-engine_env="$engine_env RADAR_COLOR_AWAITING=$(shell_quote "$(option @radar-color-awaiting '#f7768e')")"
-engine_env="$engine_env RADAR_COLOR_WORKING=$(shell_quote "$(option @radar-color-working '#e0af68')")"
-engine_env="$engine_env RADAR_COLOR_DONE=$(shell_quote "$(option @radar-color-done '#3fb950')")"
-engine_env="$engine_env RADAR_COLOR_IDLE=$(shell_quote "$(option @radar-color-idle '#9ece6a')")"
-engine_env="$engine_env RADAR_COLOR_ACCENT=$(shell_quote "$(option @radar-color-accent '#7dcfff')")"
-engine_env="$engine_env RADAR_COLOR_MUTED=$(shell_quote "$(option @radar-color-muted '#565f89')")"
-engine_env="$engine_env RADAR_COLOR_DIM=$(shell_quote "$(option @radar-color-dim '#414868')")"
-engine_env="$engine_env RADAR_COLOR_PILL_BG=$(shell_quote "$(option @radar-color-pill-bg '#292e42')")"
-engine_env="$engine_env RADAR_COLOR_STATUS_BG=$(shell_quote "$(option @radar-color-status-bg '#050505')")"
-engine_command="$engine_env $(shell_quote "$ENGINE")"
-tmux set-option -gq @radar-runtime-command "$engine_command"
-
-ack_command="#{@radar-runtime-command} ack #{pane_id}"
-ack_hook=$(background_hook "$ack_command" 'pane acknowledgement')
-tmux set-hook -g 'after-select-pane[90]' "$ack_hook"
-tmux set-hook -g 'after-select-window[90]' "$ack_hook"
-tmux set-hook -g 'client-session-changed[90]' "$ack_hook"
-tmux set-hook -g 'pane-focus-in[90]' "$ack_hook"
-
-refresh_command="#{@radar-runtime-command} refresh --notify"
-refresh_hook=$(background_hook "$refresh_command" 'status refresh')
-tmux set-hook -g 'session-created[90]' "$refresh_hook"
-tmux set-hook -g 'session-closed[90]' "$refresh_hook"
-tmux set-hook -g 'session-renamed[90]' "$refresh_hook"
-
-# One floating panel on the left: the current session first, other sessions on demand. `/` finds sessions, agents,
-# and project folders.
-panel_key=$(option @radar-panel-key 'M-Space')
-panel_width=$(option @radar-panel-width '60')
-[ -n "$panel_key" ] && tmux bind-key -n "$panel_key" display-popup -E -b rounded -x 0 -y 0 -w "$panel_width" \
-  -h 100% -S 'fg=#3b4261' -T '#[fg=#7aa2f7,bold] 󰚩 radar ' -e 'RADAR_PANE=#{pane_id}' -e 'RADAR_SEARCH=0' \
-  "$engine_command panel"
-
-# Bind KEY in the root table. tmux reads a trailing ';' in any argument as a command separator, so escape it.
-bind_root() {
-  local key=$1
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+is_set() { [ -n "$(tmux show-option -gq "$1")" ]; }
+option() { if is_set "$1"; then tmux show-option -gqv "$1"; else printf '%s' "$2"; fi; }
+default() { [ -n "$(tmux show-option -gqv "$1")" ] || tmux set-option -gq "$1" "$2"; }
+bind_root() {  # tmux reads a trailing ';' as a command separator, so escape it
+  key=$1
   shift
-  case "$key" in
-    *\\\;) ;;
-    *\;) key="${key%;}\\;" ;;
-  esac
+  case $key in *\\\;) ;; *\;) key="${key%;}\\;" ;; esac
   tmux bind-key -n "$key" "$@"
 }
 
-# Global keys that move between agents: the next one that needs you, and the next or previous one.
-# The keys continue the Alt ladder: M-, M-. (windows), M-< M-> (sessions), M-; M-' (agents).
-for pair in "cycle-attention-key:M-a:attention" "cycle-next-key:M-':next" "cycle-prev-key:M-;:prev"; do
-  IFS=: read -r name default direction <<<"$pair"
-  key=$(option "@radar-$name" "$default")
-  [ -n "$key" ] && bind_root "$key" run-shell -b "$engine_command cycle $direction '#{pane_id}'"
+default @radar-status on
+while read -r name color; do
+  case $name in '' | '#'*) continue ;; esac
+  default "@radar-color-$name" "$color"
+done < "$LIB/theme.conf"
+
+run=$(quote "$RADAR")
+# A done agent becomes idle when you look at its pane. The check is a format, so most focus changes start no process.
+ack="if-shell -F '#{==:#{@radar_state},done}' $(quote "run-shell -b $(quote "$run ack #{pane_id}")")"
+for hook in after-select-pane after-select-window client-session-changed pane-focus-in; do
+  tmux set-hook -g "$hook[90]" "$ack"
+done
+for hook in session-created session-closed session-renamed; do
+  tmux set-hook -g "$hook[90]" "run-shell -b $(quote "$run refresh --notify")"
 done
 
-# Global keys that move between sessions in panel order: PREFIX1 to PREFIX9 go to that session number.
-for pair in "session-next-key:M->:next" "session-prev-key:M-<:prev"; do
-  IFS=: read -r name default direction <<<"$pair"
-  key=$(option "@radar-$name" "$default")
-  [ -n "$key" ] && bind_root "$key" run-shell -b "$engine_command session $direction '#{pane_id}'"
-done
-jump_prefix=$(option @radar-session-jump-prefix 'M-')
-if [ -n "$jump_prefix" ]; then
-  for number in 1 2 3 4 5 6 7 8 9; do
-    tmux bind-key -n "$jump_prefix$number" run-shell -b "$engine_command session $number '#{pane_id}'"
+fragment='#{@radar-status-text}'
+right=$(tmux show-option -gqv status-right)
+right=${right%"$(tmux show-option -gqv @radar-fragment)"}
+right=${right%"$fragment"}
+tmux set-option -gq @radar-fragment "$fragment"
+[ "$(option @radar-status on)" = on ] && right=$right$fragment
+tmux set-option -g status-right "$right"
+
+if [ "$(option @radar-keys on)" != off ]; then
+  key=$(option @radar-panel-key M-Space)
+  width=$(option @radar-panel-width 60)
+  rule=$(tmux show-option -gqv @radar-color-rule)
+  title=$(tmux show-option -gqv @radar-color-title)
+  [ -n "$key" ] && tmux bind-key -n "$key" display-popup -E -b rounded -x 0 -y 0 -w "$width" -h 100% \
+    -S "fg=$rule" -T "#[fg=$title,bold] 󰚩 radar " -e "FZF_COLUMNS=$((width - 2))" "$run panel"
+
+  # The Alt ladder: M-; M-' (agents), M-a (the next agent that needs you), M-< M-> (sessions), M-1..9.
+  for spec in cycle-attention-key=M-a=cycle.attention "cycle-next-key=M-'=cycle.next" \
+    "cycle-prev-key=M-;=cycle.prev" session-next-key=M-\>=session.next session-prev-key=M-\<=session.prev; do
+    name=${spec%%=*}
+    rest=${spec#*=}
+    action=${rest#*=}
+    key=$(option "@radar-$name" "${rest%%=*}")
+    [ -n "$key" ] && bind_root "$key" run-shell -b "$run ${action%.*} ${action#*.} '#{pane_id}'"
+  done
+  prefix=$(option @radar-session-jump-prefix M-)
+  [ -n "$prefix" ] && for n in 1 2 3 4 5 6 7 8 9; do
+    tmux bind-key -n "$prefix$n" run-shell -b "$run session $n '#{pane_id}'"
   done
 fi
 
-fragment='#{@radar-status-text}'
-status_right=$(tmux show-option -gqv status-right)
-previous_fragment=$(tmux show-option -gqv @radar-fragment)
-if [ -n "$previous_fragment" ]; then
-  case "$status_right" in
-    *"$previous_fragment") status_right=${status_right%"$previous_fragment"} ;;
-  esac
-fi
-case "$status_right" in
-  *"$fragment") status_right=${status_right%"$fragment"} ;;
-esac
-tmux set-option -gq @radar-fragment "$fragment"
-
-if [ "$(option @radar-status 'on')" = on ]; then
-  tmux set-option -g status-right "$status_right$fragment"
-else
-  tmux set-option -g status-right "$status_right"
-fi
-
-tmux run-shell -b "$engine_command refresh"
+tmux run-shell -b "$run refresh"

@@ -175,8 +175,9 @@ transparent, and the focused icon should settle at `y_offset=0`.
 For the agent notification feature:
 
 ```bash
-bash -n tmux/plugins/radar/bin/* sketchybar/plugins/agent.sh
-bash tmux/plugins/radar/tests/engine-test.sh
+sh -n tmux/plugins/radar/bin/radar tmux/plugins/radar/lib/*.sh
+bash -n sketchybar/plugins/agent.sh
+(cd tmux/plugins/radar/tests && bun run test)
 tmux/plugins/radar/bin/radar notifications
 sketchybar --reload
 sketchybar --trigger agent_notify

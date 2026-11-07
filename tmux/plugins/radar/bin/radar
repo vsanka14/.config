@@ -17,6 +17,11 @@ case ${RADAR_SELF:-$0} in
   /*) SELF=${RADAR_SELF:-$0} ;;
   *) SELF=$(cd -- "${0%/*}" && pwd)/radar ;;
 esac
+# A link to this file (for example, in a folder on PATH) must find lib/ next to the real file.
+while [ -L "$SELF" ]; do
+  link=$(readlink "$SELF")
+  case $link in /*) SELF=$link ;; *) SELF=${SELF%/*}/$link ;; esac
+done
 LIB=${SELF%/bin/*}/lib
 STATE=${RADAR_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/radar}
 . "$LIB/agents/${RADAR_AGENT:-copilot}.sh"
@@ -63,17 +68,31 @@ refresh() {  # refresh [--notify]: the status bar, the on-change command, and th
 
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
-go_pane() { tmux switch-client -t "$1" \; select-window -t "$1" \; select-pane -t "$1"; }
-
-go_session() {  # outside tmux with no client, attach
-  tmux switch-client -t "=$1" 2>/dev/null || { [ -z "$TMUX" ] && tmux attach-session -t "=$1"; }
+# Outside tmux there is no client to switch. Bare `radar` attaches after fzf exits, so these give it the target.
+go_pane() {
+  tmux switch-client -t "$1" \; select-window -t "$1" \; select-pane -t "$1" 2>/dev/null ||
+    { tmux select-window -t "$1" \; select-pane -t "$1" && attach_later "$1"; }
 }
+
+go_session() { tmux switch-client -t "=$1" 2>/dev/null || attach_later "=$1"; }
+
+attach_later() { [ -z "$TMUX" ] && [ -n "$RADAR_ATTACH" ] && printf '%s\n' "$1" > "$RADAR_ATTACH"; }
 
 usage() { echo "usage: radar $1" >&2; exit 2; }
 
 command=$1
 [ $# -gt 0 ] && shift
 case $command in
+  # No command: find sessions, agents, and folders, then go to the selection. Outside tmux, this starts the server
+  # (with no session, so exit-empty keeps it up while you choose) and attaches.
+  '')
+    [ -n "$TMUX" ] && RADAR_SEARCH=1 exec "$SELF" panel
+    tmux start-server \; set -s exit-empty off
+    RADAR_ATTACH=$(mktemp) && export RADAR_ATTACH
+    RADAR_SEARCH=1 "$SELF" panel
+    target=$(cat "$RADAR_ATTACH") && rm -f "$RADAR_ATTACH"
+    tmux set -s exit-empty on
+    [ -z "$target" ] || exec tmux attach-session -t "$target" ;;
   # tmux shows a nonzero exit of a hook's run-shell in the pane (view mode), so these always exit 0.
   hook) agent_hook "$@" 2>/dev/null; exit 0 ;;
   ack) ack "$1"; exit 0 ;;
@@ -102,5 +121,5 @@ case $command in
     rm -f "$file" ;;
   panel | _reload | _go | _key) . "$LIB/panel.sh" ;;
   setup) . "$LIB/setup.sh" ;;
-  *) usage 'hook|event|ack|refresh|list|notifications|cycle|session|projects|panel|setup' ;;
+  *) usage '[hook|event|ack|refresh|list|notifications|cycle|session|projects|panel|setup]' ;;
 esac

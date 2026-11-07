@@ -13,7 +13,7 @@
 # Bash 3.2 (macOS) safe: indexed arrays only, no associative arrays / mapfile.
 
 ITEM=${NAME:-agent}
-ENGINE=${RADAR_BIN:-$HOME/.config/tmux/plugins/radar-lite/bin/radar}
+ENGINE=${RADAR_BIN:-$HOME/.config/tmux/plugins/radar/bin/radar}
 
 # Tokyo Night Moon accents, aligned with the tmux pill/radar colours.
 COLOR_AWAITING=0xfff7768e
@@ -28,21 +28,7 @@ hide_item() {
 
 [ -x "$ENGINE" ] || { hide_item; exit 0; }
 
-runtime_command=
-if [ -z "${RADAR_BIN:-}" ] &&
-   [ -z "${RADAR_STATE_DIR:-}" ] &&
-   command -v tmux >/dev/null 2>&1; then
-  runtime_command=$(tmux show-option -gqv @radar-runtime-command 2>/dev/null) ||
-    runtime_command=
-fi
-case "$runtime_command" in
-  env\ */radar)
-    out=$(/bin/sh -c "$runtime_command notifications" 2>/dev/null)
-    ;;
-  *)
-    out=$("$ENGINE" notifications 2>/dev/null)
-    ;;
-esac
+out=$("$ENGINE" notifications 2>/dev/null)
 if [ -z "$out" ]; then
   hide_item
   exit 0

@@ -9,10 +9,6 @@ gh/
 DUAL_REMOTE.md
 zsh/.zsh_history
 zsh/.zcompdump*
-tmux/plugins/radar/target/
-tmux/plugins/radar/bin/radar
-# Current Copilot sessions may retain the pre-consolidation hook path.
-tmux/plugins/radar/bin/radar-hook
 ./claude/
 gcloud/
 node_modules/
