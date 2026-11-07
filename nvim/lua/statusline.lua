@@ -65,6 +65,7 @@ local hl_defs = {
 	RdevSyncHealthy = { fg = c.green, bg = c.bg2 },
 	RdevSyncWarn = { fg = c.yellow, bg = c.bg2 },
 	RdevSyncError = { fg = c.red, bg = c.bg2 },
+	RdevPair = { fg = c.dim, bg = c.bg2 },
 }
 
 local function setup_highlights()
@@ -84,7 +85,7 @@ end
 -- ============================================================================
 -- Cached state (updated via autocmds, never computed in render)
 -- ============================================================================
-local cache = { git = "", rdev_hl = "", rdev = "" }
+local cache = { git = "", rdev_hl = "", rdev = "", pair = "" }
 
 --- Directory of the current file buffer, else the cwd (resolved).
 local function current_dir()
@@ -120,7 +121,7 @@ local rdev_hl = {
 
 local function set_rdev_status(category, name)
 	local group = rdev_hl[category] or "RdevSyncError"
-	local text = category == "missing" and "" or (" 󰍹 " .. escape(name ~= "" and name or "sync error") .. " ")
+	local text = category == "missing" and "" or (escape(name ~= "" and name or "sync error") .. " ")
 	if cache.rdev_hl ~= group or cache.rdev ~= text then
 		cache.rdev_hl, cache.rdev = group, text
 		vim.cmd.redrawstatus()
@@ -130,6 +131,77 @@ end
 -- One job at a time; if the path changes while a job runs, rerun on exit.
 local rdev_job, rdev_path
 local stopping = false
+
+local pair_job, pair_error
+
+local function update_pair_status()
+	if pair_job or not vim.env.TMUX or not vim.env.TMUX_PANE then
+		return
+	end
+	local output, errors = {}, {}
+	local function failed(message)
+		if not pair_error then
+			vim.notify(message, vim.log.levels.WARN)
+		end
+		pair_error = true
+	end
+	pair_job = vim.fn.jobstart({
+		"tmux",
+		"list-panes",
+		"-s",
+		"-t",
+		vim.env.TMUX_PANE,
+		"-F",
+		"#{pane_id} #{window_id} #{window_index} #{pane_active} #{@paired-window}",
+	}, {
+		stdout_buffered = true,
+		stderr_buffered = true,
+		on_stdout = function(_, data)
+			output = data or {}
+		end,
+		on_stderr = function(_, data)
+			errors = data or {}
+		end,
+		on_exit = function(_, code)
+			vim.schedule(function()
+				pair_job = nil
+				if stopping then
+					return
+				end
+				local text = ""
+				if code == 0 then
+					pair_error = nil
+					local source, windows = nil, {}
+					for _, line in ipairs(output) do
+						local pane, window, position, active, partner =
+							line:match("^(%S+) (%S+) (%d+) ([01]) ?(%S*)$")
+						if pane == vim.env.TMUX_PANE then
+							source = window
+						end
+						if active == "1" then
+							windows[window] = { position = position, partner = partner }
+						end
+					end
+					local current = source and windows[source]
+					local target = current and windows[current.partner]
+					if target and current.partner ~= source and target.partner == source then
+						text = target.position
+					end
+				else
+					failed("Could not read the tmux window pair: " .. table.concat(errors, "\n"))
+				end
+				if cache.pair ~= text then
+					cache.pair = text
+					vim.cmd.redrawstatus()
+				end
+			end)
+		end,
+	})
+	if pair_job <= 0 then
+		pair_job = nil
+		failed("Could not start tmux to read the window pair.")
+	end
+end
 
 local function start_rdev_job(path)
 	local output = {}
@@ -173,6 +245,7 @@ local function update()
 	local dir = current_dir()
 	update_git_branch(dir)
 	update_rdev_status(dir)
+	update_pair_status()
 end
 
 -- ============================================================================
@@ -200,6 +273,7 @@ au("UIEnter", function()
 	vim.schedule(update)
 	timer:start(5000, 5000, vim.schedule_wrap(function()
 		update_rdev_status()
+		update_pair_status()
 	end))
 end, { once = true })
 
@@ -207,6 +281,9 @@ au("VimLeavePre", function()
 	stopping = true
 	if rdev_job then
 		vim.fn.jobstop(rdev_job)
+	end
+	if pair_job then
+		vim.fn.jobstop(pair_job)
 	end
 	timer:close()
 end)
@@ -239,6 +316,10 @@ function M.render()
 	s = s .. "%="
 
 	if cache.rdev ~= "" then
+		s = s .. hl(cache.rdev_hl, " 󰍹 ")
+		if cache.pair ~= "" then
+			s = s .. hl("RdevPair", cache.pair .. " ")
+		end
 		s = s .. hl(cache.rdev_hl, cache.rdev)
 	end
 
