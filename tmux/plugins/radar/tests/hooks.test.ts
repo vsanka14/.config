@@ -33,7 +33,6 @@ const cases: [name: string, steps: Step[], expected: Status][] = [
   ["another notification changes nothing", [prompt, ["notification", { notification_type: "idle_prompt" }]], "working"],
   ["a recoverable error keeps working", [prompt, ["errorOccurred", { recoverable: true }]], "working"],
   ["a fatal error makes it idle", [prompt, ["errorOccurred", { recoverable: false }]], "idle"],
-  ["abort makes it idle", [prompt, ["abort"]], "idle"],
   ["agentStop after work is done", [prompt, ["agentStop"]], "done"],
   ["agentStop while awaiting is idle", [["preToolUse", { toolName: "ask_user" }], ["agentStop"]], "idle"],
   ["agentStop on an idle agent is idle", [["agentStop"]], "idle"],
@@ -76,17 +75,6 @@ describe("radar event", () => {
 });
 
 describe("hook input", () => {
-  test("the event name can come from the JSON", () => {
-    const pane = lab.agent("main");
-    for (const key of ["hookEventName", "hookName", "eventName", "event"]) {
-      lab.hook(pane, undefined, { [key]: "userPromptSubmitted" });
-      expect(lab.status(pane)).toBe("working");
-      lab.hook(pane, "abort");
-      expect(lab.status(pane)).toBe("idle");
-    }
-    lab.tmux("kill-pane", "-t", pane);
-  });
-
   test("bad input is silent and changes nothing", () => {
     const pane = lab.agent("main");
     lab.hook(pane, "userPromptSubmitted");
@@ -132,14 +120,6 @@ describe("agent detection", () => {
     lab.tmux("kill-pane", "-t", agent);
   });
 
-  test("a wrapped agent (copilot under another foreground process) is found when it has a state", () => {
-    const wrapped = lab.agent("main", undefined, true);
-    expect(lab.list().map((row) => row.pane)).not.toContain(wrapped);
-    lab.hook(wrapped, "userPromptSubmitted");
-    expect(lab.status(wrapped)).toBe("working");
-    lab.tmux("kill-pane", "-t", wrapped);
-  });
-
   test("rows sort by urgency, then the longest wait", () => {
     const working = lab.agent("main");
     const awaiting = lab.agent("other");
@@ -180,7 +160,6 @@ describe("hook transitions (property)", () => {
     ["notification", { notification_type: "idle_prompt" }, (s) => s],
     ["errorOccurred", { recoverable: true }, () => "working"],
     ["errorOccurred", { recoverable: false }, () => "idle"],
-    ["abort", {}, () => "idle"],
     ["agentStop", {}, (s) => (s === "working" ? "done" : "idle")],
     ["sessionEnd", {}, () => undefined],
   ];

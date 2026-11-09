@@ -134,20 +134,12 @@ export class Lab {
 
   /**
    * Opens a window in `session` with a pane that runs a process named `copilot` in the foreground, as an
-   * interactive shell does. `wrapped` puts a shell in the foreground and copilot under it, as a wrapper does.
+   * interactive shell does.
    */
-  agent(session: string, title?: string, wrapped = false): string {
-    const command = wrapped ? `${this.bin}/copilot 86400; true` : `exec ${this.bin}/copilot 86400`;
-    const pane = this.tmux("new-window", "-d", "-t", `=${session}:`, "-P", "-F", "#{pane_id}", command);
-    const pid = this.tmux("display-message", "-p", "-t", pane, "#{pane_pid}");
+  agent(session: string, title?: string): string {
+    const pane = this.tmux("new-window", "-d", "-t", `=${session}:`, "-P", "-F", "#{pane_id}", `exec ${this.bin}/copilot 86400`);
     for (let tries = 0; tries < 200; tries++) {
-      const ps = Bun.spawnSync(["ps", "-axo", "pid=,ppid=,comm="]).stdout.toString();
-      const running = ps.split("\n").some((line) => {
-        const [self, parent] = line.trim().split(/\s+/);
-        return (self === pid || parent === pid) && line.endsWith("/copilot");
-      });
-      const foreground = this.tmux("display-message", "-p", "-t", pane, "#{pane_current_command}");
-      if (running && (foreground === "copilot") !== wrapped) break;
+      if (this.tmux("display-message", "-p", "-t", pane, "#{pane_current_command}") === "copilot") break;
       Bun.sleepSync(10);
     }
     if (title) this.tmux("select-pane", "-t", pane, "-T", `${title} - GitHub Copilot`);

@@ -30,24 +30,17 @@ async function open(session: string, env: Record<string, string> = {}) {
 }
 
 describe("panel", () => {
-  test("lists the sessions by number; zen hides the hints and z shows them and saves the choice", async () => {
+  test("lists the sessions by number, with no hints", async () => {
     lab = Lab.start(["main", "other"]);
     const panel = await open("main");
     expect(panel.screen()).toMatch(/1 {2}main/);
     expect(panel.screen()).toMatch(/2 {2}other/);
     expect(panel.screen()).not.toContain("jump");
-    panel.keys("z");
-    await panel.see("↵ jump");
-    expect(lab.option("@radar-panel-zen")).toBe("off");
   });
 
-  test("? shows the help, a panel key closes it, and q and Esc close the panel", async () => {
+  test("q and Esc close the panel", async () => {
     lab = Lab.start(["main"]);
     let panel = await open("main");
-    panel.keys("?");
-    await panel.see("close this help");
-    panel.keys("Escape");
-    await panel.gone("close this help");
     panel.keys("q");
     await panel.closed();
     panel = await open("main");
@@ -67,16 +60,16 @@ describe("panel", () => {
 
   test("/ starts find, and Esc goes back to browse; RADAR_SEARCH=1 closes on Esc", async () => {
     lab = Lab.start(["main"]);
-    lab.tmux("set-option", "-g", "@radar-panel-zen", "off");
     let panel = await open("main");
     panel.keys("/");
-    await panel.see("esc back");
+    await panel.see("agents, directories");
     panel.keys("Escape");
-    await panel.see("↵ jump");
+    await panel.see("1 sessions");
+    await panel.gone("agents, directories");
     panel.keys("q");
     await panel.closed();
     panel = await open("main", { RADAR_SEARCH: "1" });
-    await panel.see("esc close");
+    await panel.see("agents, directories");
     panel.keys("Escape");
     await panel.closed();
   });
@@ -86,7 +79,6 @@ describe("panel", () => {
     await lab.attach("main");
     mkdirSync(join(lab.env.HOME!, "code", "zeta.proj"));
     lab.tmux("set-option", "-g", "@radar-projects", "~/code/*");
-    lab.tmux("set-option", "-g", "@radar-projects-zoxide", "off");
     const panel = await open("main");
     panel.keys("/", "z", "e", "t", "a");
     await waitFor(() => panel.pointer().includes("zeta.proj"), "pointer on the project");

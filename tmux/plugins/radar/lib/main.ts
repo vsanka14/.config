@@ -1,107 +1,165 @@
 // main.ts: radar: agent status and sessions for tmux. No daemon: each command reads tmux, acts, and exits.
 //
-// The modules (lib/):
-//   state.ts           the agent state machine; the only writer of @radar_state and @radar_since
-//   agents/NAME.ts     an adapter: it changes the hook events of one agent CLI into state events
-//   tmux.ts            runs tmux, and reads the options, panes, and clients in one call
-//   model.ts           one scan of tmux (and ps): sessions, agents, states, colors
-//   status.ts          the status view: tmux options for the status bar
-//   query.ts           the list, notify, cycle, and session views
-//   panel.ts, panel-view.ts   the fzf panel: its driver and its view
-//   projects.ts        the sessionizer: the project folders, and a session for each
-//   setup.ts           the hook file of the agent, and the doctor
-//   init.ts            radar.tmux: the option defaults, the tmux hooks, the status fragment, and the keys
-//   theme.conf         the colors
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { EVENTS, type RadarEvent } from "./agents/adapter";
-import { buildModel, FIELDS } from "./model";
-import { adapter } from "./paths";
-import { cycle, list, notify, session } from "./query";
-import { parseSnapshot, readTmux, tmux } from "./tmux";
+// The modules, in reading order:
+//   tmux.ts      runs tmux, and reads the options, panes, and clients in one call (Pane, Snapshot)
+//   model.ts     the sessions, the agents, and their states (Agent, Model), and the colors
+//   copilot.ts   the Copilot CLI hook file, and its hooks as state events
+//   state.ts     the agent state machine and the status bar: the only writer of @radar_state
+//   query.ts     the list, notify, cycle, and session views
+//   view.ts      draws the fzf panel (Panel)
+//   panel.ts     runs the fzf panel and its keys
+//   projects.ts  the project folders, and a session for each
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { dirname } from "node:path"
+import { tmpdir } from "node:os"
+import { model } from "./model"
+import { cycle, list, notify, session } from "./query"
+import { goPane, goSession, option, parse, quote, RADAR, read, tmux, tmuxAll } from "./tmux"
 
-const env = process.env;
-const [command = "", ...args] = process.argv.slice(2);
-const scan = (processes = true) => buildModel(parseSnapshot(readTmux(FIELDS), FIELDS), { processes });
-const usage = (text: string) => (console.error(`usage: radar ${text}`), 2);
-
-async function main(): Promise<number> {
-  switch (command) {
-    // No command: find sessions, agents, and folders, then go to the selection. Outside tmux, this starts the server
-    // (with no session, so exit-empty keeps it up while you choose) and attaches.
-    case "": {
-      const { openPanel } = await import("./panel");
-      env.RADAR_SEARCH = "1";
-      if (env.TMUX) return openPanel();
-      tmux("start-server", ";", "set", "-s", "exit-empty", "off");
-      const dir = mkdtempSync(`${tmpdir()}/radar.`);
-      env.RADAR_ATTACH = `${dir}/target`;
-      await openPanel();
-      let target = "";
-      try {
-        target = readFileSync(env.RADAR_ATTACH, "utf8").trim();
-      } catch {}
-      rmSync(dir, { recursive: true, force: true });
-      tmux("set", "-s", "exit-empty", "on");
-      if (!target) return 0;
-      return Bun.spawn(["tmux", "attach-session", "-t", target], { stdio: ["inherit", "inherit", "inherit"] }).exited;
-    }
-    // tmux shows a nonzero exit of a hook's run-shell in the pane (view mode), so these always exit 0. A failing agent
-    // hook can also stop the agent, so the hook ignores all errors.
-    case "hook":
-      try {
-        const radarEvent = adapter.event(args[0], await Bun.stdin.text());
-        if (radarEvent && /^%\d/.test(env.TMUX_PANE ?? "")) await (await import("./state")).event(env.TMUX_PANE!, radarEvent);
-      } catch {}
-      return 0;
-    case "ack":
-      await (await import("./state")).ack(args[0]);
-      return 0;
-    case "refresh":
-      await (await import("./state")).refresh({ notify: args[0] === "--notify" });
-      return 0;
-    case "event":
-      if (!EVENTS.includes(args[1] as RadarEvent)) return usage(`event PANE ${EVENTS.join("|")}`);
-      return (await (await import("./state")).event(args[0], args[1] as RadarEvent)) ? 0 : 1;
-    case "list":
-      process.stdout.write(list(scan(), Boolean(env.NO_COLOR)));
-      return 0;
-    case "notifications":
-      process.stdout.write(notify(scan()));
-      return 0;
-    case "cycle": {
-      const direction = args[0];
-      if (direction !== "attention" && direction !== "next" && direction !== "prev")
-        return usage("cycle attention|next|prev PANE");
-      const pane = cycle(scan(), direction, args[1] || env.TMUX_PANE || "");
-      const { goPane } = await import("./panel");
-      if (pane) goPane(pane);
-      else tmux("display-message", `󰚩 ${direction === "attention" ? "no agent needs you" : "no other agent"}`);
-      return 0;
-    }
-    case "session": {
-      if (!/^(next|prev|\d\d?)$/.test(args[0] ?? "")) return usage("session next|prev|N PANE");
-      const name = session(scan(false), args[0], args[1] || env.TMUX_PANE || "");
-      if (name) (await import("./panel")).goSession(name);
-      return 0;
-    }
-    case "projects": {
-      const folders = (await import("./projects")).projects();
-      process.stdout.write(folders.map((folder) => `${folder}\n`).join(""));
-      return 0;
-    }
-    case "panel":
-      return (await import("./panel")).openPanel();
-    case "_reload": case "_key": case "_go":
-      process.stdout.write(await (await import("./panel")).panelCommand(command, args));
-      return 0;
-    case "setup":
-      return (await import("./setup")).setup(args[0]);
-    case "init":
-      (await import("./init")).init();
-      return 0;
-  }
-  return usage("[hook|event|ack|refresh|list|notifications|cycle|session|projects|panel|setup|init]");
+const env = process.env
+const [name = "", ...args] = process.argv.slice(2)
+const usage = (text: string) => {
+  console.error(`usage: radar ${text}`)
+  return 2
 }
 
-process.exitCode = await main();
+async function main() {
+  // No command: find sessions, agents, and folders, then go to the selection. Outside tmux, this starts the server
+  // (with no session, so exit-empty keeps it up while you choose) and attaches.
+  if (name === "") {
+    const { show } = await import("./panel")
+    env.RADAR_SEARCH = "1"
+    if (env.TMUX) return show()
+    tmux("start-server", ";", "set", "-s", "exit-empty", "off")
+    const dir = mkdtempSync(`${tmpdir()}/radar.`)
+    env.RADAR_ATTACH = `${dir}/target`
+    await show()
+    const target = (
+      await Bun.file(env.RADAR_ATTACH)
+        .text()
+        .catch(() => "")
+    ).trim()
+    rmSync(dir, { recursive: true, force: true })
+    tmux("set", "-s", "exit-empty", "on")
+    if (!target) return 0
+    return Bun.spawn(["tmux", "attach-session", "-t", target], { stdio: ["inherit", "inherit", "inherit"] }).exited
+  }
+
+  // A failing hook can stop the agent, so the hook is silent and always exits 0.
+  if (name === "hook") {
+    try {
+      const { event } = await import("./copilot")
+      const next = event(args[0], await Bun.stdin.text())
+      if (next && /^%\d+$/.test(env.TMUX_PANE ?? "")) (await import("./state")).event(env.TMUX_PANE!, next)
+    } catch {}
+    return 0
+  }
+
+  if (name === "event") {
+    const { EVENTS, event } = await import("./state")
+    const next = EVENTS.find((e) => e === args[1])
+    if (!next) return usage(`event PANE ${EVENTS.join("|")}`)
+    return event(args[0], next) ? 0 : 1
+  }
+
+  if (name === "ack") {
+    const { ack } = await import("./state")
+    ack(args[0])
+    return 0
+  }
+
+  if (name === "refresh") {
+    const { refresh } = await import("./state")
+    refresh(parse(read()), [], args[0] === "--notify")
+    return 0
+  }
+
+  if (name === "list") {
+    process.stdout.write(list(model(parse(read())), Boolean(env.NO_COLOR)))
+    return 0
+  }
+
+  if (name === "notifications") {
+    process.stdout.write(notify(model(parse(read()))))
+    return 0
+  }
+
+  if (name === "cycle") {
+    const direction = args[0]
+    if (direction !== "attention" && direction !== "next" && direction !== "prev")
+      return usage("cycle attention|next|prev PANE")
+    const pane = cycle(model(parse(read())), direction, args[1] || env.TMUX_PANE || "")
+    if (pane) goPane(pane)
+    else tmux("display-message", `󰚩 ${direction === "attention" ? "no agent needs you" : "no other agent"}`)
+    return 0
+  }
+
+  if (name === "session") {
+    if (!/^(next|prev|\d\d?)$/.test(args[0] ?? "")) return usage("session next|prev|N PANE")
+    const to = session(model(parse(read())), args[0], args[1] || env.TMUX_PANE || "")
+    if (to) goSession(to)
+    return 0
+  }
+
+  if (name === "panel") return (await import("./panel")).show()
+
+  if (name === "_reload" || name === "_key" || name === "_go") {
+    process.stdout.write(await (await import("./panel")).command(name, args))
+    return 0
+  }
+
+  if (name === "setup" && args[0] === "install") {
+    const { descriptor, HOOK_FILE } = await import("./copilot")
+    mkdirSync(dirname(HOOK_FILE), { recursive: true })
+    writeFileSync(`${HOOK_FILE}.tmp`, descriptor(`${RADAR} hook`))
+    renameSync(`${HOOK_FILE}.tmp`, HOOK_FILE) // a running agent never reads half a file
+    console.log(`installed ${HOOK_FILE}`)
+    return 0
+  }
+
+  // radar.tmux runs init: the hooks, the status fragment, and the keys.
+  if (name === "init") {
+    // A done agent becomes idle when you look at its pane. The check is a format, so most focus changes start no process.
+    const ack = `if-shell -F '#{==:#{@radar_state},done}' ${quote(`run-shell -b ${quote(`${RADAR} ack #{pane_id}`)}`)}`
+    const refresh = `run-shell -b ${quote(`${RADAR} refresh --notify`)}`
+    tmuxAll([
+      ...["after-select-pane", "after-select-window", "client-session-changed", "pane-focus-in"].map((hook) => [
+        "set-hook",
+        "-g",
+        `${hook}[90]`,
+        ack,
+      ]),
+      ...["session-created", "session-closed", "session-renamed"].map((hook) => [
+        "set-hook",
+        "-g",
+        `${hook}[90]`,
+        refresh,
+      ]),
+    ])
+
+    const right = option("status-right")
+    if (!right.endsWith("#{@radar-status-text}"))
+      tmux("set-option", "-g", "status-right", right + "#{@radar-status-text}")
+
+    const width = Number(option("@radar-panel-width")) || 60
+    const { COLORS } = await import("./model")
+    tmux("bind-key", "-n", "M-Space", "display-popup", "-E", "-b", "rounded", "-x", "0", "-y", "0", "-w", String(width),
+      "-h", "100%", "-S", `fg=${COLORS.rule}`, "-T", `#[fg=${COLORS.title},bold] 󰚩 radar `,
+      "-e", `FZF_COLUMNS=${width - 2}`, `${RADAR} panel`) // prettier-ignore
+    const keys = [
+      ["M-a", "cycle attention"],
+      ["M-'", "cycle next"],
+      ["M-;", "cycle prev"],
+      ["M->", "session next"],
+      ["M-<", "session prev"],
+      ...[..."123456789"].map((n) => [`M-${n}`, `session ${n}`]),
+    ]
+    tmuxAll(keys.map(([key, action]) => ["bind-key", "-n", key, "run-shell", "-b", `${RADAR} ${action} '#{pane_id}'`]))
+    tmux("run-shell", "-b", `${RADAR} refresh`)
+    return 0
+  }
+
+  return usage("[hook|event|ack|refresh|list|notifications|cycle|session|panel|setup install|init]")
+}
+
+process.exitCode = await main()

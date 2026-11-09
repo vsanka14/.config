@@ -7,36 +7,12 @@ afterEach(() => lab?.stop());
 const rootKey = (key: string) => lab.tryTmux("list-keys", "-T", "root", key);
 
 describe("entry point", () => {
-  test("sets the default options", () => {
-    lab = Lab.start();
-    lab.load();
-    expect(lab.option("@radar-status")).toBe("on");
-    expect(lab.option("@radar-color-awaiting")).toBe("#f7768e");
-    expect(lab.option("@radar-color-accent")).toBe("#7dcfff");
-  });
-
-  test("keeps user options", () => {
-    lab = Lab.start();
-    lab.tmux("set-option", "-g", "@radar-color-awaiting", "#ff0000");
-    lab.load();
-    expect(lab.option("@radar-color-awaiting")).toBe("#ff0000");
-  });
-
   test("adds the status fragment once, at the end", () => {
     lab = Lab.start();
     lab.tmux("set-option", "-g", "status-right", "%H:%M ");
     lab.load();
     lab.load();
     expect(lab.option("status-right")).toBe("%H:%M #{@radar-status-text}");
-  });
-
-  test("@radar-status off removes the fragment", () => {
-    lab = Lab.start();
-    lab.tmux("set-option", "-g", "status-right", "x");
-    lab.load();
-    lab.tmux("set-option", "-g", "@radar-status", "off");
-    lab.load();
-    expect(lab.option("status-right")).toBe("x");
   });
 
   test("binds the panel and the Alt keys in the root table", () => {
@@ -47,27 +23,6 @@ describe("entry point", () => {
     expect(rootKey("M-a")).toContain("cycle attention");
     expect(rootKey("M->")).toContain("session next");
     expect(rootKey("M-3")).toContain("session 3");
-  });
-
-  test("an empty key option binds nothing, and a key option moves the binding", () => {
-    lab = Lab.start();
-    lab.tmux("set-option", "-g", "@radar-cycle-attention-key", "");
-    lab.tmux("set-option", "-g", "@radar-panel-key", "M-p");
-    lab.tmux("set-option", "-g", "@radar-session-jump-prefix", "");
-    lab.load();
-    expect(rootKey("M-a")).toBe("");
-    expect(rootKey("M-1")).toBe("");
-    expect(rootKey("M-Space")).toBe("");
-    expect(rootKey("M-p")).toContain("display-popup");
-  });
-
-  test("@radar-keys off binds no keys, but keeps the hooks and the fragment", () => {
-    lab = Lab.start();
-    lab.tmux("set-option", "-g", "@radar-keys", "off");
-    lab.load();
-    for (const key of ["M-Space", "M-a", "M->", "M-1"]) expect(rootKey(key)).toBe("");
-    expect(lab.tryTmux("show-hooks", "-g")).toContain("after-select-pane[90]");
-    expect(lab.option("status-right")).toContain("#{@radar-status-text}");
   });
 
   test("sets the focus and session hooks at index 90", () => {
@@ -102,17 +57,11 @@ describe("setup", () => {
     expect(code).toBe(0);
   });
 
-  test("doctor fails before install and passes after it", () => {
+  test("install writes the hook file", () => {
     lab = Lab.start();
-    const before = lab.radar(["setup", "doctor"]);
-    expect(before.code).not.toBe(0);
-    expect(before.out).toContain("not ok - Copilot hook descriptor");
     const install = lab.radar(["setup", "install"]);
     expect(install.code).toBe(0);
     expect(install.out).toContain(`installed ${descriptorPath()}`);
-    const after = lab.radar(["setup", "doctor"]);
-    expect(after.out).not.toContain("not ok");
-    expect(after.code).toBe(0);
   });
 
   test("the descriptor names every event, and its commands drive the hook", async () => {

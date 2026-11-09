@@ -1,6 +1,6 @@
 # Radar
 
-A session manager and a Copilot agent status watcher for tmux, in about 1,200 lines of TypeScript on
+A session manager and a Copilot agent status watcher for tmux, in about 1,000 lines of TypeScript on
 [Bun](https://bun.sh).
 
 - No daemon. No resident process. Each command reads tmux, acts, and exits.
@@ -23,8 +23,8 @@ necessary, then attaches to your selection.
 ## Requirements
 
 - tmux 3.3 or later
-- fzf 0.70 or later (the panel uses `--listen`, `--footer`, `change-ghost`, `change-with-nth`, and `every`)
-- [Bun](https://bun.sh) 1.2 or later, `ps`, and a POSIX `sh`
+- fzf 0.70 or later (the panel uses `change-ghost`, `change-with-nth`, and `every`)
+- [Bun](https://bun.sh) 1.2 or later, and a POSIX `sh`
 - `zoxide` (optional): it sorts the project folders by use
 
 ## Install
@@ -41,21 +41,19 @@ Without TPM, add this line to `~/.tmux.conf`:
 run-shell ~/path/to/radar/radar.tmux
 ```
 
-Then connect the Copilot CLI hooks, and do a check of the install:
+Then connect the Copilot CLI hooks:
 
 ```sh
 ~/path/to/radar/bin/radar setup install
-~/path/to/radar/bin/radar setup doctor
 ```
 
-`setup install` writes one hook descriptor to `~/.copilot/hooks/tmux-agent-status.json`. Each hook runs
-`radar hook EVENT`, which sets one pane option and exits. Set `COPILOT_HOME` or `RADAR_COPILOT_HOOK_DIR` to use a
-different folder.
+`setup install` writes one hook file to `~/.copilot/hooks/tmux-agent-status.json`. Each hook runs
+`radar hook EVENT`, which sets one pane option and exits. Set `COPILOT_HOME` to use a different folder.
 
 ## Keys
 
-The keys are defaults, not the design. Set `@radar-keys off` to bind no keys, then bind the commands in
-[Use it in your own flow](#use-it-in-your-own-flow) to your own keys. Global keys (no prefix):
+Global keys (no prefix). To add your own keys, bind the commands in
+[Use it in your own flow](#use-it-in-your-own-flow).
 
 | Key             | Action                              |
 | --------------- | ----------------------------------- |
@@ -77,11 +75,8 @@ Panel keys:
 | `Tab`               | Show or hide the agents                      |
 | `v`                 | Sessions or agents view                      |
 | `a` `w` `d` `i`     | Filter: awaiting, working, done, idle        |
-| `s`                 | Sort: priority or grouped                    |
-| `z`                 | Show or hide the key hints (zen)             |
 | `C-x`               | Kill the selected session                    |
 | `r`                 | Refresh                                      |
-| `?`                 | Help                                         |
 | `Esc`               | Back: find, filter, `v` view; else close     |
 | `q`                 | Close the panel                              |
 
@@ -95,27 +90,16 @@ remembers the view until tmux stops.
 
 Set these in `~/.tmux.conf` before the plugin loads.
 
-| Option                       | Default       | Meaning                                                  |
-| ---------------------------- | ------------- | -------------------------------------------------------- |
-| `@radar-keys`                | `on`          | `off`: bind no keys. The hooks and the fragment stay.    |
-| `@radar-panel-key`           | `M-Space`     | The key that opens the panel. Empty: no key.             |
-| `@radar-panel-width`         | `60`          | The panel width in columns                               |
-| `@radar-panel-zen`           | `on`          | Hide the key hints in the panel                          |
-| `@radar-panel-sort`          | `priority`    | `priority` or `grouped`                                  |
-| `@radar-panel-view`          | `sessions`    | `sessions` or flat `agents` view                         |
-| `@radar-projects`            | `~/code/*`    | Project folders for find. `DIR/*` means each subfolder.  |
-| `@radar-projects-zoxide`     | `on`          | Put the folders that zoxide knows first                  |
-| `@radar-projects-command`    | (empty)       | A command that prints the project folders, one each line |
-| `@radar-new-session`         | `tmux new...` | The command that makes a session. `$1` name, `$2` folder |
-| `@radar-on-change`           | (empty)       | A shell command to run when the agent status changes     |
-| `@radar-status`              | `on`          | Add the fragment to `status-right`                       |
-| `@radar-session-jump-prefix` | `M-`          | The prefix for the session digit keys                    |
-| `@radar-cycle-*-key`         | see Keys      | `attention`, `next`, `prev`                              |
-| `@radar-session-*-key`       | see Keys      | `next`, `prev`                                           |
-| `@radar-agent-commands`      | `copilot`     | The process names that make a pane an agent              |
-| `@radar-color-*`             | Tokyo Night   | The 16 names in `lib/theme.conf`                         |
+| Option               | Default       | Meaning                                                  |
+| -------------------- | ------------- | -------------------------------------------------------- |
+| `@radar-panel-width` | `60`          | The panel width in columns                               |
+| `@radar-panel-view`  | `sessions`    | `sessions` or flat `agents` view                         |
+| `@radar-projects`    | `~/code/*`    | Project folders for find. `DIR/*` means each subfolder.  |
+| `@radar-new-session` | `tmux new...` | The command that makes a session. `$1` name, `$2` folder |
+| `@radar-on-change`   | (empty)       | A shell command to run when the agent status changes     |
 
-To put the fragment in a different place, set `@radar-status off` and use `#{@radar-status-text}` in your format.
+The colors are Tokyo Night, in `COLORS` in `lib/model.ts`. Radar adds `#{@radar-status-text}` to the end of
+`status-right`.
 
 ## Use it in your own flow
 
@@ -134,13 +118,10 @@ The assumptions:
 
 The data (tmux options, for your own formats):
 
-| Option                                             | Scope   | Value                                       |
-| -------------------------------------------------- | ------- | ------------------------------------------- |
-| `@radar_state`, `@radar_since`                     | pane    | The agent state, and the time of the change |
-| `@radar_top`                                       | session | The most urgent agent state in the session  |
-| `@radar_num`                                       | session | The session number                          |
-| `@radar_awaiting`, `@radar_working`, `@radar_done` | global  | The number of agents in each state          |
-| `@radar-status-text`                               | session | The default fragment                        |
+| Option                         | Scope   | Value                                       |
+| ------------------------------ | ------- | ------------------------------------------- |
+| `@radar_state`, `@radar_since` | pane    | The agent state, and the time of the change |
+| `@radar-status-text`           | session | The status bar fragment                     |
 
 The commands (`bin/radar`):
 
@@ -151,49 +132,48 @@ The commands (`bin/radar`):
 | `notifications`                                 | Print `COLOR` and `LINE` records for a bar (SketchyBar) |
 | `cycle attention\|next\|prev PANE`              | Go to the next agent that needs you, or the next agent  |
 | `session next\|prev\|N PANE`                    | Go to a session                                         |
-| `projects`                                      | Print the project folders                               |
 | `panel`                                         | Open the panel in the current terminal                  |
-| `refresh`                                       | Update the data options and the open panels             |
+| `refresh`                                       | Update the status bar                                   |
 
 For example, a key that only goes to the next agent that needs you, with no panel:
 
 ```tmux
-set -g @radar-keys off
 bind-key -n M-g run-shell -b '~/path/to/radar/bin/radar cycle attention "#{pane_id}"'
 ```
 
 ## Add an agent
 
-An adapter changes the hook events of one agent CLI into the radar events. `lib/agents/copilot.ts` is the adapter for
-the Copilot CLI. To add an agent, copy it to `lib/agents/NAME.ts`, change it, and set `RADAR_AGENT=NAME`. The interface
-is in `lib/agents/adapter.ts`. An agent with
-no adapter can call `radar event PANE EVENT` from its own hooks.
+`lib/copilot.ts` changes the Copilot CLI hooks into radar events. Another agent can call `radar event PANE EVENT` from
+its own hooks.
 
 ## How it works
 
 ```text
-Copilot CLI hook ──> radar hook EVENT ──> adapter ──> state.ts: set @radar_state ──> refresh
-                                                                                      │
-          status-right: #{@radar-status-text} <───────────────────────────────────────┤
-          open panels: POST to the fzf --listen socket <──────────────────────────────┘
+Copilot CLI hook ──> radar hook EVENT ──> copilot.ts ──> state.ts: set @radar_state ──> refresh
+                                                                                         │
+          status-right: #{@radar-status-text} <──────────────────────────────────────────┘
+          open panels: read tmux again each 2 s
 ```
 
-- `radar.tmux` runs `bin/radar init`. `lib/init.ts` sets the option defaults and the tmux hooks, then the optional
-  fragment and keys. Then it exits.
-- `bin/radar` is the command line. It runs `lib/main.ts`, which reads the command and calls the modules.
-- `lib/agents/copilot.ts` is the adapter. `lib/state.ts` is the state machine, the only writer of the pane state.
-- `lib/tmux.ts` runs tmux. One `tmux` call reads the options, the panes, and the clients. `lib/model.ts` makes the
-  model from it: the sessions, the agents, and the colors. The views read the model: `status.ts` (the data options),
-  `query.ts` (list, notifications, cycle, session), and `panel-view.ts` (the panel rows).
-- An agent is a pane whose foreground command is an agent command. tmux knows this, so most scans start no `ps`. `ps`
-  runs only for a pane that has an agent state but another foreground command, such as a wrapper.
-- `lib/panel.ts` drives fzf. Typing and moving start no process. A command key runs `bin/radar _key`, which prints fzf
-  actions. A key uses the last scan, so it starts no `tmux`. When the rows did not change, fzf does not reload. An open
-  panel scans again each 2 seconds and when a hook pokes its socket.
-- Working icons use a slow spinner with constant color, at 250 ms per frame, on both the session row and the agent
-  row. The spinner uses fzf field changes, with no extra process.
-- `lib/projects.ts` is the sessionizer. `lib/setup.ts` writes and checks the hook descriptor. `lib/theme.conf` has the
-  colors.
+Read the modules in this order. Each one starts with a comment, and the types show the data:
+
+1. `lib/tmux.ts` runs tmux. One `tmux` call reads the options, the panes, and the clients: `Pane` and `Snapshot`.
+2. `lib/model.ts` makes the model from it: `Agent` and `Model`. It also has the colors and the text helpers.
+3. `lib/copilot.ts` changes a Copilot hook into an `Event`, and writes the hook file.
+4. `lib/state.ts` is the state machine, the only writer of the pane state. It also writes the status bar.
+5. `lib/query.ts` has the `list`, `notifications`, `cycle`, and `session` views.
+6. `lib/view.ts` draws the panel rows from the `Model` and a `Panel`. `lib/panel.ts` runs fzf and does the keys.
+7. `lib/projects.ts` is the sessionizer.
+8. `lib/main.ts` reads the command and calls the modules. `init` (from `radar.tmux`) sets the hooks and the keys.
+
+Notes:
+
+- An agent is a pane whose foreground command is `copilot`. tmux knows this, so a scan starts no `ps`.
+- Typing and moving in the panel start no process. A command key runs `bin/radar _key`, which prints fzf actions. A
+  key uses the last tmux read, so it starts no `tmux`. When the rows did not change, fzf does not reload. An open
+  panel reads tmux again each 2 seconds.
+- Working icons use a slow spinner with constant color, at 250 ms per frame. The spinner uses fzf field changes, with
+  no extra process.
 
 A hook starts `bun` and one `tmux` call to read, then one `tmux` call to write the state and the status bar. A done
 agent becomes idle when you look at its pane. The check is a tmux format, so most focus changes start no process.
@@ -213,4 +193,5 @@ bun run test
 
 - The panel does not show the pane address of an agent. To show it, the footer would start one process each time
   you move the selection, and the footer height would change.
-- An agent under a wrapper process (for example `npx`) shows only after its first hook gives it a state.
+- An agent under a wrapper process (for example `npx`) does not show: the foreground command must be `copilot`.
+- A status change shows in an open panel within 2 seconds, not at once.

@@ -54,18 +54,6 @@ describe("status bar", () => {
     expect(lab.status(pane)).toBe("done");
   });
 
-  test("the data options give the top state, the number, and the counts for your own formats", () => {
-    lab = Lab.start(["main", "web"]);
-    const asking = lab.agent("web");
-    const busy = lab.agent("web");
-    lab.hook(asking, "preToolUse", { toolName: "ask_user" });
-    lab.hook(busy, "userPromptSubmitted");
-    expect(lab.option("@radar_top", "=web:")).toBe("awaiting");
-    expect(lab.option("@radar_num", "=web:")).toBe("2");
-    expect(lab.option("@radar_top", "=main:")).toBe("");
-    expect([lab.option("@radar_awaiting"), lab.option("@radar_working"), lab.option("@radar_done")]).toEqual(["1", "1", "0"]);
-  });
-
   test("session ten shows as 0, then numbers go on", () => {
     const names = Array.from({ length: 11 }, (_, index) => `s${String(index + 1).padStart(2, "0")}`);
     lab = Lab.start(names);

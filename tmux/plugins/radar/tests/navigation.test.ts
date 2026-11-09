@@ -134,11 +134,3 @@ describe("ack", () => {
     expect(lab.status(pane)).toBe("done");
   });
 });
-
-describe("projects", () => {
-  test("@radar-projects-command replaces the folder list", () => {
-    lab = Lab.start(["main"]);
-    lab.tmux("set-option", "-g", "@radar-projects-command", "printf '/srv/a\\n/srv/b\\n'");
-    expect(lab.radar(["projects"]).out).toBe("/srv/a\n/srv/b\n");
-  });
-});

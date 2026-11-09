@@ -1,0 +1,52 @@
+// copilot.ts: the GitHub Copilot CLI hooks. `radar setup` writes the hook file, and each hook runs `radar hook NAME`
+// with the event JSON on stdin. This file changes a hook into a radar event.
+import type { Event } from "./state"
+
+export const HOOK_FILE = `${process.env.COPILOT_HOME || `${process.env.HOME}/.copilot`}/hooks/tmux-agent-status.json`
+
+const WORK = [
+  "userPromptSubmitted",
+  "permissionRequest",
+  "postToolUse",
+  "postToolUseFailure",
+  "subagentStart",
+  "subagentStop",
+]
+const ASK_TOOLS = ["ask_user", "AskUserQuestion", "exit_plan_mode"]
+const ASK_NOTIFICATIONS = ["permission_prompt", "elicitation_dialog"]
+const HOOKS = [...WORK, "sessionStart", "notification", "preToolUse", "errorOccurred", "agentStop", "sessionEnd"]
+
+/** The parts of the hook JSON that radar reads. */
+interface Body {
+  toolName?: string
+  tool_name?: string
+  toolCalls?: { name: string }[]
+  notification_type?: string
+  recoverable?: boolean
+}
+
+export function event(hook: string, text: string): Event | undefined {
+  const body: Body = JSON.parse(text || "{}")
+  if (hook === "sessionStart") return "start"
+  if (WORK.includes(hook)) return "work"
+  if (hook === "preToolUse") return ASK_TOOLS.includes(tool(body)) ? "ask" : "work"
+  if (hook === "notification") return ASK_NOTIFICATIONS.includes(body.notification_type ?? "") ? "ask" : undefined
+  if (hook === "errorOccurred") return body.recoverable ? "work" : "error"
+  if (hook === "agentStop") return "stop"
+  if (hook === "sessionEnd") return "end"
+}
+
+/** The tool of a preToolUse call: toolName, or the first name in toolCalls, but ask_user when one of them is. */
+function tool(body: Body) {
+  const names = body.toolCalls?.map((call) => call.name) ?? []
+  return body.toolName ?? body.tool_name ?? (names.includes("ask_user") ? "ask_user" : (names[0] ?? ""))
+}
+
+/** The hook file. `command` runs `radar hook`. */
+export function descriptor(command: string) {
+  const hooks = HOOKS.map((hook) => {
+    const matcher = hook === "notification" ? `"matcher": "${ASK_NOTIFICATIONS.join("|")}", ` : ""
+    return `    "${hook}": [{ "type": "command", ${matcher}"command": ${JSON.stringify(`${command} ${hook}`)}, "timeoutSec": 5 }]`
+  })
+  return `{\n  "version": 1,\n  "disableAllHooks": false,\n  "hooks": {\n${hooks.join(",\n")}\n  }\n}\n`
+}

@@ -1,83 +1,114 @@
-// tmux.ts: run tmux, and read the options, panes, and clients in one call.
+// tmux.ts: run tmux, and read all that radar needs from it in one call.
+import { realpathSync, writeFileSync } from "node:fs"
 
-/** tmux reads an argument that ends in ";" as a command separator. "\;" keeps the ";". A lone ";" separates. */
-const escape = (arg: string) => (arg !== ";" && arg.endsWith(";") ? `${arg.slice(0, -1)}\\;` : arg);
-
-function run(argv: string[]) {
-  const result = Bun.spawnSync(["tmux", ...argv], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
-  return { ok: result.exitCode === 0, out: result.stdout.toString() };
-}
-
-/** Runs one tmux command. stderr is discarded: radar must be silent in hooks and keys. */
-export const tmux = (...args: string[]) => run(args.map(escape));
-
-/** Runs commands in one tmux call. tmux runs them in order and stops at the first that fails. */
-export function tmuxAll(commands: string[][]) {
-  return commands.length ? run(commands.flatMap((command, i) => [...(i ? [";"] : []), ...command.map(escape)])) : null;
-}
-
-/** Expands tmux formats, for example "#{@radar-panel-sort}". Returns one value for each format. */
-export function formats(...list: string[]): string[] {
-  const values = tmux("display-message", "-p", list.join("\t")).out.replace(/\n$/, "").split("\t");
-  return list.map((_, i) => values[i] ?? "");
-}
-
-/** Quotes a word for sh. */
-export const quote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+/** The radar command, quoted for sh. tmux and fzf run it. */
+export const RADAR = quote(realpathSync(process.argv[1]))
 
 export interface Pane {
-  id: string;
-  pid: string;
-  session: string;
-  created: number;
-  window: number;
-  index: number;
-  state: string; // @radar_state: empty when no agent event came
-  since: number; // @radar_since, in epoch seconds
-  tty: string;
-  command: string; // the foreground command
-  title: string;
-}
-
-export interface Client {
-  pane: string;
-  sees: boolean; // focus-events is on, and the terminal of the client has focus
+  id: string
+  session: string
+  created: number // the creation time of the session
+  window: number
+  index: number
+  state: string // @radar_state: empty when no agent event came
+  since: number // @radar_since, in epoch seconds
+  command: string // the foreground command
+  title: string
 }
 
 export interface Snapshot {
-  fields: Record<string, string>; // the values of the formats that the caller asked for
-  panes: Pane[];
-  clients: Client[];
+  here: string // the current pane of the caller
+  view: string // @radar-panel-view
+  onChange: string // @radar-on-change
+  panes: Pane[]
+  clients: { pane: string; sees: boolean }[] // sees: focus-events is on, and the terminal has focus
 }
 
-const PANE = "#{pane_id}\t#{pane_pid}\t#{session_name}\t#{session_created}\t#{window_index}\t#{pane_index}\t" +
-  "#{@radar_state}\t#{@radar_since}\t#{pane_tty}\t#{pane_current_command}\t#{pane_title}";
-const CLIENT = "client\t#{&&:#{focus-events},#{m:*focused*,#{client_flags}}}\t#{pane_id}";
-
-/**
- * One tmux call: the fields (name to format) on the first line, then one line for each pane and each client.
- * The panel keeps this text, so a key draws again with no tmux call.
- */
-export function readTmux(fields: Record<string, string>): string {
-  const head = Object.values(fields).join("\t");
-  return tmux("-u", "display-message", "-p", head, ";", "list-panes", "-a", "-F", PANE, ";", "list-clients", "-F", CLIENT)
-    .out;
+/** Runs tmux. An argument that ends in ";" gets "\;", because tmux reads it as a command separator. */
+export function tmux(...args: string[]) {
+  const escaped = args.map((arg) => (arg !== ";" && arg.endsWith(";") ? arg.slice(0, -1) + "\\;" : arg))
+  const result = Bun.spawnSync(["tmux", ...escaped], { stdin: "ignore", stderr: "ignore" })
+  return { ok: result.exitCode === 0, out: result.stdout.toString() }
 }
 
-export function parseSnapshot(text: string, fields: Record<string, string>): Snapshot {
-  const [head = "", ...lines] = text.split("\n");
-  const values = head.split("\t");
-  const snapshot: Snapshot = { fields: {}, panes: [], clients: [] };
-  Object.keys(fields).forEach((name, i) => (snapshot.fields[name] = values[i] ?? ""));
-  for (const line of lines) {
-    const f = line.split("\t");
-    if (f[0] === "client") snapshot.clients.push({ sees: f[1] === "1", pane: f[2] });
-    else if (f[0].startsWith("%"))
-      snapshot.panes.push({
-        id: f[0], pid: f[1], session: f[2], created: Number(f[3]), window: Number(f[4]), index: Number(f[5]),
-        state: f[6], since: Number(f[7]) || 0, tty: f[8].replace(/^\/dev\//, ""), command: f[9],
-        title: f.slice(10).join("\t"), // the title is the last field, and it can hold tabs
-      });
+/** Runs commands in one tmux call. tmux stops at the first command that fails. */
+export function tmuxAll(commands: string[][]) {
+  if (commands.length) tmux(...commands.flatMap((command, i) => (i ? [";", ...command] : command)))
+}
+
+export const option = (name: string) => tmux("show-option", "-gqv", name).out.replace(/\n$/, "")
+
+export function quote(word: string) {
+  return `'${word.replaceAll("'", `'\\''`)}'`
+}
+
+const HEAD = "#{pane_id}\t#{@radar-panel-view}\t#{@radar-on-change}"
+const PANE = [
+  "#{pane_id}",
+  "#{session_name}",
+  "#{session_created}",
+  "#{window_index}",
+  "#{pane_index}",
+  "#{@radar_state}",
+  "#{@radar_since}",
+  "#{pane_current_command}",
+  "#{pane_title}",
+].join("\t")
+const CLIENT = "client\t#{&&:#{focus-events},#{m:*focused*,#{client_flags}}}\t#{pane_id}"
+
+/** One tmux call reads the options, the panes, and the clients. The panel keeps the text, so a key needs no tmux. */
+export function read() {
+  return tmux(
+    "-u",
+    "display-message",
+    "-p",
+    HEAD,
+    ";",
+    "list-panes",
+    "-a",
+    "-F",
+    PANE,
+    ";",
+    "list-clients",
+    "-F",
+    CLIENT,
+  ).out
+}
+
+export function parse(text: string): Snapshot {
+  const lines = text.split("\n").map((line) => line.split("\t"))
+  return {
+    here: lines[0][0],
+    view: lines[0][1] ?? "",
+    onChange: lines[0].slice(2).join("\t"),
+    panes: lines
+      .slice(1)
+      .filter((f) => f[0].startsWith("%"))
+      .map((f) => ({
+        id: f[0],
+        session: f[1],
+        created: Number(f[2]),
+        window: Number(f[3]),
+        index: Number(f[4]),
+        state: f[5],
+        since: Number(f[6]) || 0,
+        command: f[7],
+        title: f.slice(8).join("\t"), // the title is last, and it can hold tabs
+      })),
+    clients: lines.filter((f) => f[0] === "client").map((f) => ({ sees: f[1] === "1", pane: f[2] })),
   }
-  return snapshot;
+}
+
+// Outside tmux there is no client to switch. Bare `radar` attaches after fzf exits, so these give it the target.
+export function goPane(pane: string) {
+  if (tmux("switch-client", "-t", pane, ";", "select-window", "-t", pane, ";", "select-pane", "-t", pane).ok) return
+  if (tmux("select-window", "-t", pane, ";", "select-pane", "-t", pane).ok) attachLater(pane)
+}
+
+export function goSession(name: string) {
+  if (!tmux("switch-client", "-t", `=${name}`).ok) attachLater(`=${name}`)
+}
+
+function attachLater(target: string) {
+  if (!process.env.TMUX && process.env.RADAR_ATTACH) writeFileSync(process.env.RADAR_ATTACH, `${target}\n`)
 }
