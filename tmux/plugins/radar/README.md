@@ -1,6 +1,7 @@
 # Radar
 
-A session manager and a Copilot agent status watcher for tmux, in about 800 lines of POSIX `sh` and `awk`.
+A session manager and a Copilot agent status watcher for tmux, in about 1,200 lines of TypeScript on
+[Bun](https://bun.sh).
 
 - No daemon. No resident process. Each command reads tmux, acts, and exits.
 - No database. The state of an agent is in its tmux pane options.
@@ -23,7 +24,7 @@ necessary, then attaches to your selection.
 
 - tmux 3.3 or later
 - fzf 0.70 or later (the panel uses `--listen`, `--footer`, `change-ghost`, `change-with-nth`, and `every`)
-- `curl`, `awk`, `ps`, and a POSIX `sh`
+- [Bun](https://bun.sh) 1.2 or later, `ps`, and a POSIX `sh`
 - `zoxide` (optional): it sorts the project folders by use
 
 ## Install
@@ -163,37 +164,39 @@ bind-key -n M-g run-shell -b '~/path/to/radar/bin/radar cycle attention "#{pane_
 
 ## Add an agent
 
-An adapter changes the hook events of one agent CLI into the radar events. `lib/agents/copilot.sh` is the adapter for
-the Copilot CLI. To add an agent, copy it to `lib/agents/NAME.sh`, change it, and set `RADAR_AGENT=NAME`. An agent with
+An adapter changes the hook events of one agent CLI into the radar events. `lib/agents/copilot.ts` is the adapter for
+the Copilot CLI. To add an agent, copy it to `lib/agents/NAME.ts`, change it, and set `RADAR_AGENT=NAME`. The interface
+is in `lib/agents/adapter.ts`. An agent with
 no adapter can call `radar event PANE EVENT` from its own hooks.
 
 ## How it works
 
 ```text
-Copilot CLI hook ──> radar hook EVENT ──> adapter ──> state.sh: set @radar_state ──> refresh
+Copilot CLI hook ──> radar hook EVENT ──> adapter ──> state.ts: set @radar_state ──> refresh
                                                                                       │
           status-right: #{@radar-status-text} <───────────────────────────────────────┤
-          open panels: curl --unix-socket (fzf --listen) <────────────────────────────┘
+          open panels: POST to the fzf --listen socket <──────────────────────────────┘
 ```
 
-- `radar.tmux` sets the option defaults and the tmux hooks, then the optional fragment and keys. Then it exits.
-- `bin/radar` is the command line. It sources the adapter and the state machine, and calls the views.
-- `lib/agents/copilot.sh` is the adapter. `lib/state.sh` is the state machine, the only writer of the pane state.
-- `lib/model.awk` is the scan: one `tmux` read on stdin gives the sessions, the agents, and the colors. A view file
-  comes after it in the same `awk` process: `status.awk` (the data options), `query.awk` (list, notifications, cycle,
-  session), or `panel.awk` (the panel rows).
+- `radar.tmux` runs `bin/radar init`. `lib/init.ts` sets the option defaults and the tmux hooks, then the optional
+  fragment and keys. Then it exits.
+- `bin/radar` is the command line. It runs `lib/main.ts`, which reads the command and calls the modules.
+- `lib/agents/copilot.ts` is the adapter. `lib/state.ts` is the state machine, the only writer of the pane state.
+- `lib/tmux.ts` runs tmux. One `tmux` call reads the options, the panes, and the clients. `lib/model.ts` makes the
+  model from it: the sessions, the agents, and the colors. The views read the model: `status.ts` (the data options),
+  `query.ts` (list, notifications, cycle, session), and `panel-view.ts` (the panel rows).
 - An agent is a pane whose foreground command is an agent command. tmux knows this, so most scans start no `ps`. `ps`
   runs only for a pane that has an agent state but another foreground command, such as a wrapper.
-- `lib/panel.sh` drives fzf. Each key sources `bin/radar` in fzf's shell and prints fzf actions. A key uses the last
-  scan, so it starts only `awk`. When the rows did not change, fzf does not reload. An open panel scans again each 2
-  seconds and when a hook pokes its socket.
+- `lib/panel.ts` drives fzf. Typing and moving start no process. A command key runs `bin/radar _key`, which prints fzf
+  actions. A key uses the last scan, so it starts no `tmux`. When the rows did not change, fzf does not reload. An open
+  panel scans again each 2 seconds and when a hook pokes its socket.
 - Working icons use a slow spinner with constant color, at 250 ms per frame, on both the session row and the agent
   row. The spinner uses fzf field changes, with no extra process.
-- `lib/projects.sh` is the sessionizer. `lib/setup.sh` writes and checks the hook descriptor. `lib/theme.conf` has the
+- `lib/projects.ts` is the sessionizer. `lib/setup.ts` writes and checks the hook descriptor. `lib/theme.conf` has the
   colors.
 
-A hook starts one `tmux` command: tmux formats read the old state, choose the new state, and add the time. A done agent
-becomes idle when you look at its pane. The check is a tmux format, so most focus changes start no process.
+A hook starts `bun` and one `tmux` call to read, then one `tmux` call to write the state and the status bar. A done
+agent becomes idle when you look at its pane. The check is a tmux format, so most focus changes start no process.
 
 ## Tests
 
