@@ -122,12 +122,21 @@ function M.toggle()
 
 	local winhighlight = vim.api.nvim_get_option_value("winhighlight", { win = source })
 	local transparent = "NormalFloat:Normal,FloatBorder:Normal"
-	vim.wo[content].winhighlight = winhighlight == "" and transparent or winhighlight .. "," .. transparent
+	local content_highlight = winhighlight == "" and transparent or winhighlight .. "," .. transparent
+	vim.wo[content].winhighlight = content_highlight
 	vim.fn.winrestview(view)
 
 	state = { source = source, backdrop = backdrop, content = content }
 	require("helpers.blame").clear(vim.api.nvim_get_current_buf())
 
+	vim.api.nvim_create_autocmd("BufWinEnter", {
+		group = group,
+		callback = function()
+			if vim.api.nvim_get_current_win() == content then
+				vim.wo[content].winhighlight = content_highlight
+			end
+		end,
+	})
 	vim.api.nvim_create_autocmd("VimResized", {
 		group = group,
 		callback = resize,
