@@ -170,7 +170,7 @@ map("n", "<Leader>q,", "<cmd>TrinoPrev<cr>", { desc = "Trino: Previous result" }
 -- Clear search highlights
 map("n", "<Esc>", "<cmd>nohlsearch | redrawstatus<cr>", { desc = "Clear highlights" })
 
--- Navigation via ctags + ripgrep (no LSP on this branch).
+-- Navigation without language servers.
 
 -- Drop Neovim's built-in gr-prefix defaults (grr/gra/... call vim.lsp.buf.*) so a
 -- bare `gr` fires the ripgrep references map below without a timeoutlen delay.
@@ -183,8 +183,8 @@ end
 local function goto_definition()
 	require("helpers.tags").goto_definition()
 end
-map("n", "gd", goto_definition, { desc = "Go to definition (ctags)" })
-map("n", "<C-]>", goto_definition, { desc = "Go to definition (ctags)" })
+map("n", "gd", goto_definition, { desc = "Go to definition (source/tags)" })
+map("n", "<C-]>", goto_definition, { desc = "Go to definition (source/tags)" })
 
 map("n", "gr", function()
 	local word = vim.fn.expand("<cword>")
