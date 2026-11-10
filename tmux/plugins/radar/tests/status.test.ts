@@ -2,27 +2,27 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { COLORS, Lab, waitFor } from "./harness";
 
 let lab: Lab;
-afterEach(() => lab?.stop());
+afterEach((): void => lab?.stop());
 
-const current = (color: string, label: string) => `#[fg=${color},bg=${COLORS.pill},bold] ${label} #[default] `;
-const signal = (color: string, label: string) => `#[fg=${color},bold]${label} `;
-const quiet = (label: string) => `#[fg=${COLORS.muted},nobold]${label} `;
+const current = (color: string, label: string): string => `#[fg=${color},bg=${COLORS.pill},bold] ${label} #[default] `;
+const signal = (color: string, label: string): string => `#[fg=${color},bold]${label} `;
+const quiet = (label: string): string => `#[fg=${COLORS.muted},nobold]${label} `;
 
-describe("status bar", () => {
-  test("one session shows nothing", () => {
+describe("status bar", (): void => {
+  test("one session shows nothing", (): void => {
     lab = Lab.start(["main"]);
     lab.radar(["refresh"]);
     expect(lab.statusText("main")).toBe("");
   });
 
-  test("each session sees itself as the current pill", () => {
+  test("each session sees itself as the current pill", (): void => {
     lab = Lab.start(["a-main", "b-web", "c-notes"]);
     lab.radar(["refresh"]);
     expect(lab.statusText("a-main")).toBe(current(COLORS.idle, "1") + quiet("2") + quiet("3") + "#[default]");
     expect(lab.statusText("b-web")).toBe(quiet("1") + current(COLORS.idle, "2") + quiet("3") + "#[default]");
   });
 
-  test("the most urgent agent colors its session", () => {
+  test("the most urgent agent colors its session", (): void => {
     lab = Lab.start(["a-main", "b-web", "c-notes", "d-api"]);
     const awaiting = lab.agent("b-web");
     const working = lab.agent("b-web");
@@ -45,7 +45,7 @@ describe("status bar", () => {
     );
   });
 
-  test("done stays until the pane is seen", () => {
+  test("done stays until the pane is seen", (): void => {
     lab = Lab.start(["main", "web"]);
     const pane = lab.agent("web");
     lab.hook(pane, "userPromptSubmitted");
@@ -54,45 +54,45 @@ describe("status bar", () => {
     expect(lab.status(pane)).toBe("done");
   });
 
-  test("session ten shows as 0, then numbers go on", () => {
-    const names = Array.from({ length: 11 }, (_, index) => `s${String(index + 1).padStart(2, "0")}`);
+  test("session ten shows as 0, then numbers go on", (): void => {
+    const names = Array.from({ length: 11 }, (_, index): string => `s${String(index + 1).padStart(2, "0")}`);
     lab = Lab.start(names);
     lab.radar(["refresh"]);
     const text = lab.statusText("s11");
     expect(text).toContain(quiet("9") + quiet("0") + current(COLORS.idle, "11"));
   });
 
-  test("sessions sort by creation time, then by name", () => {
+  test("sessions sort by creation time, then by name", (): void => {
     lab = Lab.start(["main"]);
     lab.newSession("zeta");
     lab.newSession("alpha");
     lab.radar(["refresh"]);
     const created = lab.tmux("list-sessions", "-F", "#{session_created}\t#{session_name}").split("\n");
     const order = created
-      .map((line) => line.split("\t"))
-      .sort(([a, x], [b, y]) => Number(a) - Number(b) || (x < y ? -1 : x > y ? 1 : 0))
-      .map(([, name]) => name);
+      .map((line): string[] => line.split("\t"))
+      .sort(([a, x], [b, y]): number => Number(a) - Number(b) || (x < y ? -1 : x > y ? 1 : 0))
+      .map(([, name]): string => name);
     const position = order.indexOf("zeta") + 1;
     expect(lab.statusText("zeta")).toContain(current(COLORS.idle, String(position)));
   });
 
-  test("a new or closed session refreshes the bar through the plugin hooks", async () => {
+  test("a new or closed session refreshes the bar through the plugin hooks", async (): Promise<void> => {
     lab = Lab.start(["main"]);
     lab.load();
     lab.newSession("web");
-    await waitFor(() => lab.statusText("main").includes(quiet("2")), "status after session-created");
+    await waitFor((): boolean => lab.statusText("main").includes(quiet("2")), "status after session-created");
     lab.tmux("kill-session", "-t", "=web");
-    await waitFor(() => lab.statusText("main") === "", "status after session-closed");
+    await waitFor((): boolean => lab.statusText("main") === "", "status after session-closed");
   });
 });
 
-describe("notifications", () => {
-  test("no agents print nothing", () => {
+describe("notifications", (): void => {
+  test("no agents print nothing", (): void => {
     lab = Lab.start(["main", "web"]);
     expect(lab.radar(["notifications"]).out.trim()).toBe("");
   });
 
-  test("the color follows the most urgent session and lines list awaiting and done sessions", () => {
+  test("the color follows the most urgent session and lines list awaiting and done sessions", (): void => {
     lab = Lab.start(["a-main", "b-web", "c-notes", "d-api"]);
     const idle = lab.agent("a-main");
     const done = lab.agent("b-web");
@@ -109,14 +109,14 @@ describe("notifications", () => {
     void idle;
   });
 
-  test("only idle or working agents use the accent color", () => {
+  test("only idle or working agents use the accent color", (): void => {
     lab = Lab.start(["main"]);
     const pane = lab.agent("main");
     lab.hook(pane, "userPromptSubmitted");
     expect(lab.radar(["notifications"]).out.trim()).toBe(`COLOR\t${COLORS.accent}`);
   });
 
-  test("done stays in notifications until the pane is acked, as in the status bar", async () => {
+  test("done stays in notifications until the pane is acked, as in the status bar", async (): Promise<void> => {
     lab = Lab.start(["main"]);
     const pane = lab.agent("main");
     lab.hook(pane, "userPromptSubmitted");

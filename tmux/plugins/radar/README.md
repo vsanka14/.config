@@ -186,8 +186,13 @@ a check of what you see. The suite does not change your tmux server or your Copi
 ```sh
 cd tests
 bun install
+bun run lint
+bun run typecheck
 bun run test
 ```
+
+The lint rule requires explicit return types for all TypeScript functions and methods, including callbacks in
+source files and tests. Constructors cannot have return type annotations.
 
 ## Known simplifications
 

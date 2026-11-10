@@ -25,10 +25,10 @@ interface Saved extends Panel {
   prompt: string
 }
 
-const file = (id: string, ext: string) => `${DIR}/${id}.${ext}`
+const file = (id: string, ext: string): string => `${DIR}/${id}.${ext}`
 
 /** Draws the panel, and returns the fzf actions. `cur` is the id of the selected row, to keep it selected. */
-function draw(id: string, state: Saved, cur = "", options: { live?: boolean; opening?: boolean } = {}) {
+function draw(id: string, state: Saved, cur = "", options: { live?: boolean; opening?: boolean } = {}): string {
   if (options.live) state.tmux = read()
   if (state.find && !state.folders) state.folders = projects() // the first time find needs them: not at open
   const next = view(model(parse(state.tmux)), state, Number(env.FZF_COLUMNS) || 60)
@@ -84,7 +84,7 @@ function key(id: string, state: Saved, name: string, kind: string, target: strin
 const FILTERS = { a: "awaiting", w: "working", d: "done", i: "idle" } as const
 
 /** Opens the panel in this terminal, and returns the exit code of fzf. */
-export async function show() {
+export async function show(): Promise<number> {
   if (!Bun.which("fzf")) {
     console.error("radar: the panel needs fzf")
     await Bun.sleep(2000)
@@ -92,9 +92,9 @@ export async function show() {
   }
   mkdirSync(DIR, { recursive: true })
   const id = String(process.pid)
-  const cleanup = () => ["json", "rows", "pos"].forEach((ext) => rmSync(file(id, ext), { force: true }))
+  const cleanup = (): void => ["json", "rows", "pos"].forEach((ext): void => rmSync(file(id, ext), { force: true }))
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-    process.on(signal, () => {
+    process.on(signal, (): never => {
       cleanup()
       process.exit(130)
     })
@@ -115,7 +115,7 @@ export async function show() {
   }
   env.FZF_COLUMNS ||= String(process.stdout.columns || 60)
   const start = (state.find ? `unbind(${LETTERS})+` : "") + draw(id, state, "", { opening: true })
-  const run = (command: string) => `transform(${RADAR} ${command})`
+  const run = (command: string): string => `transform(${RADAR} ${command})`
   const reload = run(`_reload ${id} {2}`)
   const enter = run(`_key ${id} enter {1} {2}`)
 
@@ -133,7 +133,7 @@ export async function show() {
     "--bind=j:down,k:up,ctrl-j:down,ctrl-n:down,ctrl-k:up,ctrl-p:up,g:first,G:last,home:first,end:last",
     "--bind=change:best", "--bind=q:abort,alt-space:abort,alt-a:abort,alt-s:abort,ctrl-c:abort",
     `--bind=enter:${enter},l:${enter}`,
-    ...KEYS.map((k) => `--bind=${k}:${run(`_key ${id} ${k} {1} {2}`)}`),
+    ...KEYS.map((k): string => `--bind=${k}:${run(`_key ${id} ${k} {1} {2}`)}`),
   ], {
     stdin: Bun.file(file(id, "rows")),
     stdout: "inherit",
@@ -146,7 +146,7 @@ export async function show() {
 }
 
 /** The fzf commands: _reload, _key, and _go. They print fzf actions. */
-export async function command(name: string, args: string[]) {
+export async function command(name: string, args: string[]): Promise<string> {
   if (name === "_go") {
     if (args[0] === "a") goPane(args[1])
     if (args[0] === "s") goSession(args[1])

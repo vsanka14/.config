@@ -19,9 +19,9 @@ export const EVENTS = ["start", "work", "ask", "stop", "error", "end"] as const
 export type Event = (typeof EVENTS)[number]
 
 /** Moves the agent in a pane to its next state. Returns false when the pane is not there. */
-export function event(id: string, event: Event) {
+export function event(id: string, event: Event): boolean {
   const snapshot = parse(read())
-  const pane = snapshot.panes.find((pane) => pane.id === id)
+  const pane = snapshot.panes.find((pane): boolean => pane.id === id)
   if (!pane) return false
   if (event === "start" && (pane.state === "working" || pane.state === "awaiting")) return true
 
@@ -35,7 +35,7 @@ export function event(id: string, event: Event) {
     return true
   }
 
-  const seen = snapshot.clients.some((client) => client.sees && client.pane === id)
+  const seen = snapshot.clients.some((client): boolean => client.sees && client.pane === id)
   const next = {
     start: "idle",
     work: "working",
@@ -53,9 +53,9 @@ export function event(id: string, event: Event) {
 }
 
 /** A done agent that you look at becomes idle. */
-export function ack(id: string) {
+export function ack(id: string): void {
   const snapshot = parse(read())
-  const pane = snapshot.panes.find((pane) => pane.id === id)
+  const pane = snapshot.panes.find((pane): boolean => pane.id === id)
   if (pane?.state !== "done") return
   pane.state = "idle"
   refresh(snapshot, [["set-option", "-p", "-t", id, "@radar_state", "idle"]])
@@ -66,11 +66,11 @@ export function ack(id: string) {
  * changes of `writes`. Each session gets @radar-status-text: one pill for each session, in the color of its most
  * urgent agent, with the current session filled. One session shows nothing.
  */
-export function refresh(snapshot: Snapshot, writes: string[][] = [], notify = true) {
+export function refresh(snapshot: Snapshot, writes: string[][] = [], notify = true): void {
   const m = model(snapshot)
-  const pills = (current: number) =>
+  const pills = (current: number): string =>
     m.sessions
-      .map((name, i) => {
+      .map((name, i): string => {
         const top = m.top.get(name)
         const key = i === 9 ? "0" : String(i + 1)
         if (i === current) return `#[fg=${COLORS[top ?? "idle"]},bg=${COLORS.pill},bold] ${key} #[default] `
@@ -79,7 +79,7 @@ export function refresh(snapshot: Snapshot, writes: string[][] = [], notify = tr
       .join("") + "#[default]"
   tmuxAll([
     ...writes,
-    ...m.sessions.map((name, i) => [
+    ...m.sessions.map((name, i): string[] => [
       "set-option",
       "-q",
       "-t",

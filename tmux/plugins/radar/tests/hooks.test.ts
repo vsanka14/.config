@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Lab, type Status } from "./harness";
 
 let lab: Lab;
-beforeAll(() => {
+beforeAll((): void => {
   lab = Lab.start(["main", "other"]);
 });
-afterAll(() => lab.stop());
+afterAll((): void => lab.stop());
 
 type Step = [event: string, payload?: object];
 const prompt: Step = ["userPromptSubmitted"];
@@ -42,9 +42,9 @@ const cases: [name: string, steps: Step[], expected: Status][] = [
   ["an unknown event changes nothing", [prompt, ["somethingNew"]], "working"],
 ];
 
-describe("hook transitions", () => {
+describe("hook transitions", (): void => {
   for (const [name, steps, expected] of cases) {
-    test(name, () => {
+    test(name, (): void => {
       const pane = lab.agent("main");
       for (const [event, payload] of steps) {
         const result = lab.hook(pane, event, payload);
@@ -56,10 +56,10 @@ describe("hook transitions", () => {
   }
 });
 
-describe("radar event", () => {
-  test("any agent can drive the state machine with the public events", () => {
+describe("radar event", (): void => {
+  test("any agent can drive the state machine with the public events", (): void => {
     const pane = lab.agent("main");
-    const step = (event: string) => expect(lab.radar(["event", pane, event]).code).toBe(0);
+    const step = (event: string): void => expect(lab.radar(["event", pane, event]).code).toBe(0);
     step("work");
     expect(lab.status(pane)).toBe("working");
     step("ask");
@@ -74,8 +74,8 @@ describe("radar event", () => {
   });
 });
 
-describe("hook input", () => {
-  test("bad input is silent and changes nothing", () => {
+describe("hook input", (): void => {
+  test("bad input is silent and changes nothing", (): void => {
     const pane = lab.agent("main");
     lab.hook(pane, "userPromptSubmitted");
     for (const result of [
@@ -91,14 +91,14 @@ describe("hook input", () => {
     lab.tmux("kill-pane", "-t", pane);
   });
 
-  test("an empty body is accepted", () => {
+  test("an empty body is accepted", (): void => {
     const pane = lab.agent("main");
     expect(lab.radar(["hook", "userPromptSubmitted"], { stdin: "", env: { TMUX_PANE: pane } }).code).toBe(0);
     expect(lab.status(pane)).toBe("working");
     lab.tmux("kill-pane", "-t", pane);
   });
 
-  test("a hook refreshes the status bar", () => {
+  test("a hook refreshes the status bar", (): void => {
     const pane = lab.agent("other");
     lab.hook(pane, "preToolUse", { toolName: "ask_user" });
     expect(lab.statusText("main")).toContain("#[fg=#f7768e,bold]2 ");
@@ -108,66 +108,66 @@ describe("hook input", () => {
   });
 });
 
-describe("agent detection", () => {
-  test("only panes that run copilot are agents", () => {
+describe("agent detection", (): void => {
+  test("only panes that run copilot are agents", (): void => {
     const shell = lab.shell("main");
     const agent = lab.agent("main");
     lab.hook(shell, "userPromptSubmitted");
-    const panes = lab.list().map((row) => row.pane);
+    const panes = lab.list().map((row): string => row.pane);
     expect(panes).toContain(agent);
     expect(panes).not.toContain(shell);
     lab.tmux("kill-pane", "-t", shell);
     lab.tmux("kill-pane", "-t", agent);
   });
 
-  test("rows sort by urgency, then the longest wait", () => {
+  test("rows sort by urgency, then the longest wait", (): void => {
     const working = lab.agent("main");
     const awaiting = lab.agent("other");
     const idle = lab.agent("main");
     lab.hook(working, "userPromptSubmitted");
     lab.hook(awaiting, "preToolUse", { toolName: "ask_user" });
-    const rows = lab.list().filter((row) => [working, awaiting, idle].includes(row.pane));
-    expect(rows.map((row) => row.pane)).toEqual([awaiting, working, idle]);
+    const rows = lab.list().filter((row): boolean => [working, awaiting, idle].includes(row.pane));
+    expect(rows.map((row): string => row.pane)).toEqual([awaiting, working, idle]);
     for (const pane of [working, awaiting, idle]) lab.tmux("kill-pane", "-t", pane);
   });
 
-  test("list shows the target, the label, and a clean title", () => {
+  test("list shows the target, the label, and a clean title", (): void => {
     const pane = lab.agent("other", "Fix the sidebar");
     const plain = lab.agent("other");
     lab.tmux("select-pane", "-t", plain, "-T", "GitHub Copilot");
     lab.hook(pane, "preToolUse", { toolName: "ask_user" });
     const rows = lab.list();
-    const row = rows.find((entry) => entry.pane === pane)!;
+    const row = rows.find((entry): boolean => entry.pane === pane)!;
     const window = lab.tmux("display-message", "-p", "-t", pane, "#{window_index}.#{pane_index}");
     expect(row).toEqual({ rank: 1, pane, session: "other", target: `other:${window}`, label: "⏸ awaiting", title: "Fix the sidebar" });
-    expect(rows.find((entry) => entry.pane === plain)!.title).toBe("-");
-    expect(rows.find((entry) => entry.pane === plain)!.label).toBe("✓ idle");
+    expect(rows.find((entry): boolean => entry.pane === plain)!.title).toBe("-");
+    expect(rows.find((entry): boolean => entry.pane === plain)!.label).toBe("✓ idle");
     lab.tmux("kill-pane", "-t", pane);
     lab.tmux("kill-pane", "-t", plain);
   });
 });
 
 // A model of the transition table. Random event sequences must give the same status as the model.
-describe("hook transitions (property)", () => {
+describe("hook transitions (property)", (): void => {
   type State = Status | undefined;
   const events: [string, object, (s: State) => State][] = [
-    ["sessionStart", {}, (s) => (s === "working" || s === "awaiting" ? s : "idle")],
-    ["userPromptSubmitted", {}, () => "working"],
-    ["postToolUse", {}, () => "working"],
-    ["preToolUse", { toolName: "ask_user" }, () => "awaiting"],
-    ["preToolUse", { toolName: "bash" }, () => "working"],
-    ["notification", { notification_type: "permission_prompt" }, () => "awaiting"],
-    ["notification", { notification_type: "idle_prompt" }, (s) => s],
-    ["errorOccurred", { recoverable: true }, () => "working"],
-    ["errorOccurred", { recoverable: false }, () => "idle"],
-    ["agentStop", {}, (s) => (s === "working" ? "done" : "idle")],
-    ["sessionEnd", {}, () => undefined],
+    ["sessionStart", {}, (s): "awaiting" | "working" | "idle" => (s === "working" || s === "awaiting" ? s : "idle")],
+    ["userPromptSubmitted", {}, (): "working" => "working"],
+    ["postToolUse", {}, (): "working" => "working"],
+    ["preToolUse", { toolName: "ask_user" }, (): "awaiting" => "awaiting"],
+    ["preToolUse", { toolName: "bash" }, (): "working" => "working"],
+    ["notification", { notification_type: "permission_prompt" }, (): "awaiting" => "awaiting"],
+    ["notification", { notification_type: "idle_prompt" }, (s): Status | undefined => s],
+    ["errorOccurred", { recoverable: true }, (): "working" => "working"],
+    ["errorOccurred", { recoverable: false }, (): "idle" => "idle"],
+    ["agentStop", {}, (s): "done" | "idle" => (s === "working" ? "done" : "idle")],
+    ["sessionEnd", {}, (): undefined => undefined],
   ];
 
-  test("any event sequence ends in the status of the model", async () => {
+  test("any event sequence ends in the status of the model", async (): Promise<void> => {
     const fc = (await import("fast-check")).default;
     fc.assert(
-      fc.property(fc.array(fc.integer({ min: 0, max: events.length - 1 }), { maxLength: 6 }), (picks) => {
+      fc.property(fc.array(fc.integer({ min: 0, max: events.length - 1 }), { maxLength: 6 }), (picks): void => {
         const pane = lab.agent("main");
         let model: State;
         for (const i of picks) {

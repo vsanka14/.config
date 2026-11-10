@@ -18,12 +18,12 @@ import { goPane, goSession, option, parse, quote, RADAR, read, tmux, tmuxAll } f
 
 const env = process.env
 const [name = "", ...args] = process.argv.slice(2)
-const usage = (text: string) => {
+const usage = (text: string): number => {
   console.error(`usage: radar ${text}`)
   return 2
 }
 
-async function main() {
+async function main(): Promise<number> {
   // No command: find sessions, agents, and folders, then go to the selection. Outside tmux, this starts the server
   // (with no session, so exit-empty keeps it up while you choose) and attaches.
   if (name === "") {
@@ -37,7 +37,7 @@ async function main() {
     const target = (
       await Bun.file(env.RADAR_ATTACH)
         .text()
-        .catch(() => "")
+        .catch((): string => "")
     ).trim()
     rmSync(dir, { recursive: true, force: true })
     tmux("set", "-s", "exit-empty", "on")
@@ -57,7 +57,7 @@ async function main() {
 
   if (name === "event") {
     const { EVENTS, event } = await import("./state")
-    const next = EVENTS.find((e) => e === args[1])
+    const next = EVENTS.find((e): boolean => e === args[1])
     if (!next) return usage(`event PANE ${EVENTS.join("|")}`)
     return event(args[0], next) ? 0 : 1
   }
@@ -123,13 +123,13 @@ async function main() {
     const ack = `if-shell -F '#{==:#{@radar_state},done}' ${quote(`run-shell -b ${quote(`${RADAR} ack #{pane_id}`)}`)}`
     const refresh = `run-shell -b ${quote(`${RADAR} refresh --notify`)}`
     tmuxAll([
-      ...["after-select-pane", "after-select-window", "client-session-changed", "pane-focus-in"].map((hook) => [
+      ...["after-select-pane", "after-select-window", "client-session-changed", "pane-focus-in"].map((hook): string[] => [
         "set-hook",
         "-g",
         `${hook}[90]`,
         ack,
       ]),
-      ...["session-created", "session-closed", "session-renamed"].map((hook) => [
+      ...["session-created", "session-closed", "session-renamed"].map((hook): string[] => [
         "set-hook",
         "-g",
         `${hook}[90]`,
@@ -152,9 +152,9 @@ async function main() {
       ["M-;", "cycle prev"],
       ["M->", "session next"],
       ["M-<", "session prev"],
-      ...[..."123456789"].map((n) => [`M-${n}`, `session ${n}`]),
+      ...[..."123456789"].map((n): string[] => [`M-${n}`, `session ${n}`]),
     ]
-    tmuxAll(keys.map(([key, action]) => ["bind-key", "-n", key, "run-shell", "-b", `${RADAR} ${action} '#{pane_id}'`]))
+    tmuxAll(keys.map(([key, action]): string[] => ["bind-key", "-n", key, "run-shell", "-b", `${RADAR} ${action} '#{pane_id}'`]))
     tmux("run-shell", "-b", `${RADAR} refresh`)
     return 0
   }

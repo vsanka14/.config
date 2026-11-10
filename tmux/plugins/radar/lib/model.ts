@@ -47,24 +47,24 @@ export interface Model {
 export function model(snapshot: Snapshot): Model {
   const created = new Map<string, number>()
   for (const pane of snapshot.panes) if (!created.has(pane.session)) created.set(pane.session, pane.created)
-  const sessions = sortBy([...created.keys()], (name) => [created.get(name)!, name])
+  const sessions = sortBy([...created.keys()], (name): (string | number)[] => [created.get(name)!, name])
 
   const agents = sortBy(
     snapshot.panes
-      .filter((pane) => pane.command === "copilot")
-      .map((pane) => ({
+      .filter((pane): boolean => pane.command === "copilot")
+      .map((pane): Agent => ({
         pane: pane.id,
         session: pane.session,
         target: `${pane.session}:${pane.window}.${pane.index}`,
         title: pane.title.replace(/ - GitHub Copilot.*$/, "").replace(/^(GitHub Copilot)?$/, "-"),
-        state: STATES.find((state) => state === pane.state) ?? "idle",
+        state: STATES.find((state): boolean => state === pane.state) ?? "idle",
         since: pane.since,
       })),
-    (agent) => [STATES.indexOf(agent.state), agent.since, agent.session, agent.target],
+    (agent): (string | number)[] => [STATES.indexOf(agent.state), agent.since, agent.session, agent.target],
   )
 
   const top = new Map<string, State>()
-  const count = new Map(sessions.map((name) => [name, { awaiting: 0, working: 0, done: 0, idle: 0 }]))
+  const count = new Map(sessions.map((name): [string, Record<State, number>] => [name, { awaiting: 0, working: 0, done: 0, idle: 0 }]))
   for (const agent of agents) {
     count.get(agent.session)![agent.state]++
     const now = top.get(agent.session)
@@ -75,33 +75,33 @@ export function model(snapshot: Snapshot): Model {
     )
       top.set(agent.session, agent.state)
   }
-  return { sessions, agents, top, count, panes: new Map(snapshot.panes.map((pane) => [pane.id, pane])) }
+  return { sessions, agents, top, count, panes: new Map(snapshot.panes.map((pane): [string, Pane] => [pane.id, pane])) }
 }
 
 /** A stable sort by a key of numbers and strings, compared in order. */
-export function sortBy<T>(list: T[], key: (item: T) => (number | string)[]) {
-  const keys = new Map(list.map((item) => [item, key(item)]))
-  return list.toSorted((a, b) => compare(keys.get(a)!, keys.get(b)!))
+export function sortBy<T>(list: T[], key: (item: T) => (number | string)[]): T[] {
+  const keys = new Map(list.map((item): [T, (number | string)[]] => [item, key(item)]))
+  return list.toSorted((a, b): number => compare(keys.get(a)!, keys.get(b)!))
 }
 
-export function compare(x: (number | string)[], y: (number | string)[]) {
-  const i = x.findIndex((value, i) => value !== y[i])
+export function compare(x: (number | string)[], y: (number | string)[]): number {
+  const i = x.findIndex((value, i): boolean => value !== y[i])
   if (i < 0) return 0
   return x[i] < y[i] ? -1 : 1
 }
 
 /** The place of a pane in session order: the session number, the window, the pane. */
-export function position(model: Model, pane: string) {
+export function position(model: Model, pane: string): number[] {
   const p = model.panes.get(pane)
   if (!p) return [-1, -1, -1]
   return [model.sessions.indexOf(p.session), p.window, p.index]
 }
 
-export function sessionOf(model: Model, pane: string) {
+export function sessionOf(model: Model, pane: string): string {
   return model.panes.get(pane)?.session ?? ""
 }
 
-export function age(since: number) {
+export function age(since: number): string {
   if (!since) return ""
   const s = Math.max(Math.floor(Date.now() / 1000) - since, 0)
   if (s < 60) return `${s}s`
@@ -115,23 +115,23 @@ export function age(since: number) {
 export const RESET = "\x1b[0m"
 export const BOLD = "\x1b[1m"
 
-export function color(hex: string) {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+export function color(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i): number => parseInt(hex.slice(i, i + 2), 16))
   return `\x1b[38;2;${r};${g};${b}m`
 }
 
 /** The number of characters (code points). */
-export function width(text: string) {
+export function width(text: string): number {
   return [...text].length
 }
 
 /** Cuts the text to n characters, with an ellipsis when it is too long. */
-export function fit(text: string, n: number) {
+export function fit(text: string, n: number): string {
   const chars = [...text]
   if (chars.length <= n) return text
   return chars.slice(0, Math.max(n - 1, 0)).join("") + "…"
 }
 
-export function spaces(n: number) {
+export function spaces(n: number): string {
   return " ".repeat(Math.max(n, 0))
 }

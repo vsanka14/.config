@@ -25,20 +25,20 @@ export interface Snapshot {
 }
 
 /** Runs tmux. An argument that ends in ";" gets "\;", because tmux reads it as a command separator. */
-export function tmux(...args: string[]) {
-  const escaped = args.map((arg) => (arg !== ";" && arg.endsWith(";") ? arg.slice(0, -1) + "\\;" : arg))
+export function tmux(...args: string[]): { ok: boolean; out: string } {
+  const escaped = args.map((arg): string => (arg !== ";" && arg.endsWith(";") ? arg.slice(0, -1) + "\\;" : arg))
   const result = Bun.spawnSync(["tmux", ...escaped], { stdin: "ignore", stderr: "ignore" })
   return { ok: result.exitCode === 0, out: result.stdout.toString() }
 }
 
 /** Runs commands in one tmux call. tmux stops at the first command that fails. */
-export function tmuxAll(commands: string[][]) {
-  if (commands.length) tmux(...commands.flatMap((command, i) => (i ? [";", ...command] : command)))
+export function tmuxAll(commands: string[][]): void {
+  if (commands.length) tmux(...commands.flatMap((command, i): string[] => (i ? [";", ...command] : command)))
 }
 
-export const option = (name: string) => tmux("show-option", "-gqv", name).out.replace(/\n$/, "")
+export const option = (name: string): string => tmux("show-option", "-gqv", name).out.replace(/\n$/, "")
 
-export function quote(word: string) {
+export function quote(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`
 }
 
@@ -57,7 +57,7 @@ const PANE = [
 const CLIENT = "client\t#{&&:#{focus-events},#{m:*focused*,#{client_flags}}}\t#{pane_id}"
 
 /** One tmux call reads the options, the panes, and the clients. The panel keeps the text, so a key needs no tmux. */
-export function read() {
+export function read(): string {
   return tmux(
     "-u",
     "display-message",
@@ -76,15 +76,15 @@ export function read() {
 }
 
 export function parse(text: string): Snapshot {
-  const lines = text.split("\n").map((line) => line.split("\t"))
+  const lines = text.split("\n").map((line): string[] => line.split("\t"))
   return {
     here: lines[0][0],
     view: lines[0][1] ?? "",
     onChange: lines[0].slice(2).join("\t"),
     panes: lines
       .slice(1)
-      .filter((f) => f[0].startsWith("%"))
-      .map((f) => ({
+      .filter((f): boolean => f[0].startsWith("%"))
+      .map((f): Pane => ({
         id: f[0],
         session: f[1],
         created: Number(f[2]),
@@ -95,20 +95,20 @@ export function parse(text: string): Snapshot {
         command: f[7],
         title: f.slice(8).join("\t"), // the title is last, and it can hold tabs
       })),
-    clients: lines.filter((f) => f[0] === "client").map((f) => ({ sees: f[1] === "1", pane: f[2] })),
+    clients: lines.filter((f): boolean => f[0] === "client").map((f): Snapshot["clients"][number] => ({ sees: f[1] === "1", pane: f[2] })),
   }
 }
 
 // Outside tmux there is no client to switch. Bare `radar` attaches after fzf exits, so these give it the target.
-export function goPane(pane: string) {
+export function goPane(pane: string): void {
   if (tmux("switch-client", "-t", pane, ";", "select-window", "-t", pane, ";", "select-pane", "-t", pane).ok) return
   if (tmux("select-window", "-t", pane, ";", "select-pane", "-t", pane).ok) attachLater(pane)
 }
 
-export function goSession(name: string) {
+export function goSession(name: string): void {
   if (!tmux("switch-client", "-t", `=${name}`).ok) attachLater(`=${name}`)
 }
 
-function attachLater(target: string) {
+function attachLater(target: string): void {
   if (!process.env.TMUX && process.env.RADAR_ATTACH) writeFileSync(process.env.RADAR_ATTACH, `${target}\n`)
 }

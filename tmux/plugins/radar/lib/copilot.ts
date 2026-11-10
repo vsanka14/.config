@@ -37,14 +37,14 @@ export function event(hook: string, text: string): Event | undefined {
 }
 
 /** The tool of a preToolUse call: toolName, or the first name in toolCalls, but ask_user when one of them is. */
-function tool(body: Body) {
-  const names = body.toolCalls?.map((call) => call.name) ?? []
+function tool(body: Body): string {
+  const names = body.toolCalls?.map((call): string => call.name) ?? []
   return body.toolName ?? body.tool_name ?? (names.includes("ask_user") ? "ask_user" : (names[0] ?? ""))
 }
 
 /** The hook file. `command` runs `radar hook`. */
-export function descriptor(command: string) {
-  const hooks = HOOKS.map((hook) => {
+export function descriptor(command: string): string {
+  const hooks = HOOKS.map((hook): string => {
     const matcher = hook === "notification" ? `"matcher": "${ASK_NOTIFICATIONS.join("|")}", ` : ""
     return `    "${hook}": [{ "type": "command", ${matcher}"command": ${JSON.stringify(`${command} ${hook}`)}, "timeoutSec": 5 }]`
   })

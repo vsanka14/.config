@@ -49,6 +49,12 @@ export interface Row {
 
 type Env = Record<string, string | undefined>;
 
+export interface Result {
+  code: number;
+  out: string;
+  err: string;
+}
+
 export async function waitFor<T>(probe: () => T | undefined | false, what: string, ms = 3000): Promise<T> {
   const end = Date.now() + ms;
   let last: T | undefined | false;
@@ -100,7 +106,7 @@ export class Lab {
     return lab;
   }
 
-  run(argv: string[], options: { stdin?: string; env?: Env } = {}) {
+  run(argv: string[], options: { stdin?: string; env?: Env } = {}): Result {
     const env = { ...this.env, ...options.env };
     for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
     const result = Bun.spawnSync(argv, {
@@ -123,7 +129,7 @@ export class Lab {
     return this.run([REAL_TMUX, "-L", this.server, ...args]).out;
   }
 
-  radar(args: string[], options: { stdin?: string; env?: Env } = {}) {
+  radar(args: string[], options: { stdin?: string; env?: Env } = {}): Result {
     return this.run([BIN, ...args], options);
   }
 
@@ -150,7 +156,7 @@ export class Lab {
     return this.tmux("new-window", "-d", "-t", `=${session}:`, "-P", "-F", "#{pane_id}");
   }
 
-  hook(pane: string | undefined, event: string | undefined, payload: object = {}, env: Env = {}) {
+  hook(pane: string | undefined, event: string | undefined, payload: object = {}, env: Env = {}): Result {
     return this.radar(event ? ["hook", event] : ["hook"], {
       stdin: JSON.stringify(payload),
       env: { TMUX_PANE: pane, ...env },
@@ -163,14 +169,14 @@ export class Lab {
     return out
       .split("\n")
       .filter(Boolean)
-      .map((line) => {
+      .map((line): Row => {
         const [rank, pane, session, target, label, title] = line.split("\t");
         return { rank: Number(rank), pane, session, target, label, title };
       });
   }
 
   status(pane: string): Status | undefined {
-    const row = this.list().find((entry) => entry.pane === pane);
+    const row = this.list().find((entry): boolean => entry.pane === pane);
     return row ? (["awaiting", "working", "done", "idle", "unknown"] as Status[])[row.rank - 1] : undefined;
   }
 
@@ -196,7 +202,7 @@ export class Lab {
       stderr: "ignore",
     });
     this.clients.push(client);
-    await waitFor(() => this.tmux("list-clients", "-F", "#{session_name}").split("\n").includes(session), "client");
+    await waitFor((): boolean => this.tmux("list-clients", "-F", "#{session_name}").split("\n").includes(session), "client");
   }
 
   here(): string {

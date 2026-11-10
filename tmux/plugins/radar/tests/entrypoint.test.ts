@@ -2,12 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { BIN, Lab } from "./harness";
 
 let lab: Lab;
-afterEach(() => lab?.stop());
+afterEach((): void => lab?.stop());
 
-const rootKey = (key: string) => lab.tryTmux("list-keys", "-T", "root", key);
+const rootKey = (key: string): string => lab.tryTmux("list-keys", "-T", "root", key);
 
-describe("entry point", () => {
-  test("adds the status fragment once, at the end", () => {
+describe("entry point", (): void => {
+  test("adds the status fragment once, at the end", (): void => {
     lab = Lab.start();
     lab.tmux("set-option", "-g", "status-right", "%H:%M ");
     lab.load();
@@ -15,7 +15,7 @@ describe("entry point", () => {
     expect(lab.option("status-right")).toBe("%H:%M #{@radar-status-text}");
   });
 
-  test("binds the panel and the Alt keys in the root table", () => {
+  test("binds the panel and the Alt keys in the root table", (): void => {
     lab = Lab.start();
     lab.load();
     expect(rootKey("M-Space")).toContain("display-popup");
@@ -25,29 +25,29 @@ describe("entry point", () => {
     expect(rootKey("M-3")).toContain("session 3");
   });
 
-  test("sets the focus and session hooks at index 90", () => {
+  test("sets the focus and session hooks at index 90", (): void => {
     lab = Lab.start();
     lab.load();
-    const hooks = ["-g", "-gw", "-gp"].map((scope) => lab.tryTmux("show-hooks", scope)).join("\n");
+    const hooks = ["-g", "-gw", "-gp"].map((scope): string => lab.tryTmux("show-hooks", scope)).join("\n");
     for (const hook of ["after-select-pane", "after-select-window", "client-session-changed", "pane-focus-in"])
       expect(hooks).toContain(`${hook}[90]`);
     for (const hook of ["session-created", "session-closed", "session-renamed"]) expect(hooks).toContain(`${hook}[90]`);
   });
 
-  test("refreshes the status bar at load", async () => {
+  test("refreshes the status bar at load", async (): Promise<void> => {
     lab = Lab.start(["a-main", "b-web"]);
     lab.load();
     const { waitFor } = await import("./harness");
-    await waitFor(() => lab.statusText("a-main").includes("#[default]"), "status text at load");
+    await waitFor((): boolean => lab.statusText("a-main").includes("#[default]"), "status text at load");
   });
 });
 
-describe("setup", () => {
+describe("setup", (): void => {
   const EVENTS = ["sessionStart", "userPromptSubmitted", "permissionRequest", "notification", "preToolUse", "postToolUse",
     "postToolUseFailure", "errorOccurred", "agentStop", "sessionEnd", "subagentStart", "subagentStop"];
-  const descriptorPath = () => `${lab.env.HOME}/.copilot/hooks/tmux-agent-status.json`;
+  const descriptorPath = (): string => `${lab.env.HOME}/.copilot/hooks/tmux-agent-status.json`;
 
-  test("a symlink to bin/radar finds lib/", () => {
+  test("a symlink to bin/radar finds lib/", (): void => {
     lab = Lab.start();
     const link = `${lab.env.HOME}/bin/radar`;
     lab.run(["mkdir", "-p", `${lab.env.HOME}/bin`]);
@@ -57,14 +57,14 @@ describe("setup", () => {
     expect(code).toBe(0);
   });
 
-  test("install writes the hook file", () => {
+  test("install writes the hook file", (): void => {
     lab = Lab.start();
     const install = lab.radar(["setup", "install"]);
     expect(install.code).toBe(0);
     expect(install.out).toContain(`installed ${descriptorPath()}`);
   });
 
-  test("the descriptor names every event, and its commands drive the hook", async () => {
+  test("the descriptor names every event, and its commands drive the hook", async (): Promise<void> => {
     lab = Lab.start();
     lab.radar(["setup", "install"]);
     const json = JSON.parse(await Bun.file(descriptorPath()).text());

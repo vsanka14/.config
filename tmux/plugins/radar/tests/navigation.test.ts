@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Lab, waitFor, BIN } from "./harness";
+import { Lab, waitFor, BIN, type Result } from "./harness";
 
 let lab: Lab;
-afterEach(() => lab?.stop());
+afterEach((): void => lab?.stop());
 
-describe("session", () => {
-  test("number, next, and prev move in creation order and wrap", async () => {
+describe("session", (): void => {
+  test("number, next, and prev move in creation order and wrap", async (): Promise<void> => {
     lab = Lab.start(["a-one", "b-two", "c-three"]);
     await lab.attach("b-two");
-    const go = (to: string) => lab.radar(["session", to, lab.here()]);
+    const go = (to: string): Result => lab.radar(["session", to, lab.here()]);
     go("next");
     expect(lab.clientSession()).toBe("c-three");
     go("next");
@@ -21,7 +21,7 @@ describe("session", () => {
     expect(lab.clientSession()).toBe("a-one");
   });
 
-  test("a missing number, 0, or bad input changes nothing", async () => {
+  test("a missing number, 0, or bad input changes nothing", async (): Promise<void> => {
     lab = Lab.start(["one", "two"]);
     await lab.attach("one");
     for (const to of ["3", "0", "x"]) lab.radar(["session", to, lab.here()]);
@@ -29,7 +29,7 @@ describe("session", () => {
     expect(lab.radar(["session", "x", lab.here()]).code).not.toBe(0);
   });
 
-  test("session names with spaces work", async () => {
+  test("session names with spaces work", async (): Promise<void> => {
     lab = Lab.start(["a-one", "my app"]);
     await lab.attach("a-one");
     lab.radar(["session", "2", lab.here()]);
@@ -37,13 +37,13 @@ describe("session", () => {
   });
 });
 
-describe("cycle", () => {
-  test("next and prev move between agents in session order and wrap", async () => {
+describe("cycle", (): void => {
+  test("next and prev move between agents in session order and wrap", async (): Promise<void> => {
     lab = Lab.start(["a-first", "b-second", "c-third"]);
     const one = lab.agent("a-first");
     const two = lab.agent("c-third");
     await lab.attach("b-second");
-    const cycle = (direction: string) => lab.radar(["cycle", direction, lab.here()]);
+    const cycle = (direction: string): Result => lab.radar(["cycle", direction, lab.here()]);
     cycle("next");
     expect(lab.here()).toBe(two);
     cycle("next");
@@ -52,7 +52,7 @@ describe("cycle", () => {
     expect(lab.here()).toBe(two);
   });
 
-  test("attention goes to awaiting, then done agents, and acks done on arrival", async () => {
+  test("attention goes to awaiting, then done agents, and acks done on arrival", async (): Promise<void> => {
     lab = Lab.start(["a-first", "b-second", "c-third"]);
     lab.load();
     const done = lab.agent("a-first");
@@ -69,11 +69,11 @@ describe("cycle", () => {
     expect(lab.here()).toBe(awaiting);
     lab.radar(["cycle", "attention", lab.here()]);
     expect(lab.here()).toBe(done);
-    await waitFor(() => lab.status(done) === "idle", "done to clear after the user saw it");
+    await waitFor((): boolean => lab.status(done) === "idle", "done to clear after the user saw it");
     void idle;
   });
 
-  test("no agents shows a message and stays", async () => {
+  test("no agents shows a message and stays", async (): Promise<void> => {
     lab = Lab.start(["first", "second"]);
     await lab.attach("first");
     const start = lab.here();
@@ -82,8 +82,8 @@ describe("cycle", () => {
   });
 });
 
-describe("ack", () => {
-  test("focus on a done pane through the plugin hooks makes it idle", async () => {
+describe("ack", (): void => {
+  test("focus on a done pane through the plugin hooks makes it idle", async (): Promise<void> => {
     lab = Lab.start(["a-main", "b-web"]);
     lab.load();
     const pane = lab.agent("b-web");
@@ -93,11 +93,11 @@ describe("ack", () => {
     expect(lab.status(pane)).toBe("done");
     lab.tmux("switch-client", "-t", "=b-web");
     lab.tmux("select-window", "-t", pane);
-    await waitFor(() => lab.status(pane) === "idle", "the ack");
-    await waitFor(() => !lab.statusText("a-main").includes("#3fb950"), "the status bar after the ack");
+    await waitFor((): boolean => lab.status(pane) === "idle", "the ack");
+    await waitFor((): boolean => !lab.statusText("a-main").includes("#3fb950"), "the status bar after the ack");
   });
 
-  test("an agent that stops in the pane you look at goes to idle, not done", async () => {
+  test("an agent that stops in the pane you look at goes to idle, not done", async (): Promise<void> => {
     lab = Lab.start(["a-main", "b-web"]);
     const seen = lab.agent("a-main");
     const away = lab.agent("b-web");
@@ -112,7 +112,7 @@ describe("ack", () => {
     expect(lab.status(away)).toBe("done");
   });
 
-  test("a second ack for one jump does not put the pane in view mode", async () => {
+  test("a second ack for one jump does not put the pane in view mode", async (): Promise<void> => {
     lab = Lab.start(["a-main", "b-web"]);
     lab.load();
     const pane = lab.agent("b-web");
@@ -123,7 +123,7 @@ describe("ack", () => {
     expect(lab.tmux("display-message", "-p", "-t", pane, "#{pane_in_mode}").trim()).toBe("0");
   });
 
-  test("without focus-events, an agent that stops in the pane you look at stays done", async () => {
+  test("without focus-events, an agent that stops in the pane you look at stays done", async (): Promise<void> => {
     lab = Lab.start(["main"]);
     lab.load();
     const pane = lab.agent("main");
