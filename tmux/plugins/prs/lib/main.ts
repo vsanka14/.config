@@ -4,7 +4,7 @@ import { COLORS, PRS, tmux } from "./style"
 async function main(): Promise<number> {
   const [name = "show", ...args] = process.argv.slice(2)
   if (name === "show") return (await import("./prs")).show()
-  if (["_load", "_preview", "_open"].includes(name)) {
+  if (name.startsWith("_")) {
     process.stdout.write(await (await import("./prs")).command(name, args))
     return 0
   }

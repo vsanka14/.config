@@ -9,13 +9,22 @@ afterEach((): void => lab?.stop());
 const [PASS, FAIL, WAIT, SKIP, UNKNOWN, MISSING] = ["󰗠", "󰅙", "󰔟", "󰒭", "󰋗", "\u{f0130}"];
 const strip = (text: string): string => text.replace(/\x1b\[[0-9;]*m/g, "");
 const check = (name: string, conclusion = "SUCCESS", status = "COMPLETED"): object => ({ name, conclusion, status });
-const pr = (number: number, statusCheckRollup: object[] | null = [], extra: object = {}): object => ({
-  number, title: `Change ${number}`, isDraft: false, headRefName: "user/topic", reviewDecision: "APPROVED",
-  statusCheckRollup, ...extra,
+/** A PR node from the GitHub GraphQL search. */
+const node = (repo: string, number: number, contexts: object[] | null = [], extra: object = {}): object => ({
+  number, title: `Change ${number}`, isDraft: false, headRefName: "user/topic", headRefOid: `sha${number}`,
+  reviewDecision: "APPROVED", repository: { nameWithOwner: repo },
+  commits: { nodes: [{ commit: { statusCheckRollup: contexts && { contexts: { nodes: contexts } } } }] }, ...extra,
 });
+const pr = (number: number, contexts: object[] | null = [], extra: object = {}): object =>
+  node("acme/web", number, contexts, extra);
+const id = (number: number, repo = "acme/web"): string => `github.com/${repo}#${number}`;
 const dataFile = (): string => join(lab.dir, "prs.json");
 const stateFile = (): string => join(lab.dir, "state.json");
-const put = (prs: object[]): void => writeFileSync(dataFile(), JSON.stringify(prs));
+const put = (prs: object[]): void => writeFileSync(dataFile(), JSON.stringify({ data: { search: { nodes: prs } } }));
+const putAll = (nodes: object[]): void =>
+  writeFileSync(join(lab.dir, "global.json"), JSON.stringify({ data: { search: { nodes } } }));
+const state = (extra: object = {}): void =>
+  writeFileSync(stateFile(), JSON.stringify({ paths: [], scope: "repo", repo: "github.com/acme/web", prs: [], loading: true, ...extra }));
 const acl = (file: string, team: string): string =>
   `<code>${file}</code><br>[linkedin-multiproduct/${team}](https://github.com/orgs/linkedin-multiproduct/teams/${team})`;
 const OR = "<br><b>── OR ──</b><br>";
@@ -32,6 +41,7 @@ const OWNER = [
 function setup(): void {
   lab = Lab.start();
   put([]);
+  putAll([]);
   const gh = join(lab.bin, "gh");
   writeFileSync(gh, `#!${process.execPath}
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -42,13 +52,13 @@ if (existsSync(${JSON.stringify(join(lab.dir, "fail"))})) {
 }
 if (existsSync(${JSON.stringify(join(lab.dir, "slow"))})) Bun.sleepSync(3000);
 if (args[0] === "repo") console.log(JSON.stringify({nameWithOwner:"acme/web",url:"https://github.com/acme/web"}));
+else if (args.includes("graphql")) console.log(readFileSync(args.some((a) => a.includes(" repo:")) ? ${JSON.stringify(dataFile())} : ${JSON.stringify(join(lab.dir, "global.json"))}, "utf8"));
 else if (args[0] === "api") console.log(existsSync(${JSON.stringify(join(lab.dir, "owner.json"))}) ? readFileSync(${JSON.stringify(join(lab.dir, "owner.json"))}, "utf8") : "{}");
-else if (args[1] === "list") console.log(readFileSync(${JSON.stringify(dataFile())}, "utf8"));
 else if (args[1] === "view" && args.includes("--web")) console.log("");
 else process.exit(2);
 `);
   chmodSync(gh, 0o755);
-  writeFileSync(stateFile(), JSON.stringify({ paths: [], repo: "github.com/acme/web", prs: [] }));
+  state();
 }
 
 function load(): string {
@@ -101,11 +111,12 @@ describe("PR status", (): void => {
       check("Pre-merge"), check("Pre-merge validations / Teardown", "SKIPPED"),
       check("Owner Approval", "", "IN_PROGRESS"),
     ])]);
-    const row = load().split("\n").find((row): boolean => row.startsWith("42\t"))!;
+    const row = load().split("\n").find((row): boolean => row.startsWith(`${id(42)}\t`))!;
     expect(row).toMatch(new RegExp(`${PASS}\\s+${WAIT}\\s*$`));
-    expect(strip(lab.prs(["_preview", stateFile(), "42"]).out)).toMatch(/review\s+approved/);
+    expect(strip(lab.prs(["_preview", stateFile(), id(42)]).out)).toMatch(/review\s+approved/);
     const calls = readFileSync(join(lab.dir, "calls"), "utf8");
-    expect(calls).toContain('"--author","@me","--state","open"');
+    expect(calls).toContain("author:@me");
+    expect(calls).toContain("repo:acme/web");
   });
 
   test("distinguishes failed, queued, skipped, missing, and unknown checks, including legacy contexts", (): void => {
@@ -120,12 +131,12 @@ describe("PR status", (): void => {
     const rows = new Map(load().split("\n").map((row): [string, string] => {
       const [id, text] = row.split("\t"); return [id, text];
     }));
-    expect(rows.get("1")).toMatch(new RegExp(`${FAIL}\\s+${SKIP}\\s*$`));
-    expect(rows.get("2")).toMatch(new RegExp(`${WAIT}\\s+${UNKNOWN}\\s*$`));
-    expect(rows.get("3")).toMatch(new RegExp(`${MISSING}\\s+${MISSING}\\s*$`));
-    expect(rows.get("4")).toMatch(new RegExp(`${FAIL}\\s+${PASS}\\s*$`));
-    expect(rows.get("5")).toMatch(new RegExp(`draft ·.*${SKIP}\\s+${MISSING}\\s*$`));
-    const widths = ["1", "2", "3", "4", "5"].map((id): number => Bun.stringWidth(rows.get(id)!));
+    expect(rows.get(id(1))).toMatch(new RegExp(`${FAIL}\\s+${SKIP}\\s*$`));
+    expect(rows.get(id(2))).toMatch(new RegExp(`${WAIT}\\s+${UNKNOWN}\\s*$`));
+    expect(rows.get(id(3))).toMatch(new RegExp(`${MISSING}\\s+${MISSING}\\s*$`));
+    expect(rows.get(id(4))).toMatch(new RegExp(`${FAIL}\\s+${PASS}\\s*$`));
+    expect(rows.get(id(5))).toMatch(new RegExp(`draft ·.*${SKIP}\\s+${MISSING}\\s*$`));
+    const widths = [1, 2, 3, 4, 5].map((n): number => Bun.stringWidth(rows.get(id(n))!));
     expect(new Set(widths).size).toBe(1);
   });
 
@@ -157,7 +168,7 @@ describe("PR status", (): void => {
     expect(empty).not.toContain("#42");
     expect(empty).not.toContain("STALE");
     expect(empty).toContain("No open PRs by you");
-    writeFileSync(stateFile(), JSON.stringify({ paths: [], repo: "github.com/acme/web", prs: [] }));
+    state();
     writeFileSync(join(lab.dir, "fail"), "");
     const error = load();
     expect(error).toContain("r retry");
@@ -168,8 +179,8 @@ describe("PR status", (): void => {
     setup();
     writeFileSync(join(lab.dir, "owner.json"), JSON.stringify({ title: "Waiting", summary: OWNER }));
     put([pr(42, [check("Pre-merge"), check("Owner Approval", "", "IN_PROGRESS")], { headRefOid: "abc" })]);
-    expect(load()).toMatch(new RegExp(`42\\t.*${PASS}\\s+${WAIT}\\s*$`, "m"));
-    const text = strip(lab.prs(["_preview", stateFile(), "42"]).out);
+    expect(load()).toMatch(new RegExp(`#42\\t.*${PASS}\\s+${WAIT}\\s*$`, "m"));
+    const text = strip(lab.prs(["_preview", stateFile(), id(42)]).out);
     expect(text).toMatch(/owner\s+󰔟 needs 2\s+1 approved/);
     expect(text).toMatch(/󰔟 waiting\s+ads\s+ads-web\s+—\s+2\n\s+󰘍 or\s+acl-of-last-resort\s+last-web\n/);
     expect(text).toMatch(/󰔟 waiting\s+lib\s+lib-web\s+—\s+1\n/);
@@ -183,9 +194,9 @@ describe("PR status", (): void => {
     setup();
     writeFileSync(join(lab.dir, "owner.json"), JSON.stringify({ title: "Publish this PR to begin review" }));
     put([pr(42, [check("Owner Approval", "", "QUEUED")], { headRefOid: "abc", isDraft: true })]);
-    expect(load()).toMatch(new RegExp(`42\\t.*${SKIP}\\s*$`, "m"));
-    expect(strip(lab.prs(["_preview", stateFile(), "42"]).out)).toMatch(/owner\s+󰒭 draft/);
-    expect(strip(lab.prs(["_preview", stateFile(), "42"]).out)).toContain("Publish this PR to begin review");
+    expect(load()).toMatch(new RegExp(`#42\\t.*${SKIP}\\s*$`, "m"));
+    expect(strip(lab.prs(["_preview", stateFile(), id(42)]).out)).toMatch(/owner\s+󰒭 draft/);
+    expect(strip(lab.prs(["_preview", stateFile(), id(42)]).out)).toContain("Publish this PR to begin review");
   });
 
   test("reads the repository from the Git remote without asking GitHub", (): void => {
@@ -194,7 +205,7 @@ describe("PR status", (): void => {
       const repo = join(lab.dir, `repo-${url.length}`);
       expect(lab.run(["git", "init", "-q", repo]).code).toBe(0);
       expect(lab.run(["git", "-C", repo, "remote", "add", "origin", url]).code).toBe(0);
-      writeFileSync(stateFile(), JSON.stringify({ paths: [repo], prs: [] }));
+      state({ paths: [repo], repo: undefined });
       expect(load()).toContain("github.com/acme/web");
     }
     expect(readFileSync(join(lab.dir, "calls"), "utf8")).not.toContain('"repo","view"');
@@ -205,7 +216,7 @@ describe("PR status", (): void => {
     const repo = join(lab.dir, "repo");
     mkdirSync(repo);
     expect(lab.run(["git", "init", "-q", repo]).code).toBe(0);
-    writeFileSync(stateFile(), JSON.stringify({ paths: [lab.dir, repo], prs: [] }));
+    state({ paths: [lab.dir, repo], repo: undefined });
     put([pr(42, [], { title: "title\nwith\ttabs\u001b]0;bad\u0007" })]);
     const result = lab.prs(["_load", stateFile()], { env: { GH_REPO: "wrong/repo" } });
     expect(result.code).toBe(0);
@@ -256,7 +267,10 @@ describe("PR panel", (): void => {
     setup();
     const cache = join(lab.env.XDG_STATE_HOME!, "tmux-prs");
     mkdirSync(cache, { recursive: true });
-    writeFileSync(join(cache, "github.com_acme_web.json"), JSON.stringify({ prs: [pr(7)], updated: "09:00:00" }));
+    writeFileSync(join(cache, "github.com_acme_web.json"), JSON.stringify({
+      prs: [{ repository: "github.com/acme/web", number: 7, title: "Change 7", isDraft: false, headRefName: "x", reviewDecision: null, checks: [] }],
+      updated: "09:00:00",
+    }));
     writeFileSync(join(lab.dir, "slow"), "");
     put([pr(8)]);
     const panel = await open(undefined, "git@github.com:acme/web.git");
@@ -280,5 +294,81 @@ describe("PR panel", (): void => {
     await panel.see("Change 42");
     panel.keys("Escape");
     await panel.see("EXIT=0");
+  });
+});
+
+describe("global scope", (): void => {
+  const globalState = (): void => state({ scope: "global", repo: undefined });
+
+  test("groups your PRs from all repositories under a header for each repository", (): void => {
+    setup();
+    globalState();
+    putAll([
+      node("acme/web", 41), {},
+      node("acme/lib", 7, [check("Pre-merge"), check("Owner Approval", "", "IN_PROGRESS")]),
+      node("acme/web", 42),
+    ]);
+    const lines = load().split("\n").filter(Boolean);
+    expect(lines[0]).toContain("all repositories");
+    expect(lines.slice(3).map((line): string => line.split("\t")[0])).toEqual([
+      "@github.com/acme/lib", "github.com/acme/lib#7", "@github.com/acme/web", "github.com/acme/web#42", "github.com/acme/web#41",
+    ]);
+    expect(lines[3]).toMatch(/acme\/lib\s+1$/);
+    expect(lines[4]).toMatch(new RegExp(`#7.*${PASS}\\s+${WAIT}\\s*$`));
+    const calls = readFileSync(join(lab.dir, "calls"), "utf8");
+    expect(calls).toContain("author:@me");
+    expect(calls).toContain("repos/acme/lib/commits/sha7/check-runs");
+    expect(strip(lab.prs(["_preview", stateFile(), "github.com/acme/lib#7"]).out)).toMatch(/repo\s+acme\/lib/);
+    const cache = join(lab.env.XDG_STATE_HOME!, "tmux-prs", "global.json");
+    expect(JSON.parse(readFileSync(cache, "utf8")).prs).toHaveLength(3);
+  });
+
+  test("a load that ends after a scope change does not replace the new scope", async (): Promise<void> => {
+    setup();
+    put([pr(42)]);
+    writeFileSync(join(lab.dir, "slow"), "");
+    const child = Bun.spawn([BIN, "_load", stateFile()], { env: lab.env as Record<string, string>, stdout: "pipe" });
+    await Bun.sleep(500);
+    globalState();
+    await child.exited;
+    const saved = JSON.parse(readFileSync(stateFile(), "utf8"));
+    expect(saved.scope).toBe("global");
+    expect(saved.prs).toHaveLength(0);
+  });
+
+  test("a switches the panel between this repository and all repositories", async (): Promise<void> => {
+    setup();
+    put([pr(42)]);
+    putAll([node("acme/lib", 7)]);
+    const panel = await open(undefined, "git@github.com:acme/web.git", "Change 42");
+    expect(panel.screen()).toContain("a all repos");
+    panel.keys("a");
+    await panel.see("all repositories");
+    await panel.see("Change 7");
+    expect(panel.screen()).toContain("a this repo");
+    expect(panel.screen()).not.toContain("Change 42");
+    panel.keys("j", "Enter");
+    await waitFor((): boolean => readFileSync(join(lab.dir, "calls"), "utf8").includes('"view","7","--repo","github.com/acme/lib","--web"'), "browser request for the global PR");
+    panel.keys("a");
+    await panel.see("Change 42");
+    expect(panel.screen()).not.toContain("all repositories");
+  });
+
+  test("opens in global scope when the session has no Git repository", async (): Promise<void> => {
+    setup();
+    putAll([node("acme/lib", 7)]);
+    const empty = join(lab.dir, "empty");
+    mkdirSync(empty);
+    lab.tmux("new-session", "-d", "-s", "solo", "-c", empty);
+    const pane = lab.tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "solo:", "-c", empty,
+      "-e", `PATH=${lab.env.PATH}`, "-e", `TMPDIR=${lab.dir}`, `${BIN} show; echo EXIT=$?; sleep 60`);
+    lab.tmux("resize-window", "-t", pane, "-x", "96", "-y", "24");
+    const screen = await waitFor((): string | false => {
+      const text = lab.tmux("capture-pane", "-p", "-t", pane);
+      return text.includes("Change 7") && text;
+    }, "global list", 6000);
+    expect(screen).toContain("all repositories");
+    lab.tmux("send-keys", "-t", pane, "a");
+    await waitFor((): boolean => lab.tmux("capture-pane", "-p", "-t", pane).includes("No Git repository"), "scope refusal");
   });
 });

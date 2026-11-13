@@ -23,7 +23,12 @@ session's starting directory, then its other panes. Worktrees use the same GitHu
 repository from the Git remote (the `gh` default remote, then `upstream`, then `origin`). If it cannot read the remote,
 it asks `gh`. The panel keeps that repository until you close it.
 
-The panel shows the last results for the repository at once, marked `cached · updating…`, then loads new results.
+Press `a` to switch to **all repositories**. This scope shows all your open PRs on the GitHub host, from one search.
+The PRs are in groups, with a header row for each repository. The details show the repository of the selected PR.
+Press `a` again to go back to the current repository. When the session has no Git checkout, the panel opens in the
+all-repositories scope. The panel does not keep the scope after you close it.
+
+The panel shows the last results for the scope at once, marked `cached · updating…`, then loads new results.
 The plugin keeps these results in `${XDG_STATE_HOME:-~/.local/state}/tmux-prs/`.
 
 Each row shows the PR number, title, and two status icons: **pre-merge** for the `Pre-merge` check, and **ACL** for
@@ -41,7 +46,7 @@ Owner Approval stays pending until each changed path has an approval from one of
 from the check. The details show `needs N`, where N is the number of different ACL approvals that are still necessary.
 
 Use `j`/`k` to move, `Enter` to open the PR in your browser, and `Tab` to hide or show the details. The details
-show the branch, GitHub's review decision, the check status, and two tables:
+show the repository, the branch, GitHub's review decision, the check status, and two tables:
 
 - The ACL table has one row for each approval group: its status, ACL, team, approvers, and number of paths. Waiting
   groups come first. A `󰘍 or` row is another ACL that can give the same approval. `acl-of-last-resort` is always last.

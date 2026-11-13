@@ -1,6 +1,6 @@
-// prs.ts: open PRs for the repository under a popup. Only an open panel polls GitHub.
-// The panel shows the last results for the repository at once (from a cache file), then loads new ones.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
+// prs.ts: your open PRs in a popup, for the session's repository or for all repositories. Only an open panel polls
+// GitHub. The panel shows the cached results for the scope at once, then loads new ones.
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { BOLD, color, COLORS, FZF_COLORS, PRS, quote, RESET, tmux } from "./style"
 
@@ -9,7 +9,7 @@ interface Check {
   context?: string
   workflowName?: string
   status?: string
-  conclusion?: string
+  conclusion?: string | null
   state?: string
 }
 
@@ -22,29 +22,31 @@ export interface Rule {
 }
 
 interface Owner {
-  sha: string
   rules: Rule[]
   note?: string
   error?: string
 }
 
 interface PullRequest {
+  repository: string // HOST/OWNER/REPO
   number: number
   title: string
   isDraft: boolean
   headRefName: string
   headRefOid?: string
-  reviewDecision: string
-  statusCheckRollup: Check[] | null
+  reviewDecision: string | null
+  checks: Check[]
   owner?: Owner
 }
 
-interface Saved {
-  paths: string[]
-  repo?: string
-  prs: PullRequest[]
+/** The panel state. fzf commands share it through a JSON file. */
+interface State {
+  paths: string[] // the session's directories, to find its checkout
+  scope: "repo" | "global"
+  repo?: string // HOST/OWNER/REPO of the session's checkout; found on the first repo-scope load when not known
+  prs: PullRequest[] // sorted by repository, then newest first
   updated?: string
-  loading?: boolean
+  loading: boolean // true until the scope's first load ends; the load event starts it
   error?: string
 }
 
@@ -58,14 +60,23 @@ const BADGES: Record<Status, [string, string, string]> = {
   missing: ["\u{f0130}", "not run", COLORS.detail],
 }
 const LIMIT = 100
-const FIELDS = "number,title,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup"
+const REPO_ICON = "\u{f401}"
 const env = process.env
 const CACHE = `${env.XDG_STATE_HOME || `${env.HOME}/.local/state`}/tmux-prs`
 const clean = (text: string): string => text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ")
 const normalized = (text: string): string => text.toLowerCase().replace(/[\s_-]+/g, " ").trim()
-const label = (check: Check): string => check.name ?? check.context ?? ""
 const now = (): string => new Date().toLocaleTimeString("en-GB", { hour12: false })
 const tint = (hex: string, text: string): string => `${color(hex)}${text}${RESET}`
+const short = (repo: string): string => repo.replace(/^[^/]+\//, "")
+const keyOf = (pr: PullRequest): string => `${pr.repository}#${pr.number}`
+const read = (file: string): State => JSON.parse(readFileSync(file, "utf8"))
+const footer = (state: State): string =>
+  ` j/k move · enter open · a ${state.scope === "global" ? "this repo" : "all repos"} · tab details · r refresh · q close`
+
+function save(file: string, data: object): void {
+  writeFileSync(`${file}.tmp`, JSON.stringify(data))
+  renameSync(`${file}.tmp`, file)
+}
 
 function status(check: Check): Status {
   if (check.status && check.status !== "COMPLETED") return "pending"
@@ -79,15 +90,12 @@ function status(check: Check): Status {
 }
 
 function checks(pr: PullRequest, kind: "pre-merge" | "owner"): Check[] {
-  const all = pr.statusCheckRollup ?? []
   const name = kind === "owner" ? "owner approval" : "pre merge"
-  const exact = all.filter((check): boolean => normalized(label(check)) === name)
+  const exact = pr.checks.filter((c): boolean => normalized(c.name ?? c.context ?? "") === name)
   // The aggregate Pre-merge check is authoritative; its optional jobs can be skipped.
   if (exact.length || kind === "owner") return exact
-  return all.filter((check): boolean =>
-    /^pre merge(?:\b)/.test(normalized(label(check))) ||
-    /^pre merge(?:\b)/.test(normalized(check.workflowName ?? "")),
-  )
+  return pr.checks.filter((c): boolean => [c.name ?? c.context ?? "", c.workflowName ?? ""]
+    .some((text): boolean => /^pre merge\b/.test(normalized(text))))
 }
 
 function summary(list: Check[]): Status {
@@ -101,13 +109,21 @@ function badge(value: Status, text = BADGES[value][1]): string {
   return `${BOLD}${color(hex)}${icon} ${RESET}${color(hex)}${text.padEnd(7)}${RESET}`
 }
 
+/** A list cell: only the status icon, centered in a column of the given width. */
+function mark(value: Status, width: number): string {
+  const [icon, , hex] = BADGES[value]
+  const left = Math.floor((width - 1) / 2)
+  return `${" ".repeat(left)}${BOLD}${color(hex)}${icon}${RESET}${" ".repeat(width - 1 - left)}`
+}
+
 function cell(text: string, size: number): string {
+  const full = clean(text)
   let result = ""
-  for (const char of clean(text)) {
+  for (const char of full) {
     if (Bun.stringWidth(result + char) > size) break
     result += char
   }
-  if (result !== clean(text) && size > 0) {
+  if (result !== full && size > 0) {
     while (Bun.stringWidth(result + "…") > size) result = [...result].slice(0, -1).join("")
     result += "…"
   }
@@ -118,7 +134,6 @@ function cell(text: string, size: number): string {
 //   Status | Path | Approved By | ACL(s)
 // The ACL cell has alternatives, split by "── OR ──". Later tables (global owners) and the help are not read.
 
-const user = (login: string): string => login.replace(/_LinkedIn$/, "")
 const links = (text: string): string[] => [...text.matchAll(/\[([^\]]+)\]\(/g)].map((m): string => m[1])
 
 export function parseOwner(markdown: string): Rule[] {
@@ -131,7 +146,7 @@ export function parseOwner(markdown: string): Rule[] {
     rules.push({
       status: cells[0].startsWith("✅") ? "approved" : cells[0].startsWith("🔁") ? "reapprove" : "waiting",
       path: name ? `${name} ${globs}` : globs,
-      approvers: links(cells[2]).map(user),
+      approvers: links(cells[2]).map((login): string => login.replace(/_LinkedIn$/, "")),
       acls: cells[3]
         .split(/<b>\s*─+\s*OR\s*─+\s*<\/b>/)
         .map((part): { file: string; teams: string[] } => ({
@@ -147,52 +162,45 @@ export function parseOwner(markdown: string): Rule[] {
 
 const aclKey = (rule: Rule): string => rule.acls.map((acl): string => acl.file).join(" | ")
 
-/** The number of distinct ACL approvals that are still needed. */
-function needed(owner?: Owner): number {
-  return new Set(owner?.rules.filter((r): boolean => r.status !== "approved").map(aclKey)).size
-}
-
 function ownerState(pr: PullRequest): [Status, string?] {
   const value = summary(checks(pr, "owner"))
-  const n = needed(pr.owner)
+  // The number of distinct ACL approvals that are still needed.
+  const n = new Set(pr.owner?.rules.filter((r): boolean => r.status !== "approved").map(aclKey)).size
   if (pr.isDraft && value === "pending" && !n) return ["skipped", "draft"]
   return value === "pending" && n ? ["pending", `needs ${n}`] : [value]
 }
 
-const ownerBadge = (pr: PullRequest): string => badge(...ownerState(pr))
-
-/** A list cell: only the status icon, centered in a column of the given width. */
-function mark(value: Status, width: number): string {
-  const [icon, , hex] = BADGES[value]
-  const left = Math.floor((width - 1) / 2)
-  return `${" ".repeat(left)}${BOLD}${color(hex)}${icon}${RESET}${" ".repeat(width - 1 - left)}`
-}
-
-function rows(state: Saved): string {
-  const cols = Math.max(50, Number(env.FZF_COLUMNS) || Number(env.PRS_COLUMNS) || 94)
+/** The list rows for fzf: three header lines, then one row per PR. Global scope adds a row per repository. */
+function rows(state: State): string[] {
+  const cols = Math.max(50, Number(env.FZF_COLUMNS) || process.stdout.columns || 94)
   const titleWidth = cols - 32
+  const global = state.scope === "global"
   const count = state.prs.length === LIMIT ? `${LIMIT}+` : String(state.prs.length)
-  const heading = state.repo ?? "pull requests"
   const note = state.error
     ? `${state.updated ? `STALE · last update ${state.updated} · ` : ""}${state.error}`
     : state.loading
       ? state.updated ? `${count} open · cached ${state.updated} · updating…` : "Loading from GitHub…"
-      : `${count} open · updated ${state.updated} · refresh 60s`
+      : `${count} open · updated ${state.updated}`
   const lines = [
-    `-\t${BOLD}${color(COLORS.accent)}${cell(heading, cols - 3)}${RESET}`,
+    `-\t${BOLD}${color(COLORS.accent)}${cell(global ? "\u{f0ac} all repositories" : state.repo ?? "pull requests", cols - 3)}${RESET}`,
     `-\t${color(state.error ? COLORS.awaiting : COLORS.detail)}${cell(note, cols - 3)}${RESET}`,
     `-\t${color(COLORS.detail)}${"PR".padEnd(10)}${cell("title", titleWidth)}  pre-merge  ACL${RESET}`,
   ]
+  let group = ""
   for (const pr of state.prs) {
-    const title = `${pr.isDraft ? "draft · " : ""}${pr.title}`
-    lines.push(`${pr.number}\t${color(pr.isDraft ? COLORS.detail : COLORS.folder)}${pr.isDraft ? "\u{f068c}" : "\u{f407}"} ${RESET}` +
+    if (global && pr.repository !== group) {
+      group = pr.repository
+      const size = state.prs.filter((p): boolean => p.repository === group).length
+      lines.push(`@${group}\t${BOLD}${tint(COLORS.title, `${REPO_ICON} ${short(group)}`)}  ${tint(COLORS.detail, String(size))}`)
+    }
+    lines.push(`${keyOf(pr)}\t${color(pr.isDraft ? COLORS.detail : COLORS.folder)}${pr.isDraft ? "\u{f068c}" : "\u{f407}"} ${RESET}` +
       `${color(COLORS.subtext)}${`#${pr.number}`.padEnd(8)}${RESET}` +
-      `${color(COLORS.text)}${cell(title, titleWidth)}${RESET}  ` +
+      `${color(COLORS.text)}${cell(`${pr.isDraft ? "draft · " : ""}${pr.title}`, titleWidth)}${RESET}  ` +
       `${mark(summary(checks(pr, "pre-merge")), 9)}  ${mark(ownerState(pr)[0], 3)}`)
   }
   if (!state.prs.length && !state.loading)
     lines.push(`-\t${color(COLORS.detail)}${state.error ? "r retry · q close" : "No open PRs by you"}${RESET}`)
-  return lines.join("\n") + "\n"
+  return lines
 }
 
 async function gh(args: string[], cwd?: string): Promise<string> {
@@ -261,7 +269,32 @@ async function repository(candidates: string[]): Promise<string> {
   return `${new URL(repo.url).host}/${repo.nameWithOwner}`
 }
 
-const cacheFile = (repo: string): string => `${CACHE}/${repo.replace(/[^\w.-]+/g, "_")}.json`
+const SEARCH = `query($q: String!) { search(query: $q, type: ISSUE, first: ${LIMIT}) { nodes { ... on PullRequest {
+  number title isDraft headRefName headRefOid reviewDecision repository { nameWithOwner }
+  commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+    ... on CheckRun { name status conclusion checkSuite { workflowRun { workflow { name } } } }
+    ... on StatusContext { context state } } } } } } } } } } }`
+
+type SearchCheck = Omit<Check, "workflowName"> & { checkSuite?: { workflowRun: { workflow: { name: string } } | null } }
+type SearchNode = Omit<PullRequest, "repository" | "checks"> & {
+  repository: { nameWithOwner: string }
+  commits: { nodes: { commit: { statusCheckRollup: { contexts: { nodes: SearchCheck[] } } | null } }[] }
+}
+
+/** Your open PRs on one host, from one GraphQL search. `repo` limits the search to that repository. */
+async function search(host: string, repo?: string): Promise<PullRequest[]> {
+  const q = `is:pr is:open author:@me archived:false${repo ? ` repo:${short(repo)}` : ""}`
+  const out: { data: { search: { nodes: Partial<SearchNode>[] } } } =
+    JSON.parse(await gh(["api", "--hostname", host, "graphql", "-f", `query=${SEARCH}`, "-f", `q=${q}`]))
+  return (out.data.search.nodes.filter((node): boolean => Boolean(node.number)) as SearchNode[])
+    .map(({ repository, commits, ...pr }): PullRequest => ({
+      ...pr,
+      repository: `${host}/${repository.nameWithOwner}`,
+      checks: (commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []).map(({ checkSuite, ...check }): Check =>
+        ({ ...check, workflowName: checkSuite?.workflowRun?.workflow.name })),
+    }))
+    .sort((a, b): number => a.repository.localeCompare(b.repository) || b.number - a.number)
+}
 
 async function fetchOwner(repo: string, sha: string): Promise<Owner> {
   const [host, ...name] = repo.split("/")
@@ -271,59 +304,76 @@ async function fetchOwner(repo: string, sha: string): Promise<Owner> {
       "--jq", ".check_runs[0].output // {}"])
     const output: { title?: string; summary?: string; text?: string } = JSON.parse(text || "{}")
     const rules = parseOwner(`${output.summary ?? ""}\n${output.text ?? ""}`)
-    return rules.length ? { sha, rules } : { sha, rules, note: clean(output.title || output.summary?.split("\n")[0] || "") }
+    return rules.length ? { rules } : { rules, note: clean(output.title || output.summary?.split("\n")[0] || "") }
   } catch (error) {
-    return { sha, rules: [], error: error instanceof Error ? error.message : String(error) }
+    return { rules: [], error: error instanceof Error ? error.message : String(error) }
   }
 }
 
-async function pool<T, R>(items: T[], size: number, work: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = []
+async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void>): Promise<void> {
   let next = 0
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const i = next++
-      out[i] = await work(items[i])
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(size, items.length) }, (): Promise<void> => worker()))
-  return out
+  const worker = async (): Promise<void> => { while (next < items.length) await work(items[next++]) }
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker))
+}
+
+const cacheFile = (state: State): string | undefined => {
+  const name = state.scope === "global" ? "global" : state.repo
+  return name && `${CACHE}/${name.replace(/[^\w.-]+/g, "_")}.json`
+}
+
+/** Replaces the state's PRs with the cache for its scope. It starts no network request. */
+function cached(state: State): void {
+  state.prs = []
+  delete state.updated
+  try {
+    Object.assign(state, JSON.parse(readFileSync(cacheFile(state)!, "utf8")))
+  } catch {}
 }
 
 async function load(file: string, selected: string): Promise<string> {
-  const state: Saved = JSON.parse(readFileSync(file, "utf8"))
-  const before = new Map(state.prs.map((pr): [number, PullRequest] => [pr.number, pr]))
+  const state = read(file)
   try {
-    state.repo ||= await repository(state.paths)
-    const repo = state.repo
     // Ask for the owner details of the known commits while the list loads. Most refreshes change no commit.
-    const early = new Map<string, Promise<Owner>>()
-    for (const pr of state.prs.slice(0, 20))
-      if (pr.headRefOid && checks(pr, "owner").length) early.set(pr.headRefOid, fetchOwner(repo, pr.headRefOid))
-    const prs: PullRequest[] = JSON.parse(await gh(["pr", "list", "--repo", repo, "--author", "@me", "--state", "open",
-      "--limit", String(LIMIT), "--json", FIELDS]))
-    prs.sort((a, b): number => b.number - a.number)
-    await pool(prs, 8, async (pr): Promise<void> => {
-      if (!pr.headRefOid || !checks(pr, "owner").length) return
-      const owner = await (early.get(pr.headRefOid) ?? fetchOwner(repo, pr.headRefOid))
-      const old = before.get(pr.number)?.owner
-      pr.owner = owner.error && old?.sha === owner.sha && !old.error ? { ...old, error: owner.error } : owner
-    })
-    state.prs = prs
-    state.updated = now()
-    delete state.error
+    const owners = new Map<string, Promise<Owner>>()
+    const wanted = (pr: PullRequest): boolean => Boolean(pr.headRefOid && checks(pr, "owner").length)
+    const owner = (pr: PullRequest): Promise<Owner> => {
+      const key = `${pr.repository}@${pr.headRefOid}`
+      if (!owners.has(key)) owners.set(key, fetchOwner(pr.repository, pr.headRefOid!))
+      return owners.get(key)!
+    }
+    state.prs.slice(0, 20).filter(wanted).forEach(owner)
+    if (state.scope === "repo") state.repo ||= await repository(state.paths)
+    const prs = await search(state.repo?.split("/")[0] ?? "github.com", state.scope === "repo" ? state.repo : undefined)
+    await pool(prs.filter(wanted), 8, async (pr): Promise<void> => { pr.owner = await owner(pr) })
+    Object.assign(state, { prs, updated: now(), error: undefined })
     mkdirSync(CACHE, { recursive: true })
-    writeFileSync(`${cacheFile(repo)}.tmp`, JSON.stringify({ prs, updated: state.updated }))
-    renameSync(`${cacheFile(repo)}.tmp`, cacheFile(repo))
+    save(cacheFile(state)!, { prs, updated: state.updated })
   } catch (error) {
     state.error = error instanceof Error ? error.message : String(error)
   }
-  delete state.loading
-  writeFileSync(`${file}.tmp`, JSON.stringify(state))
-  renameSync(`${file}.tmp`, file)
-  const index = state.prs.findIndex((pr): boolean => String(pr.number) === selected)
-  writeFileSync(`${file}.pos`, `${state.prs.length || 1} ${index >= 0 ? `pos(${index + 1})` : "ignore"}\n`)
-  return rows(state)
+  // The scope can change while GitHub answers. Then this result is old: show the current state and keep it.
+  const current = read(file)
+  if (current.scope !== state.scope) return rows(current).join("\n") + "\n"
+  state.loading = false
+  save(file, state)
+  const list = rows(state)
+  const index = list.slice(3).findIndex((line): boolean => line.startsWith(`${selected}\t`))
+  writeFileSync(`${file}.pos`, `${list.length - 3} ${index >= 0 ? `pos(${index + 1})` : "ignore"}\n`)
+  return list.join("\n") + "\n"
+}
+
+/** The a key: switches between this repository and all repositories. It shows the cache; the load event loads. */
+function toggle(file: string): string {
+  const state = read(file)
+  if (state.scope === "global" && !checkout(state.paths))
+    return `change-footer(No Git repository in this session ·${footer(state)})`
+  state.scope = state.scope === "global" ? "repo" : "global"
+  state.loading = true
+  delete state.error
+  cached(state)
+  save(file, state)
+  writeFileSync(`${file}.rows`, rows(state).join("\n") + "\n")
+  return `change-footer(${footer(state)})+reload(cat ${quote(`${file}.rows`)})`
 }
 
 const ICONS = { approved: "󰗠", waiting: "󰔟", reapprove: "󰑓", or: "󰘍", path: "󰈔", branch: "󰘬", review: "󰊤" }
@@ -334,10 +384,10 @@ const STATES: Record<Rule["status"], [string, string, string]> = {
 }
 
 /** Rules grouped by the approval that they need: waiting groups by ACL set, approved groups by approvers. */
-function groups(owner: Owner): Rule[][] {
+function groups(rules: Rule[]): Rule[][] {
   const map = new Map<string, Rule[]>()
   const key = (r: Rule): string => (r.status === "approved" ? `a ${r.approvers.join(",")}` : `w ${aclKey(r)}`)
-  for (const rule of owner.rules) map.set(key(rule), [...(map.get(key(rule)) ?? []), rule])
+  for (const rule of rules) map.set(key(rule), [...(map.get(key(rule)) ?? []), rule])
   const rank = (list: Rule[]): number => ({ reapprove: 0, waiting: 1, approved: 2 })[list[0].status]
   return [...map.values()].sort((a, b): number => rank(a) - rank(b))
 }
@@ -351,7 +401,7 @@ function ownerTable(pr: PullRequest, width: number): string[] {
   if (!owner.rules.length)
     return owner.error ? lines : [...lines, tint(COLORS.detail, `  ${owner.note || "No ACL rules reported"}`)]
 
-  const list = groups(owner)
+  const list = groups(owner.rules)
   const rest = Math.max(24, width - 2 - 12 - 2 - 16 - 2 - 5 - 3)
   const aclWidth = Math.floor(rest * 0.45)
   const teamWidth = rest - aclWidth
@@ -395,58 +445,44 @@ function ownerTable(pr: PullRequest, width: number): string[] {
   return lines
 }
 
-function preview(state: Saved, number: number): string {
-  const pr = state.prs.find((pr): boolean => pr.number === number)
-  if (!pr) return clean(state.error ?? "No PR selected")
-  const width = Number(env.FZF_PREVIEW_COLUMNS) || 94
+
+function preview(state: State, key: string): string {
+  const pr = state.prs.find((pr): boolean => keyOf(pr) === key)
+  if (!pr) return clean(state.error ?? "")
   const review = (pr.reviewDecision || "none").toLowerCase().replaceAll("_", " ")
-  const owner = pr.owner?.rules ?? []
-  const approved = groups({ sha: "", rules: owner.filter((r): boolean => r.status === "approved") }).length
+  const approved = groups(pr.owner?.rules.filter((r): boolean => r.status === "approved") ?? []).length
   const field = (icon: string, name: string, value: string): string =>
     `  ${tint(COLORS.detail, `${icon} ${name.padEnd(11)}`)}${value}`
   const lines = [
     `${BOLD}${tint(COLORS.subtext, ` #${pr.number}`)}  ${BOLD}${tint(COLORS.text, clean(pr.title))}${RESET}`,
     "",
+    field(REPO_ICON, "repo", tint(COLORS.title, short(pr.repository))),
     field(ICONS.branch, "branch", tint(COLORS.folder, `${clean(pr.headRefName)}${pr.isDraft ? "  ·  draft" : ""}`)),
     field(ICONS.review, "review", tint(review === "approved" ? COLORS.done : COLORS.subtext, review)),
     field("󰙨", "pre-merge", badge(summary(checks(pr, "pre-merge")))),
-    field("󰡉", "owner", `${ownerBadge(pr)}${approved ? tint(COLORS.detail, `  ${approved} approved`) : ""}`),
+    field("󰡉", "owner", `${badge(...ownerState(pr))}${approved ? tint(COLORS.detail, `  ${approved} approved`) : ""}`),
     "",
-    ...ownerTable(pr, width),
+    ...ownerTable(pr, Number(env.FZF_PREVIEW_COLUMNS) || 94),
   ]
-  if (state.error) lines.push("", `${color(COLORS.awaiting)}STALE: ${clean(state.error)}${RESET}`)
+  if (state.error) lines.push("", tint(COLORS.awaiting, `STALE: ${clean(state.error)}`))
   return lines.join("\n")
 }
 
-export async function command(name: string, args: string[]): Promise<string> {
-  const [file, number] = args
-  if (name === "_load") return load(file, number)
-  const state: Saved = JSON.parse(readFileSync(file, "utf8"))
-  if (name === "_preview") return preview(state, Number(number))
-  if (state.repo && state.prs.some((pr): boolean => pr.number === Number(number))) {
-    try {
-      await gh(["pr", "view", number, "--repo", state.repo, "--web"])
-      return "change-footer(Opened in browser)"
-    } catch {
-      return "change-footer(Could not open browser · r refresh · q close)"
-    }
+/** The commands that fzf runs. They print rows, a preview, or fzf actions. */
+export async function command(name: string, [file, key = ""]: string[]): Promise<string> {
+  if (name === "_load") return load(file, key)
+  if (name === "_scope") return toggle(file)
+  const state = read(file)
+  if (name === "_next") return state.loading ? `reload(${PRS} _load ${quote(file)})` : ""
+  if (name === "_preview") return preview(state, key)
+  const pr = state.prs.find((pr): boolean => keyOf(pr) === key)
+  if (name !== "_open" || !pr) return "ignore"
+  try {
+    await gh(["pr", "view", String(pr.number), "--repo", pr.repository, "--web"])
+    return "change-footer(Opened in browser)"
+  } catch {
+    return "change-footer(Could not open browser · r refresh · q close)"
   }
-  return "ignore"
-}
-
-/** The first state: the repository from the local Git config, and its cached PRs. It starts no network request. */
-function initial(): Saved {
-  const state: Saved = { paths: paths(), prs: [], loading: true }
-  const cwd = checkout(state.paths)
-  state.repo = cwd ? localRepository(cwd) : undefined
-  if (state.repo && existsSync(cacheFile(state.repo))) {
-    try {
-      const cached: { prs: PullRequest[]; updated: string } = JSON.parse(readFileSync(cacheFile(state.repo), "utf8"))
-      state.prs = cached.prs
-      state.updated = cached.updated
-    } catch {}
-  }
-  return state
 }
 
 export async function show(): Promise<number> {
@@ -455,28 +491,27 @@ export async function show(): Promise<number> {
     await Bun.sleep(2000)
     return 1
   }
-  env.PRS_COLUMNS = String(process.stdout.columns || 94)
   const dir = mkdtempSync(`${tmpdir()}/tmux-prs-`)
   const file = `${dir}/state.json`
-  const cleanup = (): void => {
-    for (const path of [file, `${file}.tmp`, `${file}.pos`, `${file}.once`]) rmSync(path, { force: true })
-    rmdirSync(dir)
-  }
-  const state = initial()
-  writeFileSync(file, JSON.stringify(state))
+  const where = paths()
+  const cwd = checkout(where)
+  const state: State = { paths: where, scope: cwd ? "repo" : "global", repo: cwd && localRepository(cwd), prs: [], loading: true }
+  cached(state)
+  save(file, state)
   writeFileSync(`${file}.pos`, "0 ignore\n")
   const run = `${PRS} _load ${quote(file)} {1}`
   const fzf = Bun.spawn([
     "fzf", "--ansi", "--layout=reverse", "--info=hidden", "--no-separator", "--footer-border=none",
     "--delimiter=\t", "--with-nth=2..", "--header-lines=3", "--no-input", "--no-sort",
     "--pointer=▌", "--marker=", "--gutter= ", "--gutter-raw= ", "--highlight-line", "--no-mouse",
-    `--color=${FZF_COLORS}`, "--footer= j/k move · enter open · tab hide details · r refresh · q close",
-    // A start reload drops the cached rows on stdin before fzf draws them. The first load event starts it instead.
-    `--bind=load:transform([ -e ${quote(`${file}.once`)} ] || { : > ${quote(`${file}.once`)}; echo ${quote(`reload(${PRS} _load ${quote(file)})`)}; })`,
+    `--color=${FZF_COLORS}`, `--footer=${footer(state)}`,
+    // A start reload drops the rows on stdin before fzf draws them, so the load event starts each scope's first load.
+    `--bind=load:transform(${PRS} _next ${quote(file)})`,
     `--bind=r:reload(${run}),every(60):reload(${run})`,
     `--bind=result:transform(read -r n action < ${quote(`${file}.pos`)}; [ "$n" = "$FZF_TOTAL_COUNT" ] && echo "$action")`,
     "--bind=j:down,k:up,ctrl-j:down,ctrl-k:up,g:first,G:last",
     "--bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up",
+    `--bind=a:transform(${PRS} _scope ${quote(file)})`,
     "--bind=q:abort,esc:abort,alt-p:abort,ctrl-c:abort,tab:toggle-preview",
     `--bind=enter:transform(${PRS} _open ${quote(file)} {1})`,
     `--preview=${PRS} _preview ${quote(file)} {1}`,
@@ -485,7 +520,7 @@ export async function show(): Promise<number> {
     stdin: "pipe", stdout: "inherit", stderr: "inherit",
     env: { ...env, FZF_DEFAULT_OPTS: "", FZF_DEFAULT_OPTS_FILE: "", SHELL: "/bin/sh" },
   })
-  fzf.stdin.write(rows(state))
+  fzf.stdin.write(rows(state).join("\n") + "\n")
   fzf.stdin.end()
   const stop = (): void => { fzf.kill() }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, stop)
@@ -494,6 +529,6 @@ export async function show(): Promise<number> {
     return code === 130 ? 0 : code
   } finally {
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.off(signal, stop)
-    cleanup()
+    rmSync(dir, { recursive: true, force: true })
   }
 }
