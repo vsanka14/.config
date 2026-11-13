@@ -1,0 +1,3 @@
+#!/usr/bin/env bun
+// prs: a tmux popup with your open pull requests. See lib/main.ts.
+import "../lib/main.ts";
