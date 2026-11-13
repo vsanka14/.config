@@ -22,7 +22,6 @@ interface Body {
   tool_name?: string
   toolCalls?: { name: string }[]
   notification_type?: string
-  recoverable?: boolean
 }
 
 export function event(hook: string, text: string): Event | undefined {
@@ -31,7 +30,9 @@ export function event(hook: string, text: string): Event | undefined {
   if (WORK.includes(hook)) return "work"
   if (hook === "preToolUse") return ASK_TOOLS.includes(tool(body)) ? "ask" : "work"
   if (hook === "notification") return ASK_NOTIFICATIONS.includes(body.notification_type ?? "") ? "ask" : undefined
-  if (hook === "errorOccurred") return body.recoverable ? "work" : "error"
+  // The last failed retry also says recoverable, and no agentStop comes after it. A retry that works sends a
+  // work hook later.
+  if (hook === "errorOccurred") return "error"
   if (hook === "agentStop") return "stop"
   if (hook === "sessionEnd") return "end"
 }
