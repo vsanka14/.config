@@ -91,6 +91,9 @@ local ok, err = xpcall(function()
 	tags.goto_definition()
 	equal(6, vim.api.nvim_win_get_cursor(0)[1])
 	assert(vim.bo.modified)
+	-- Same-file jumps go on the jumplist, so <C-o> returns to the origin.
+	vim.cmd('execute "normal! \\<C-o>"')
+	equal(7, vim.api.nvim_win_get_cursor(0)[1])
 
 	-- Ctags remains available for other languages and stale line numbers.
 	local lua = write("example.lua", { "-- inserted", "local function target() end", "target()" })

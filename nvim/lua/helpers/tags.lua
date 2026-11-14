@@ -33,6 +33,8 @@ end
 
 local function jump_to(tag, tagname)
 	push_tagstack(tagname)
+	-- Cursor API moves skip the jumplist, so same-file jumps need an explicit entry for <C-o>.
+	vim.cmd("normal! m'")
 	if tag.filename ~= vim.api.nvim_buf_get_name(0) then
 		vim.cmd("edit " .. vim.fn.fnameescape(tag.filename))
 	end
