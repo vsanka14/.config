@@ -161,14 +161,14 @@ export function view(model: Model, panel: Panel, cols: number): {
   function prompt(): string {
     if (panel.find)
       return `show-input+change-header()+change-prompt( ${BOLD}${c("accent")}󰍉  ${RESET})+change-ghost(sessions, agents, directories)`
+    // kitty draws every pill glyph across two cells (see narrow_symbols in kitty.conf), so two spaces follow it.
     const pill = (tint: string, glyph: string, count: number, word: string): string =>
-      `${tint}${glyph} ${BOLD}${count}${RESET}${c("detail")} ${word}${RESET}`
-    // kitty draws these glyphs across two cells (see narrow_symbols in kitty.conf), so each gets one more space.
-    const agents = pill(c("accent"), "󰚩 ", model.agents.length, "agents")
+      `${tint}${glyph}  ${BOLD}${count}${RESET}${c("detail")} ${word}${RESET}`
+    const agents = pill(c("accent"), "󰚩", model.agents.length, "agents")
     if (panel.filter)
       return `hide-input+change-header(${pill(c(panel.filter), icon(panel.filter, 3), model.agents.filter(matches).length, panel.filter)})`
     if (panel.flat) return `hide-input+change-header(${agents})`
-    const sessions = pill(c("accent"), "󰆍 ", model.sessions.length, "sessions")
+    const sessions = pill(c("accent"), "󰆍", model.sessions.length, "sessions")
     return `hide-input+change-header(${sessions}${panel.agents ? `${c("rule")}  │  ${agents}` : ""})`
   }
 }
