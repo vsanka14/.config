@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync } from "fs";
+import { chmodSync, mkdirSync, writeFileSync } from "fs";
 import { join } from "path";
 import { BIN, Lab, waitFor } from "./harness";
 
@@ -57,6 +57,16 @@ describe("panel", (): void => {
     panel = await open("main");
     panel.keys("Escape");
     await panel.closed();
+  });
+
+  test("an fzf that is too old gets a clear message", (): void => {
+    lab = Lab.start(["main"]);
+    const fzf = join(lab.bin, "fzf");
+    writeFileSync(fzf, '#!/bin/sh\n[ "$1" = --version ] && echo "0.70.0 (brew)" && exit 0\necho "unknown event" >&2\nexit 2\n');
+    chmodSync(fzf, 0o755);
+    const result = lab.radar(["panel"]);
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("radar: the panel needs fzf 0.73 or later (for every), not 0.70.0 (brew)");
   });
 
   test("C-j and C-k move the pointer", async (): Promise<void> => {

@@ -23,7 +23,7 @@ necessary, then attaches to your selection.
 ## Requirements
 
 - tmux 3.3 or later
-- fzf 0.70 or later (the panel uses `change-ghost`, `change-with-nth`, and `every`)
+- fzf 0.73 or later (the panel uses `change-ghost`, `change-with-nth`, and `every`)
 - [Bun](https://bun.sh) 1.2 or later, and a POSIX `sh`
 - `zoxide` (optional): it sorts the project folders by use
 

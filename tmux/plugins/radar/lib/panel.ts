@@ -6,7 +6,7 @@
 //   _go KIND TARGET           go to a session (s), an agent (a), or a project folder (d)
 // The files of a panel, in $STATE/panels: ID.json (the state), ID.rows (the rows that fzf loads), and ID.pos (the
 // row to select after a reload).
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { model } from "./model"
 import { open, projects } from "./projects"
 import { session } from "./query"
@@ -21,8 +21,7 @@ const KEYS = ["a", "w", "d", "i", "v", "/", "tab", "ctrl-x", "esc", "bspace", ..
 
 interface Saved extends Panel {
   tmux: string // the last tmux read: a key draws from it, so it starts no tmux
-  rows: string // the last rows and top line: when they did not change, the action is `ignore`
-  prompt: string
+  prompt: string // the last top line: when it and ID.rows did not change, the action is `ignore`
 }
 
 const file = (id: string, ext: string): string => `${DIR}/${id}.${ext}`
@@ -33,16 +32,17 @@ function draw(id: string, state: Saved, cur = "", options: { live?: boolean; ope
   if (state.find && !state.folders) state.folders = projects() // the first time find needs them: not at open
   const next = view(model(parse(state.tmux)), state, Number(env.FZF_COLUMNS) || 60)
   state.order = next.order
-  const changed = next.rows !== state.rows || next.prompt !== state.prompt
-  state.rows = next.rows
+  const rows = file(id, "rows")
+  const changed =
+    options.opening || next.prompt !== state.prompt || !existsSync(rows) || readFileSync(rows, "utf8") !== next.rows
   state.prompt = next.prompt
   writeFileSync(file(id, "json"), JSON.stringify(state))
   if (!changed) return "ignore"
-  writeFileSync(file(id, "rows"), next.rows)
+  writeFileSync(rows, next.rows)
   if (options.opening) return next.prompt // fzf reads the first rows on stdin
 
-  // fzf's own --track blocks the keys while it reloads, so the panel keeps the selection itself. The result event
-  // selects the row when fzf shows the new row count.
+  // The panel keeps the selection itself. fzf's --track --id-nth drops (does not queue) each key that comes while fzf
+  // reloads. The result event selects the row when fzf shows the new row count.
   const row = env.FZF_QUERY ? -1 : next.ids.indexOf(cur, 1)
   if (row > 0) writeFileSync(file(id, "pos"), `${next.ids.length - 1} pos(${row})+unbind(result)\n`)
   return `${row > 0 ? "rebind(result)+" : ""}reload-sync(cat ${quote(file(id, "rows"))})+${next.prompt}`
@@ -110,7 +110,6 @@ export async function show(): Promise<number> {
     here: env.RADAR_PANE || snapshot.here,
     order: [],
     tmux: text,
-    rows: "",
     prompt: "",
   }
   env.FZF_COLUMNS ||= String(process.stdout.columns || 60)
@@ -128,6 +127,7 @@ export async function show(): Promise<number> {
     `--bind=start:unbind(result)+${start}`,
     // Apply pos() only after fzf loads the new row count.
     `--bind=result:transform(read -r n l < ${quote(file(id, "pos"))}; [ "$n" = "$FZF_TOTAL_COUNT" ] && echo "$l")`,
+    // transform, not bg-transform: fzf runs one transform at a time, so two commands never write ID.json together.
     `--bind=every(2):${reload}`, `--bind=r:${reload}`,
     `--bind=every(0.25):change-with-nth(${FZF.frames.join("|")})`,
     "--bind=j:down,k:up,ctrl-j:down,ctrl-n:down,ctrl-k:up,ctrl-p:up,g:first,G:last,home:first,end:last",
@@ -142,7 +142,17 @@ export async function show(): Promise<number> {
   })
   const code = await fzf.exited
   cleanup()
+  if (code === 2) await old()
   return code
+}
+
+/** fzf exits with 2 when it does not know an option. If this fzf is too old for the panel, say so. */
+async function old(): Promise<void> {
+  const version = Bun.spawnSync(["fzf", "--version"]).stdout.toString().trim()
+  const [major = 0, minor = 0] = version.split(".").map(Number)
+  if (major > 0 || minor >= 73) return
+  console.error(`radar: the panel needs fzf 0.73 or later (for every), not ${version}`)
+  await Bun.sleep(2000)
 }
 
 /** The fzf commands: _reload, _key, and _go. They print fzf actions. */
