@@ -9,6 +9,7 @@
 //   view.ts      draws the fzf panel (Panel)
 //   panel.ts     runs the fzf panel and its keys
 //   projects.ts  the project folders, and a session for each
+//   resume.ts    saves the agents to a file, and resumes them after tmux restarts
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { tmpdir } from "node:os"
@@ -48,9 +49,10 @@ async function main(): Promise<number> {
   // A failing hook can stop the agent, so the hook is silent and always exits 0.
   if (name === "hook") {
     try {
-      const { event } = await import("./copilot")
-      const next = event(args[0], await Bun.stdin.text())
-      if (next && /^%\d+$/.test(env.TMUX_PANE ?? "")) (await import("./state")).event(env.TMUX_PANE!, next)
+      const { event, session } = await import("./copilot")
+      const text = await Bun.stdin.text()
+      const next = event(args[0], text)
+      if (next && /^%\d+$/.test(env.TMUX_PANE ?? "")) (await import("./state")).event(env.TMUX_PANE!, next, session(text))
     } catch {}
     return 0
   }
@@ -71,6 +73,13 @@ async function main(): Promise<number> {
   if (name === "refresh") {
     const { refresh } = await import("./state")
     refresh(parse(read()), [], args[0] === "--notify")
+    return 0
+  }
+
+  // Silent, because a tmux-resurrect hook runs them in run-shell, and output opens a view over the pane.
+  if (name === "save" || name === "restore") {
+    const resume = await import("./resume")
+    resume[name](args[0])
     return 0
   }
 
@@ -159,7 +168,7 @@ async function main(): Promise<number> {
     return 0
   }
 
-  return usage("[hook|event|ack|refresh|list|notifications|cycle|session|panel|setup install|init]")
+  return usage("[hook|event|ack|refresh|save|restore|list|notifications|cycle|session|panel|setup install|init]")
 }
 
 process.exitCode = await main()

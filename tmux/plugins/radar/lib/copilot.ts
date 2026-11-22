@@ -1,5 +1,5 @@
 // copilot.ts: the GitHub Copilot CLI hooks. `radar setup` writes the hook file, and each hook runs `radar hook NAME`
-// with the event JSON on stdin. This file changes a hook into a radar event.
+// with the event JSON on stdin. This file changes a hook into a radar event, and gives its session ID.
 import type { Event } from "./state"
 
 export const HOOK_FILE = `${process.env.COPILOT_HOME || `${process.env.HOME}/.copilot`}/hooks/tmux-agent-status.json`
@@ -18,6 +18,7 @@ const HOOKS = [...WORK, "sessionStart", "notification", "preToolUse", "errorOccu
 
 /** The parts of the hook JSON that radar reads. */
 interface Body {
+  sessionId?: string
   toolName?: string
   tool_name?: string
   toolCalls?: { name: string }[]
@@ -35,6 +36,17 @@ export function event(hook: string, text: string): Event | undefined {
   if (hook === "errorOccurred") return "error"
   if (hook === "agentStop") return "stop"
   if (hook === "sessionEnd") return "end"
+}
+
+/** The session ID in the hook JSON, or "" when there is none. */
+export function session(text: string): string {
+  const body: Body = JSON.parse(text || "{}")
+  return typeof body.sessionId === "string" ? body.sessionId : ""
+}
+
+/** The command that resumes a session in a shell. Only a safe ID gets a command, because the shell runs it. */
+export function resume(id: string): string | undefined {
+  if (/^[\w-]+$/.test(id)) return `copilot --resume=${id}`
 }
 
 /** The tool of a preToolUse call: toolName, or the first name in toolCalls, but ask_user when one of them is. */

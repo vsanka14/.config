@@ -10,11 +10,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { model } from "./model"
 import { open, projects } from "./projects"
 import { session } from "./query"
-import { goPane, goSession, parse, quote, RADAR, read, tmux } from "./tmux"
+import { goPane, goSession, parse, quote, RADAR, read, STATE, tmux } from "./tmux"
 import { FZF, type Panel, view } from "./view"
 
 const env = process.env
-const DIR = `${env.RADAR_STATE_DIR || `${env.XDG_STATE_HOME || `${env.HOME}/.local/state`}/radar`}/panels`
+const DIR = `${STATE}/panels`
 // In browse mode these letters are keys. Find mode unbinds them, so you can type them.
 const LETTERS = "j,k,g,G,l,a,w,d,i,v,q,r,/"
 const KEYS = ["a", "w", "d", "i", "v", "/", "tab", "ctrl-x", "esc", "bspace", ..."0123456789"]

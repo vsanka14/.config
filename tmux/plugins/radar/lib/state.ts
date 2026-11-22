@@ -1,6 +1,7 @@
 // state.ts: the agent state machine. It is the only code that writes the agent state of a pane:
 //   @radar_state   awaiting, working, done, or idle
 //   @radar_since   the time of the last change, in epoch seconds
+//   @radar_session the session ID of the agent, from its hooks. `radar save` writes it to a file to resume it later.
 //
 //   event   new state
 //   start   idle, but a working or awaiting agent keeps its state (a resumed session)
@@ -19,11 +20,16 @@ export const EVENTS = ["start", "work", "ask", "stop", "error", "end"] as const
 export type Event = (typeof EVENTS)[number]
 
 /** Moves the agent in a pane to its next state. Returns false when the pane is not there. */
-export function event(id: string, event: Event): boolean {
+export function event(id: string, event: Event, session = ""): boolean {
   const snapshot = parse(read())
   const pane = snapshot.panes.find((pane): boolean => pane.id === id)
   if (!pane) return false
-  if (event === "start" && (pane.state === "working" || pane.state === "awaiting")) return true
+  // A new ID comes when you resume or start another session in the same agent.
+  const ids = session && session !== pane.agentSession ? [["set-option", "-p", "-t", id, "@radar_session", session]] : []
+  if (event === "start" && (pane.state === "working" || pane.state === "awaiting")) {
+    tmuxAll(ids)
+    return true
+  }
 
   if (event === "end") {
     pane.state = ""
@@ -31,6 +37,7 @@ export function event(id: string, event: Event): boolean {
     refresh(snapshot, [
       ["set-option", "-pu", "-t", id, "@radar_state"],
       ["set-option", "-pu", "-t", id, "@radar_since"],
+      ["set-option", "-pu", "-t", id, "@radar_session"],
     ])
     return true
   }
@@ -48,6 +55,7 @@ export function event(id: string, event: Event): boolean {
   refresh(snapshot, [
     ["set-option", "-p", "-t", id, "@radar_state", pane.state],
     ["set-option", "-p", "-t", id, "@radar_since", String(pane.since)],
+    ...ids,
   ])
   return true
 }

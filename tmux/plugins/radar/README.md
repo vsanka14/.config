@@ -121,6 +121,7 @@ The data (tmux options, for your own formats):
 | Option                         | Scope   | Value                                       |
 | ------------------------------ | ------- | ------------------------------------------- |
 | `@radar_state`, `@radar_since` | pane    | The agent state, and the time of the change |
+| `@radar_session`               | pane    | The session ID of the agent, from its hooks |
 | `@radar-status-text`           | session | The status bar fragment                     |
 
 The commands (`bin/radar`):
@@ -134,12 +135,31 @@ The commands (`bin/radar`):
 | `session next\|prev\|N PANE`                    | Go to a session                                         |
 | `panel`                                         | Open the panel in the current terminal                  |
 | `refresh`                                       | Update the status bar                                   |
+| `save`                                          | Write the agents and their session IDs to a file        |
+| `restore`                                       | Resume the saved agents in their panes                  |
 
 For example, a key that only goes to the next agent that needs you, with no panel:
 
 ```tmux
 bind-key -n M-g run-shell -b '~/path/to/radar/bin/radar cycle attention "#{pane_id}"'
 ```
+
+## Restore agents after tmux restarts
+
+`radar save` writes one line for each agent to `$RADAR_STATE_DIR/agents.tsv` (default
+`~/.local/state/radar/agents.tsv`): the pane address (`session:window.pane`) and the session ID. `radar restore`
+reads the file and types `copilot --resume=ID` in the shell at each address. It types only into a shell, and only
+an ID of letters, digits, `_`, and `-`.
+
+Radar does not restore the layout. Use [tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect) for the
+layout, and run radar from its hooks:
+
+```tmux
+set -g @resurrect-hook-post-save-all '~/path/to/radar/bin/radar save'
+set -g @resurrect-hook-post-restore-all '~/path/to/radar/bin/radar restore'
+```
+
+The restored agents start as idle.
 
 ## Add an agent
 
@@ -163,7 +183,7 @@ Read the modules in this order. Each one starts with a comment, and the types sh
 4. `lib/state.ts` is the state machine, the only writer of the pane state. It also writes the status bar.
 5. `lib/query.ts` has the `list`, `notifications`, `cycle`, and `session` views.
 6. `lib/view.ts` draws the panel rows from the `Model` and a `Panel`. `lib/panel.ts` runs fzf and does the keys.
-7. `lib/projects.ts` is the sessionizer.
+7. `lib/projects.ts` is the sessionizer. `lib/resume.ts` saves the agents and resumes them.
 8. `lib/main.ts` reads the command and calls the modules. `init` (from `radar.tmux`) sets the hooks and the keys.
 
 Notes:

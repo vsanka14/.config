@@ -1,6 +1,9 @@
 // tmux.ts: run tmux, and read all that radar needs from it in one call.
 import { realpathSync, writeFileSync } from "node:fs"
 
+/** The folder for the files of radar: the panels, and the agents that `radar save` writes. */
+export const STATE = process.env.RADAR_STATE_DIR || `${process.env.XDG_STATE_HOME || `${process.env.HOME}/.local/state`}/radar`
+
 /** The radar command, quoted for sh. tmux and fzf run it. */
 export const RADAR = quote(realpathSync(process.argv[1]))
 
@@ -12,6 +15,7 @@ export interface Pane {
   index: number
   state: string // @radar_state: empty when no agent event came
   since: number // @radar_since, in epoch seconds
+  agentSession: string // @radar_session: the session ID of the agent, to resume it. Empty when there is none.
   command: string // the foreground command
   title: string
 }
@@ -51,6 +55,7 @@ const PANE = [
   "#{pane_index}",
   "#{@radar_state}",
   "#{@radar_since}",
+  "#{@radar_session}",
   "#{pane_current_command}",
   "#{pane_title}",
 ].join("\t")
@@ -92,8 +97,9 @@ export function parse(text: string): Snapshot {
         index: Number(f[4]),
         state: f[5],
         since: Number(f[6]) || 0,
-        command: f[7],
-        title: f.slice(8).join("\t"), // the title is last, and it can hold tabs
+        agentSession: f[7],
+        command: f[8],
+        title: f.slice(9).join("\t"), // the title is last, and it can hold tabs
       })),
     clients: lines.filter((f): boolean => f[0] === "client").map((f): Snapshot["clients"][number] => ({ sees: f[1] === "1", pane: f[2] })),
   }

@@ -109,6 +109,32 @@ describe("hook input", (): void => {
   });
 });
 
+describe("session ID", (): void => {
+  const id = (pane: string): string => lab.tmux("show-option", "-pqv", "-t", pane, "@radar_session");
+
+  test("a hook stores the ID, a new ID replaces it, and sessionEnd removes it", (): void => {
+    const pane = lab.agent("main");
+    lab.hook(pane, "sessionStart", { sessionId: "first" });
+    expect(id(pane)).toBe("first");
+    lab.hook(pane, "postToolUse");
+    expect(id(pane)).toBe("first");
+    lab.hook(pane, "userPromptSubmitted", { sessionId: "second" });
+    expect(id(pane)).toBe("second");
+    lab.hook(pane, "sessionEnd", { sessionId: "second" });
+    expect(id(pane)).toBe("");
+    lab.tmux("kill-pane", "-t", pane);
+  });
+
+  test("sessionStart on a working agent keeps the state and stores the new ID", (): void => {
+    const pane = lab.agent("main");
+    lab.hook(pane, "userPromptSubmitted", { sessionId: "first" });
+    lab.hook(pane, "sessionStart", { sessionId: "second" });
+    expect(lab.status(pane)).toBe("working");
+    expect(id(pane)).toBe("second");
+    lab.tmux("kill-pane", "-t", pane);
+  });
+});
+
 describe("agent detection", (): void => {
   test("only panes that run copilot are agents", (): void => {
     const shell = lab.shell("main");
