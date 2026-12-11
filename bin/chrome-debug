@@ -10,6 +10,7 @@
 #   chrome-debug -e|--ephemeral # throwaway profile, no login
 #   chrome-debug <name>         # named profile at ~/chrome-debug-profiles/<name>
 #   chrome-debug -h | --help
+# If Chrome already runs on the profile, prints its port and does not sync or launch.
 
 set -euo pipefail
 
@@ -19,7 +20,7 @@ REAL_CHROME_DATA="$HOME/Library/Application Support/Google/Chrome"
 LINKEDIN_EMAIL="vsankar@linkedin.com"
 
 case "${1:-}" in
-    -h|--help) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
 
 if [[ ! -x "$CHROME" ]]; then
@@ -36,14 +37,23 @@ case "${1:-}" in
     *)              mode=named; name="$1" ;;
 esac
 
-# SingletonLock is a symlink "<host>-<pid>"; refuse to reuse a dir a live Chrome
-# still owns, and clear a stale lock otherwise.
+# SingletonLock is a symlink "<host>-<pid>". If that pid is a live Chrome on this
+# dir with a responding debug port, print the port and exit (reuse). The port comes
+# from the process arguments, because DevToolsActivePort can be missing. A pid that
+# is not Chrome on this dir is a stale lock (pid reuse), so clear it.
 check_singleton() {
-    local dir="$1" label="$2" lock="$1/SingletonLock" pid
+    local dir="$1" label="$2" lock="$1/SingletonLock" pid cmd port
     if [[ -L "$lock" ]]; then
         pid="$(readlink "$lock")"; pid="${pid##*-}"
-        if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
-            echo "chrome-debug: $label is already in use by Chrome (pid $pid)" >&2
+        if [[ "$pid" =~ ^[0-9]+$ ]] && cmd="$(ps -ww -o command= -p "$pid" 2>/dev/null)" \
+            && [[ " $cmd " == *" --user-data-dir=$dir "* ]]; then
+            port="$(sed -n 's/.*--remote-debugging-port=\([0-9]*\).*/\1/p' <<<"$cmd")"
+            if [[ -n "$port" ]] && curl -sf "http://127.0.0.1:$port/json/version" >/dev/null 2>&1; then
+                printf 'chrome-debug: reusing pid=%s port=%s profile=%s\n' "$pid" "$port" "$dir" >&2
+                echo "$port"
+                exit 0
+            fi
+            echo "chrome-debug: $label is in use by Chrome (pid $pid) without a debug port" >&2
             exit 1
         fi
         rm -f "$lock" "$dir/SingletonCookie" "$dir/SingletonSocket"
@@ -107,6 +117,11 @@ PY
 
 profile_arg=()
 
+# The debug copies hold a logged-in session; keep the root private.
+if [[ "$mode" != ephemeral ]]; then
+    mkdir -p "$PROFILE_ROOT" && chmod 700 "$PROFILE_ROOT"
+fi
+
 case "$mode" in
     ephemeral)
         profile_dir=$(mktemp -d "${TMPDIR:-/tmp}/chrome-debug-XXXXXX")
@@ -119,6 +134,11 @@ case "$mode" in
         ;;
 
     linkedin)
+        profile_dir="$PROFILE_ROOT/linkedin"
+        dest_profile="$profile_dir/Default"
+        mkdir -p "$dest_profile"
+        check_singleton "$profile_dir" "profile 'linkedin'"
+
         src_profile=$(cd "$REAL_CHROME_DATA" 2>/dev/null && for d in Default Profile*; do
             [[ -f "$d/Preferences" ]] || continue
             if python3 -c "import json,sys; d=json.load(open('$d/Preferences')); sys.exit(0 if any(a.get('email')=='$LINKEDIN_EMAIL' for a in d.get('account_info',[])) else 1)" 2>/dev/null; then
@@ -136,11 +156,6 @@ case "$mode" in
                 echo "chrome-debug: warning: main Chrome is running (pid $p); quit it for an up-to-date login copy." >&2
             fi
         fi
-
-        profile_dir="$PROFILE_ROOT/linkedin"
-        dest_profile="$profile_dir/Default"
-        mkdir -p "$dest_profile"
-        check_singleton "$profile_dir" "profile 'linkedin'"
 
         echo "chrome-debug: syncing $LINKEDIN_EMAIL profile ($src_profile) -> debug copy..." >&2
         rsync -a --delete \
@@ -168,9 +183,12 @@ port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("",0)); print(s.get
 "$CHROME" \
     --remote-debugging-port="$port" \
     --user-data-dir="$profile_dir" \
-    "${profile_arg[@]}" \
+    ${profile_arg[@]+"${profile_arg[@]}"} \
     --no-first-run \
     --no-default-browser-check \
+    --disable-background-timer-throttling \
+    --disable-backgrounding-occluded-windows \
+    --disable-renderer-backgrounding \
     >/dev/null 2>&1 &
 
 chrome_pid=$!
