@@ -59,7 +59,8 @@ function key(id: string, state: Saved, name: string, kind: string, target: strin
   }
   if (name === "esc" && state.find === 1) {
     state.find = 0
-    return `clear-query+rebind(${LETTERS})+` + draw(id, state, target)
+    // fzf does not search again after clear-query when hide-input is in the same chain, so search() comes last.
+    return `clear-query+rebind(${LETTERS})+` + draw(id, state, target) + "+search()"
   }
   if (name === "esc" && !state.filter && !state.flat) return "abort"
   if (name === "esc" && state.filter) state.filter = ""

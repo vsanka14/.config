@@ -95,6 +95,17 @@ describe("panel", (): void => {
     await panel.closed();
   });
 
+  test("Esc after a find query shows all the sessions again", async (): Promise<void> => {
+    lab = Lab.start(["main", "other", "tscp-assets"]);
+    const panel = await open("main");
+    panel.keys("/", "t", "s", "c", "p");
+    await panel.gone("other");
+    panel.keys("Escape");
+    await panel.see("3 sessions");
+    await panel.see(/1 {2}main/);
+    await panel.see(/2 {2}other/);
+  });
+
   test("find shows the project folders, and Enter makes a session for one", async (): Promise<void> => {
     lab = Lab.start(["main"]);
     await lab.attach("main");
