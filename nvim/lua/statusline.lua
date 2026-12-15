@@ -119,6 +119,22 @@ local rdev_hl = {
 	connecting = "RdevSyncWarn",
 }
 
+-- rdev-info reports per-file problems (for example, a log the rdev appends to
+-- during transfer) as "error". Show them as the sync state while two-way sync
+-- stays connected, because the rest of the workspace keeps synchronizing.
+local function display_category(result)
+	local active = result.category == "error"
+		and result.localConnected == true
+		and result.remoteConnected == true
+		and result.paused == false
+		and type(result.mode) == "string"
+		and vim.startswith(result.mode, "two-way-")
+	if not active then
+		return result.category or "error"
+	end
+	return result.status == "watching" and "healthy" or "syncing"
+end
+
 local function set_rdev_status(category, name)
 	local group = rdev_hl[category] or "RdevSyncError"
 	local text = category == "missing" and "" or (escape(name ~= "" and name or "sync error") .. " ")
@@ -221,7 +237,7 @@ local function start_rdev_job(path)
 				end
 				local ok, result = pcall(vim.json.decode, table.concat(output, "\n"))
 				if code == 0 and ok and type(result) == "table" then
-					set_rdev_status(result.category or "error", result.shortName or "")
+					set_rdev_status(display_category(result), result.shortName or "")
 				else
 					set_rdev_status("error", "")
 				end
