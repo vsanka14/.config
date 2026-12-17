@@ -68,10 +68,10 @@ the active queue for that property, producing visible restarts and choppiness.
 
 The implementation intentionally uses two SketchyBar calls:
 
-- One non-animated call keeps every workspace pill drawn and resets the
-  focused pill to its small pop-start height.
-- One animated call updates all icon colors/offsets and pill colors/heights,
-  and appends every bounce keyframe to the same queue.
+- One non-animated call sets the focused icon color and resets the focused
+  pill to its small pop-start height.
+- One animated call fades unfocused icons, updates icon offsets and pill
+  colors and heights, and appends every bounce keyframe to the same queue.
 
 Workspace pills are always `background.drawing=on`. Unfocused pills are
 transparent (`0x001e2030`), so they can fade and shrink instead of snapping
@@ -143,8 +143,8 @@ When adding a workspace:
    update.
 
 For a new animated workspace property, add every keyframe to `animation_args`
-in one invocation. For an immediate property, add it to `background_args` or a
-renamed immediate-state array. Never have multiple scripts write the same
+in one invocation. For an immediate property, add it to `immediate_args`.
+Never have multiple scripts write the same
 animated property for the same event.
 
 ## Shell Compatibility
