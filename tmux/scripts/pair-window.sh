@@ -46,7 +46,7 @@ pick() {
         --delimiter=$'\t' --with-nth=2.. --accept-nth=1 \
         --pointer=▌ --marker= --gutter=' ' --gutter-raw=' ' --highlight-line \
         --color='fg:#d6d5de,bg:-1,fg+:-1:regular,bg+:#1c253c,pointer:#a7b6eb,gutter:-1,header:-1' \
-        --bind="j:down,k:up,g:first,G:last,q:abort,alt-R:abort,$2"
+        --bind="j:down,k:up,g:first,G:last,q:abort,$2"
 }
 
 add_row() {
@@ -185,11 +185,11 @@ case "$action" in
     toggle)
         target=$(partner "$window")
         if [[ -z "$target" ]] || ! in_session "$target" || [[ "$target" == "$window" ]]; then
-            message "No valid pair. Press Alt+Shift+r and select the partner window."
+            message "No valid pair. Press prefix + Shift+r and select the partner window."
             exit 1
         fi
         if [[ $(partner "$target") != "$window" ]]; then
-            message "The pair does not point back. Press Alt+Shift+r to pair the windows again."
+            message "The pair does not point back. Press prefix + Shift+r to pair the windows again."
             exit 1
         fi
         tmux select-window -t "$session:$target"
