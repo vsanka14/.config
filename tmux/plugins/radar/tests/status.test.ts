@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { COLORS, Lab, waitFor } from "./harness";
 
 let lab: Lab;
@@ -15,6 +17,20 @@ describe("status bar", (): void => {
     lab = Lab.start(["main"]);
     lab.radar(["refresh"]);
     expect(lab.statusText("main")).toBe("");
+  });
+
+  test("Kitty uses rounded keys only when the Midnight font is installed", (): void => {
+    lab = Lab.start(["main", "web"]);
+    lab.env.KITTY_WINDOW_ID = "1";
+    lab.radar(["refresh"]);
+    expect(visible(lab.statusText("main"))).toBe("🮊1▊🮊2▊");
+    const fonts = join(lab.env.HOME!, "Library", "Fonts");
+    mkdirSync(fonts, { recursive: true });
+    writeFileSync(join(fonts, "MidnightRadar.ttf"), "");
+    lab.hook(lab.agent("web"), "userPromptSubmitted");
+    const keys = lab.statusText("main");
+    expect(visible(keys)).toBe("\u{f5010}1\u{f5011}\u{f5010}2\u{f5011}");
+    expect(keys).toContain(`#[fg=${COLORS.working},bg=${COLORS.keycap}]2`);
   });
 
   test("switching sessions moves the highlight without moving the keys", (): void => {

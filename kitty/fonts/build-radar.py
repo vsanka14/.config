@@ -26,6 +26,12 @@ for code, name in enumerate(("radar", "awaiting", "done", "idle", "sessions", "s
     glyphs[name] = glyph(paths[name])
     cmap[code] = name
 
+# One cell at 11 pt with 12 px of extra line height. Leave a quarter cell outside each cap.
+glyphs["capLeft"] = glyph("M65 -42 V145 H39 Q16 145 16 122 V-19 Q16 -42 39 -42 Z")
+glyphs["capRight"] = glyph("M0 -42 H25 Q48 -42 48 -19 V122 Q48 145 25 145 H0 Z")
+cmap[0xF5010] = "capLeft"
+cmap[0xF5011] = "capRight"
+
 # Fill from twelve o'clock in eighths. Keep the same rim in every frame.
 for step in range(1, 9):
     angle = step * pi / 4
