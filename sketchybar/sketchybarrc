@@ -13,6 +13,7 @@ export ACCENT_RED=0xffff757f          # Red
 export FG_COLOR=0xffc8d3f5            # Moon foreground
 export FG_MUTED=0xff636da6            # Moon muted
 STATUS_LABEL_COLOR=0xffd6d5de
+STATUS_MUTED_COLOR=0xffa1aac6
 
 # Font
 FONT="JetBrainsMono Nerd Font"
@@ -22,8 +23,10 @@ FONT="JetBrainsMono Nerd Font"
 DISPLAY_PROFILE=$("$CONFIG_DIR/plugins/display.sh" --profile)
 if [ "$DISPLAY_PROFILE" = "external" ]; then
     CLOCK_LABEL_SIZE=14.0
+    STATUS_WORD_GAP=8
     STATUS_ICON_WIDTH=30
-    STATUS_ICON_SCALE=0.38
+    CALENDAR_SCALE=0.40
+    CLOCK_SCALE=0.38
     SHOW_FRONT_APP=true
     SHOW_BATTERY=false
     BAR_HEIGHT=80
@@ -38,8 +41,11 @@ if [ "$DISPLAY_PROFILE" = "external" ]; then
 else
     DISPLAY_PROFILE=laptop
     CLOCK_LABEL_SIZE=12.0
+    STATUS_WORD_GAP=7
     STATUS_ICON_WIDTH=20
-    STATUS_ICON_SCALE=0.25
+    CALENDAR_SCALE=0.30
+    CLOCK_SCALE=0.29
+    BATTERY_SCALE=0.22
     SHOW_FRONT_APP=false
     SHOW_BATTERY=true
     BAR_HEIGHT=64
@@ -48,8 +54,6 @@ else
     SPACE_WIDTH=42
     SPACE_BG_CORNER_RADIUS=12
     SPACE_BG_HEIGHT=40
-    # Match the clock cluster: 16pt status icons (64px * 0.25, battery glyph)
-    # and CLOCK_LABEL_SIZE labels.
     AGENT_ICON_SIZE=16.0
     AGENT_LABEL_SIZE=$CLOCK_LABEL_SIZE
 fi
@@ -60,6 +64,7 @@ BLUR_RADIUS=0
 STATUS_BG_CORNER_RADIUS=9
 STATUS_BG_HEIGHT=28
 DEFAULT_PADDING=12
+STATUS_PADDING=9
 export BAR_COLOR
 
 # Bar appearance
@@ -178,9 +183,11 @@ if [ "$SHOW_FRONT_APP" = true ]; then
         --subscribe front_app front_app_switched aerospace_workspace_change
 fi
 
-# Mode indicator (right side)
+# Right-side items
+sketchybar --default padding_left=$STATUS_PADDING padding_right=$STATUS_PADDING
 sketchybar --add item mode_indicator right \
     --set mode_indicator \
+        padding_right=$DEFAULT_PADDING \
         icon="󰩨" \
         icon.color=$ACCENT_RED \
         icon.padding_left=8 \
@@ -197,41 +204,60 @@ if [ "$SHOW_BATTERY" = true ]; then
     sketchybar --add item battery right \
         --set battery \
             update_freq=120 \
+            padding_right=$DEFAULT_PADDING \
             icon.font="$FONT:Bold:16.0" \
             icon.width=$STATUS_ICON_WIDTH \
             icon.padding_right=4 \
-            icon.background.image.scale=$STATUS_ICON_SCALE \
+            icon.background.image.scale=$BATTERY_SCALE \
             label.font="$FONT:Medium:$CLOCK_LABEL_SIZE" \
             label.color=$STATUS_LABEL_COLOR \
-            label.padding_left=7 \
+            label.padding_left=4 \
             label.padding_right=8 \
             script="$CONFIG_DIR/plugins/battery.sh" \
         --subscribe battery system_woke power_source_change
 fi
 
-# Date and time (right side)
+# Right-side items are laid out in reverse order. Reserve one character between text runs.
+sketchybar --add item clock.period right \
+    --set clock.period \
+        padding_left=$STATUS_WORD_GAP \
+        icon.drawing=off \
+        label.color=$STATUS_MUTED_COLOR \
+        label.font="$FONT:Medium:$CLOCK_LABEL_SIZE"
+
 sketchybar --add item clock right \
     --set clock \
         update_freq=10 \
+        padding_right=0 \
         icon="" \
         icon.width=$STATUS_ICON_WIDTH \
         icon.padding_right=4 \
         icon.background.drawing=on \
         icon.background.image="$CONFIG_DIR/icons/clock.png" \
-        icon.background.image.scale=$STATUS_ICON_SCALE \
+        icon.background.image.scale=$CLOCK_SCALE \
+        label.padding_left=3 \
         label.color=$STATUS_LABEL_COLOR \
         label.font="$FONT:Medium:$CLOCK_LABEL_SIZE" \
         script="$CONFIG_DIR/plugins/clock.sh"
 
+sketchybar --add item calendar.date right \
+    --set calendar.date \
+        padding_left=$STATUS_WORD_GAP \
+        icon.drawing=off \
+        label.color=$STATUS_LABEL_COLOR \
+        label.font="$FONT:Medium:$CLOCK_LABEL_SIZE"
+
 sketchybar --add item calendar right \
     --set calendar \
+        padding_right=0 \
         icon=" " \
         icon.width=$STATUS_ICON_WIDTH \
         icon.padding_right=4 \
         icon.background.drawing=on \
         icon.background.image="$CONFIG_DIR/icons/calendar.png" \
-        icon.background.image.scale=$STATUS_ICON_SCALE \
-        label.color=$STATUS_LABEL_COLOR \
+        icon.background.image.scale=$CALENDAR_SCALE \
+        label.padding_left=3 \
+        label.color=$STATUS_MUTED_COLOR \
         label.font="$FONT:Medium:$CLOCK_LABEL_SIZE"
 
 # Copilot agent status (right side, left of the clock cluster): one pill for each kind that needs attention, each
@@ -244,14 +270,18 @@ sketchybar --add item calendar right \
 # Icon and label sizes come from the display profile (AGENT_*_SIZE).
 for badge in done awaiting; do
   if [ "$badge" = done ]; then
-    badge_color=3fb950
+    badge_color=7ed6ad
+    badge_label=b9f0d4
+    badge_tint=1c3931
   else
-    badge_color=f7768e
+    badge_color=fa8996
+    badge_label=ffd1d8
+    badge_tint=432a37
   fi
   sketchybar --add item "agent.$badge" right \
       --set "agent.$badge" \
           drawing=off \
-          padding_left=-$DEFAULT_PADDING \
+          padding_left=-$STATUS_PADDING \
           icon="" \
           icon.font="$FONT:Bold:$AGENT_ICON_SIZE" \
           icon.width=0 \
@@ -262,11 +292,13 @@ for badge in done awaiting; do
           icon.padding_right=6 \
           label.font="$FONT:Medium:$AGENT_LABEL_SIZE" \
           label.width=0 \
-          label.color="0x00$badge_color" \
-          label.highlight_color="0xff$badge_color" \
+          label.color="0x00$badge_label" \
+          label.highlight_color="0xff$badge_label" \
           label.padding_left=0 \
           label.padding_right=10 \
-          background.color="0x00$badge_color" \
+          background.color="0x00$badge_tint" \
+          background.border_width=1 \
+          background.border_color="0x00$badge_color" \
           background.corner_radius=$STATUS_BG_CORNER_RADIUS \
           background.height=$STATUS_BG_HEIGHT \
           background.drawing=on
@@ -275,7 +307,7 @@ sketchybar --add item agent right \
     --set agent \
         drawing=off \
         update_freq=3 \
-        script="BADGE_PADDING=$DEFAULT_PADDING $CONFIG_DIR/plugins/agent.sh" \
+        script="BADGE_PADDING=$STATUS_PADDING $CONFIG_DIR/plugins/agent.sh" \
     --subscribe agent agent_notify
 
 # Reload when the external display is connected or disconnected.

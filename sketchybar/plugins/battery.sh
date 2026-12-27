@@ -10,8 +10,8 @@ render_battery() {
     local tmp
     mkdir -p "$cache" || return 1
     tmp=$(mktemp "$cache/render.XXXXXX") || return 1
-    if sed -e "s/#86e1fc/#$start/" -e "s/#82aaff/#$end/" \
-           -e "/id=\"level\"/s/100%/$level%/" \
+    if sed -e "/id=\"level\"/s/100%/$level%/" \
+           -e "/id=\"level\"/s/fill=\"[^\"]*\"/fill=\"#$fill\"/" \
            -e "s/id=\"bolt\"/display=\"$bolt\"/" "$face" |
         rsvg-convert -o "$tmp" && mv "$tmp" "$icon"; then
         return 0
@@ -21,7 +21,7 @@ render_battery() {
 }
 
 update_battery() {
-    local info level bolt start end fallback icon
+    local info level bolt fill fallback icon
     info=$(pmset -g batt) || return 1
     [[ $info =~ ([0-9]+)% ]] || return 0
     level=$((10#${BASH_REMATCH[1]}))
@@ -39,21 +39,21 @@ update_battery() {
     esac
 
     if [[ $bolt == inline ]]; then
-        start=86e1fc end=82aaff fallback="󰂄"
+        fill=7ed6ad fallback="󰂄"
     elif (( level >= 75 )); then
-        start=4fd6be end=41a6b5 fallback="󰁹"
+        fill=55bfba fallback="󰁹"
     elif (( level >= 50 )); then
-        start=c3e88d end=4fd6be fallback="󰁾"
+        fill=b9db88 fallback="󰁾"
     elif (( level >= 25 )); then
-        start=ffc777 end=ff966c fallback="󰁼"
+        fill=f2bf60 fallback="󰁼"
     else
-        start=ff757f end=f7768e fallback="󰂃"
+        fill=fa8996 fallback="󰂃"
     fi
 
     icon="$cache/$level-$bolt.png"
     if [[ ! -s "$icon" || "$face" -nt "$icon" || "$0" -nt "$icon" ]]; then
         if ! render_battery; then
-            sketchybar --set "$NAME" icon.background.drawing=off icon="$fallback" icon.color="0xff$start" label="$level%"
+            sketchybar --set "$NAME" icon.background.drawing=off icon="$fallback" icon.color="0xff$fill" label="$level%"
             return
         fi
     fi

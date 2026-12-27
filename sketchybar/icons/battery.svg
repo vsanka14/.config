@@ -1,28 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="80" height="64" viewBox="0 0 80 64">
-  <defs>
-    <linearGradient id="battery-gradient" x1="-30%" y1="-30%" x2="130%" y2="130%">
-      <stop stop-color="#86e1fc"/>
-      <stop offset="1" stop-color="#82aaff"/>
-    </linearGradient>
-    <filter id="battery-glow" x="-25%" y="-35%" width="150%" height="170%">
-      <feGaussianBlur stdDeviation="2.2"/>
-      <feComponentTransfer result="blur">
-        <feFuncA type="linear" slope="0.6"/>
-      </feComponentTransfer>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-  </defs>
-  <g filter="url(#battery-glow)">
-    <rect x="6" y="12" width="60" height="40" rx="8" fill="#1e2030" fill-opacity=".92"
-          stroke="url(#battery-gradient)" stroke-width="4"/>
-    <rect x="71" y="24" width="5" height="16" rx="2.5" fill="url(#battery-gradient)"/>
-  </g>
+  <rect x="6" y="12" width="60" height="40" rx="8" fill="#1e2030" stroke="#8694b5" stroke-width="4"/>
+  <rect x="71" y="24" width="5" height="16" rx="2.5" fill="#8694b5"/>
   <svg x="12" y="18" width="48" height="28">
-    <rect id="level" width="100%" height="28" rx="3" fill="url(#battery-gradient)" fill-opacity=".84"/>
+    <rect id="level" width="100%" height="28" rx="3" fill="#7ed6ad"/>
   </svg>
-  <path id="bolt" d="M40 15L24 35H34L31 49L48 29H38Z" fill="#e2f5ff"
-        stroke="#1e2030" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>
+  <path id="bolt" d="M40 15L24 35H34L31 49L48 29H38Z" fill="#e6f1ff"
+        stroke="#1e2030" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>
 </svg>

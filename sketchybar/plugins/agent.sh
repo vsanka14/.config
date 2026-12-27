@@ -15,7 +15,7 @@
 ITEM=${NAME:-agent}
 ENGINE=${RADAR_BIN:-$HOME/.config/tmux/plugins/radar/bin/radar}
 
-BADGE_PADDING=${BADGE_PADDING:-12}
+BADGE_PADDING=${BADGE_PADDING:-9}
 out=$("$ENGINE" notifications 2>/dev/null) || out=
 
 awaiting_count=0
@@ -35,14 +35,15 @@ EOF
 
 badge_states() {
   sketchybar --query "$ITEM.done" --query "$ITEM.awaiting" |
-    jq -r '[.name,.geometry.drawing,.icon.highlight,.icon.highlight_color[-6:],.label.value] | @tsv'
+    jq -r '[.name,.geometry.drawing,.icon.highlight,.icon.highlight_color[-6:],
+            .geometry.background.color[-6:],.label.value] | @tsv'
 }
 
 # SketchyBar changes the highlight flag at the start of the fade. Use it
 # to distinguish an exit in progress from a badge that is still active.
 args=()
 closing=()
-while IFS=$'\t' read -r name drawing active rgb label; do
+while IFS=$'\t' read -r name drawing active rgb tint label; do
   case "$name" in
     "$ITEM.awaiting") count=$awaiting_count; text="⏸ $count awaiting" ;;
     "$ITEM.done") count=$done_count; text="✓ $count done" ;;
@@ -55,10 +56,11 @@ while IFS=$'\t' read -r name drawing active rgb label; do
     fi
     args+=(--animate tanh 11 --set "$name" drawing=on "label=$text"
            icon.width=dynamic label.width=dynamic "padding_left=$BADGE_PADDING"
-           "background.color=0x33$rgb" icon.highlight=on label.highlight=on)
+           "background.color=0xcc$tint" "background.border_color=0x26$rgb"
+           icon.highlight=on label.highlight=on)
   elif [[ $drawing == on && $active == on ]]; then
     args+=(--animate tanh 10 --set "$name" icon.width=0 label.width=0
-           "padding_left=-$BADGE_PADDING" "background.color=0x00$rgb"
+           "padding_left=-$BADGE_PADDING" "background.color=0x00$tint" "background.border_color=0x00$rgb"
            --animate sin 6 --set "$name" icon.highlight=off label.highlight=off)
     closing+=("$name")
   fi
