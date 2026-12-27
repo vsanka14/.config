@@ -1,4 +1,5 @@
 .DS_Store
+/aerospace/aerospace.toml
 yarn/global/node_modules/
 yarn/global/yarn-error.log
 github-copilot/

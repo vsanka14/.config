@@ -2,13 +2,29 @@
 
 set -euo pipefail
 
-if [[ $# -ne 1 || ! "$1" =~ ^-?[0-9]+$ || "$1" -eq 0 ]]; then
-    echo "usage: adjust-gaps <non-zero pixel delta>" >&2
+if [[ $# -ne 1 || ! "$1" =~ ^(show|reset|reload|init|-?[1-9][0-9]*)$ ]]; then
+    echo "usage: adjust-gaps <delta|reset|reload|init|show>" >&2
     exit 64
 fi
 
-delta="$1"
-config_path="${AEROSPACE_CONFIG_PATH:-$HOME/.config/aerospace/aerospace.toml}"
+action=$1
+dir=$(cd "$(dirname "$0")" && pwd)
+config_path="${AEROSPACE_CONFIG_PATH:-$dir/aerospace.toml}"
+defaults="$dir/defaults.toml"
+profile=""
+if [[ $action != reload && $action != init ]]; then
+    profile=$("$dir/../sketchybar/plugins/display.sh" --profile)
+fi
+
+render() {
+    /usr/bin/perl "$dir/gaps.pl" "$action" "$profile" "$defaults" "$config_path"
+}
+
+if [[ $action == show ]]; then
+    render
+    exit
+fi
+
 lock_dir="${TMPDIR:-/tmp}/aerospace-adjust-gaps-${UID}.lock"
 lock_held=false
 temp_path=""
@@ -46,47 +62,23 @@ if [[ "$lock_held" != true ]]; then
     exit 75
 fi
 
-if [[ ! -f "$config_path" ]]; then
+if [[ $action == init && -e $config_path ]]; then
+    echo "adjust-gaps: $config_path already exists; use reload" >&2
+    exit 64
+elif [[ $action != init && ! -f $config_path ]]; then
     echo "adjust-gaps: config not found: $config_path" >&2
     exit 66
 fi
 
 temp_path="$(/usr/bin/mktemp "${config_path}.new.XXXXXX")"
-backup_path="$(/usr/bin/mktemp "${config_path}.backup.XXXXXX")"
-/bin/cp -p "$config_path" "$backup_path"
-
-if ! GAP_DELTA="$delta" /usr/bin/perl -ne '
-    BEGIN {
-        $delta = 0 + $ENV{"GAP_DELTA"};
-        $in_gaps = 0;
-        $changed = 0;
-    }
-
-    if (/^\s*\[gaps\]\s*(?:#.*)?$/) {
-        $in_gaps = 1;
-    } elsif (/^\s*\[/) {
-        $in_gaps = 0;
-    }
-
-    if ($in_gaps && /^\s*outer\.(?:left|right|top|bottom)\s*=/) {
-        $changed += s!(=\s*|},\s*)(\d+)!do {
-            my $value = $2 + $delta;
-            $1 . ($value < 0 ? 0 : $value);
-        }!ge;
-    }
-
-    print;
-
-    END {
-        if ($changed == 0) {
-            print STDERR "adjust-gaps: no outer gap values found\n";
-            exit 65;
-        }
-    }
-' "$config_path" >"$temp_path"; then
-    exit 65
+render >"$temp_path"
+if [[ $action == init ]]; then
+    /bin/mv "$temp_path" "$config_path"
+    exit
 fi
 
+backup_path="$(/usr/bin/mktemp "${config_path}.backup.XXXXXX")"
+/bin/cp -p "$config_path" "$backup_path"
 /bin/chmod "$(/usr/bin/stat -f '%Lp' "$config_path")" "$temp_path"
 /bin/mv "$temp_path" "$config_path"
 temp_path=""
@@ -101,3 +93,4 @@ fi
 
 /bin/rm -f "$backup_path"
 backup_path=""
+sketchybar --trigger aerospace_mode_change

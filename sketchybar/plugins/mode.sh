@@ -1,16 +1,28 @@
 #!/bin/bash
 
-case "$MODE" in
+mode=${MODE:-$(aerospace list-modes --current)}
+args=()
+if read -r horizontal vertical < <("$CONFIG_DIR/../aerospace/adjust-gaps.sh" show); then
+    args+=(--bar padding_left="$horizontal" padding_right="$horizontal")
+fi
+
+args+=(--set mode_indicator label.drawing=off)
+case "$mode" in
     resize)
-        sketchybar --set mode_indicator drawing=on icon="󰩨" icon.color=0xffff757f
+        args+=(drawing=on icon="󰩨" icon.color=0xffff757f)
         ;;
     gaps)
-        sketchybar --set mode_indicator drawing=on icon="󰆾" icon.color=0xffc099ff
+        args+=(drawing=on icon="󰆾" icon.color=0xffc099ff)
+        if [ -n "$horizontal" ]; then
+            args+=(label.drawing=on "label=${horizontal} x ${vertical}")
+        fi
         ;;
     open)
-        sketchybar --set mode_indicator drawing=on icon="󰀻" icon.color=0xff82aaff
+        args+=(drawing=on icon="󰀻" icon.color=0xff82aaff)
         ;;
     *)
-        sketchybar --set mode_indicator drawing=off
+        args+=(drawing=off)
         ;;
 esac
+
+sketchybar "${args[@]}"

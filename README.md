@@ -12,3 +12,18 @@ Personalized macOS development environment built around a keyboard-driven, termi
 - **Status Bar:** Sketchybar
 - **Key remapper**: Karabiner Elements
 - **File Manager:** Yazi
+
+## AeroSpace gaps
+
+On a fresh clone, run `~/.config/aerospace/adjust-gaps.sh init` before you start AeroSpace.
+Edit `aerospace/defaults.toml` and press `Ctrl+Shift+R` to rebuild the ignored `aerospace/aerospace.toml`.
+The rebuild keeps the current outer gaps for both displays.
+
+Press `Ctrl+Cmd+G` to adjust the focused display. SketchyBar shows the horizontal and vertical gaps.
+Use `h` or `-` to decrease them, `l` or `=` to increase them, and `0` to restore this display's defaults.
+Press `Esc` or `Enter` to exit.
+
+## Wallpapers
+
+Press `Ctrl+Cmd+W` to cycle through Midnight, Fog, Rain, Moonlight, Blue Hour, and Aurora.
+The shortcut skips missing images in `~/Documents/pics/wallpapers/`.

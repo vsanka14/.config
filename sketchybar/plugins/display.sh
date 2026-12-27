@@ -1,10 +1,11 @@
 #!/bin/bash
 
 detect_profile() {
-    local monitors
-    monitors=$(aerospace list-monitors --format '%{monitor-name}' 2>/dev/null) || return 1
+    local monitor
+    monitor=$(aerospace list-monitors --focused --format '%{monitor-name}' 2>/dev/null) || return 1
+    [ -n "$monitor" ] || return 1
 
-    if printf '%s\n' "$monitors" | grep -Fxq "DELL S2725QC"; then
+    if [ "$monitor" = "DELL S2725QC" ]; then
         printf 'external\n'
     else
         printf 'laptop\n'

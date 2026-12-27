@@ -25,13 +25,11 @@ if [ "$DISPLAY_PROFILE" = "external" ]; then
     STATUS_ICON_SCALE=0.38
     SHOW_FRONT_APP=true
     SHOW_BATTERY=false
-    BAR_PADDING_LEFT=120
-    BAR_PADDING_RIGHT=120
     BAR_HEIGHT=80
     ICON_SIZE=24.0
     LABEL_SIZE=15.0
     SPACE_ICON_PADDING=14
-    SPACE_BG_CORNER_RADIUS=10
+    SPACE_BG_CORNER_RADIUS=14
     SPACE_BG_HEIGHT=48
     # The Copilot glyph reads a touch heavy, so render it ~2pt below ICON_SIZE.
     AGENT_ICON_SIZE=22.0
@@ -43,15 +41,11 @@ else
     STATUS_ICON_SCALE=0.25
     SHOW_FRONT_APP=false
     SHOW_BATTERY=true
-    # Align bar edges with the Aerospace laptop outer gap (96). The left side
-    # subtracts the first workspace item's DEFAULT_PADDING (12).
-    BAR_PADDING_LEFT=84
-    BAR_PADDING_RIGHT=96
     BAR_HEIGHT=64
     ICON_SIZE=20.0
     LABEL_SIZE=14.0
     SPACE_ICON_PADDING=12
-    SPACE_BG_CORNER_RADIUS=8
+    SPACE_BG_CORNER_RADIUS=12
     SPACE_BG_HEIGHT=40
     # Match the clock cluster: 16pt status icons (64px * 0.25, battery glyph)
     # and CLOCK_LABEL_SIZE labels.
@@ -60,8 +54,10 @@ else
 fi
 printf '%s\n' "$DISPLAY_PROFILE" > "/tmp/sketchybar-display-profile-${UID}"
 
-BAR_COLOR=0x1a000000
-BLUR_RADIUS=50
+BAR_COLOR=0x00000000
+BLUR_RADIUS=0
+STATUS_BG_CORNER_RADIUS=9
+STATUS_BG_HEIGHT=28
 DEFAULT_PADDING=12
 export BAR_COLOR
 
@@ -72,8 +68,6 @@ sketchybar --bar \
     blur_radius=$BLUR_RADIUS \
     position=top \
     sticky=on \
-    padding_left=$BAR_PADDING_LEFT \
-    padding_right=$BAR_PADDING_RIGHT \
     color=$BAR_COLOR \
     shadow=off
 
@@ -116,6 +110,9 @@ for sid in 1 2 3 4 5; do
             label.drawing=off
 done
 
+# mode.sh sets both bar margins to the outer gap, including on startup.
+sketchybar --set space.1 padding_left=0
+
 # Keep one event owner: subscribing every space would run the all-space update
 # five times and repeatedly cancel/restart the same animation queue.
 sketchybar --add item workspace_observer left \
@@ -155,6 +152,8 @@ sketchybar --add item mode_indicator right \
         icon.color=$ACCENT_RED \
         icon.padding_left=8 \
         icon.padding_right=8 \
+        label.font="$FONT:Medium:$CLOCK_LABEL_SIZE" \
+        label.color=$ACCENT_PURPLE \
         label.drawing=off \
         drawing=off \
         script="$CONFIG_DIR/plugins/mode.sh" \
@@ -206,8 +205,8 @@ fi
 sketchybar --add bracket clock_container "${STATUS_MEMBERS[@]}" \
     --set clock_container \
         background.color=$CONTAINER_BG_COLOR \
-        background.corner_radius=6 \
-        background.height=24 \
+        background.corner_radius=$STATUS_BG_CORNER_RADIUS \
+        background.height=$STATUS_BG_HEIGHT \
         background.drawing=on
 
 # Copilot agent status (right side, left of the clock cluster): one pill for each kind that needs attention, each
@@ -229,8 +228,8 @@ for badge in done awaiting; do
           label.font="$FONT:Medium:$AGENT_LABEL_SIZE" \
           label.padding_left=0 \
           label.padding_right=10 \
-          background.corner_radius=6 \
-          background.height=24 \
+          background.corner_radius=$STATUS_BG_CORNER_RADIUS \
+          background.height=$STATUS_BG_HEIGHT \
           background.drawing=on
 done
 sketchybar --add item agent right \

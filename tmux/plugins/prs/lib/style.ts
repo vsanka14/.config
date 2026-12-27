@@ -14,6 +14,7 @@ export const COLORS = {
   selection: "#283457",
   match: "#ff9e64",
   title: "#7aa2f7",
+  popupTitle: "#bb9af7",
 }
 
 export const RESET = "\x1b[0m"

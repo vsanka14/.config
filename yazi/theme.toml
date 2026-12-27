@@ -4,10 +4,6 @@
 
 cwd = { fg = "#a9b1d6", italic = true }
 
-# Hovered
-hovered         = { bg = "#292e42" }
-preview_hovered = { bg = "#292e42" }
-
 # Find
 find_keyword  = { fg = "#16161e", bg = "#ff9e64", bold = true }
 find_position = { fg = "#0db9d7", bg = "#192b38", bold = true }
@@ -41,6 +37,11 @@ select_alt  = { fg = "#bb9af7", bg = "#3b4261" }
 
 unset_main  = { fg = "#15161e", bg = "#9d7cd8", bold = true }
 unset_alt   = { fg = "#9d7cd8", bg = "#3b4261" }
+
+[indicator]
+parent  = { fg = "#c0caf5", bg = "#283457", reversed = false }
+current = { fg = "#c0caf5", bg = "#283457", reversed = false }
+preview = { bg = "#283457" }
 
 [status]
 overall   = { fg = "#c0caf5", bg = "#16161e" }

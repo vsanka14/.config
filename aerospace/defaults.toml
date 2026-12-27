@@ -10,6 +10,7 @@ enable-normalization-opposite-orientation-for-nested-containers = true
 
 # Mouse follows focus
 on-focus-changed = ['move-mouse window-lazy-center']
+on-focused-monitor-changed = ['exec-and-forget $HOME/.config/sketchybar/plugins/display.sh']
 
 # Notify sketchybar on workspace change
 exec-on-workspace-change = ['/bin/bash', '-c',
@@ -24,10 +25,10 @@ default-root-container-orientation = 'horizontal'
 [gaps]
 inner.horizontal = 8
 inner.vertical = 8
-outer.left = [{ monitor."DELL S2725QC" = 152 }, 104]
-outer.bottom = [{ monitor."DELL S2725QC" = 152 }, 72]
-outer.top = [{ monitor."DELL S2725QC" = 152 }, 72]
-outer.right = [{ monitor."DELL S2725QC" = 152 }, 104]
+outer.left = [{ monitor."DELL S2725QC" = 144 }, 96]
+outer.bottom = [{ monitor."DELL S2725QC" = 144 }, 64]
+outer.top = [{ monitor."DELL S2725QC" = 144 }, 64]
+outer.right = [{ monitor."DELL S2725QC" = 144 }, 96]
 
 # ============================================
 # MAIN KEYBINDINGS (using ctrl modifier)
@@ -89,11 +90,14 @@ ctrl-cmd-r = ['mode resize', 'exec-and-forget sketchybar --trigger aerospace_mod
 # Outer gap mode
 ctrl-cmd-g = ['mode gaps', 'exec-and-forget sketchybar --trigger aerospace_mode_change MODE=gaps']
 
+# Cycle through the San Francisco wallpapers.
+ctrl-cmd-w = 'exec-and-forget /bin/bash "$HOME/.config/aerospace/cycle-wallpaper.sh"'
+
 # Close window (disabled to allow Neovim to use Ctrl+Q for quickfix)
 # ctrl-q = 'close'
 
 # Reload config (like tmux prefix+r)
-ctrl-shift-r = 'reload-config'
+ctrl-shift-r = 'exec-and-forget $HOME/.config/aerospace/adjust-gaps.sh reload'
 
 # Reload sketchybar
 ctrl-shift-s = 'exec-and-forget sketchybar --reload'
@@ -122,6 +126,7 @@ h = 'exec-and-forget $HOME/.config/aerospace/adjust-gaps.sh -8'
 l = 'exec-and-forget $HOME/.config/aerospace/adjust-gaps.sh 8'
 minus = 'exec-and-forget $HOME/.config/aerospace/adjust-gaps.sh -8'
 equal = 'exec-and-forget $HOME/.config/aerospace/adjust-gaps.sh 8'
+0 = 'exec-and-forget $HOME/.config/aerospace/adjust-gaps.sh reset'
 esc = ['mode main', 'exec-and-forget sketchybar --trigger aerospace_mode_change MODE=main']
 enter = ['mode main', 'exec-and-forget sketchybar --trigger aerospace_mode_change MODE=main']
 

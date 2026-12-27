@@ -24,7 +24,7 @@ export const COLORS = {
   tag: "#545c7e",
   selection: "#283457",
   match: "#ff9e64",
-  title: "#7aa2f7",
+  title: "#bb9af7",
 }
 
 export interface Agent {
