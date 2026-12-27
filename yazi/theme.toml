@@ -21,22 +21,22 @@ count_selected = { fg = "#16161e", bg = "#7aa2f7" }
 
 # Border
 border_symbol = "│"
-border_style  = { fg = "#27a1b9" }
+border_style  = { fg = "#414868" }
 
 # Tab
 [tabs]
-active   = { fg = "#15161e", bg = "#7aa2f7" }
-inactive = { fg = "#7aa2f7", bg = "#3b4261" }
+active   = { fg = "#c5a9fa", bg = "#29253e" }
+inactive = { fg = "#737aa2", bg = "#090a11" }
 
 [mode]
-normal_main = { fg = "#15161e", bg = "#7aa2f7", bold = true }
-normal_alt  = { fg = "#7aa2f7", bg = "#3b4261" }
+normal_main = { fg = "#a4daff", bg = "#1c253c" }
+normal_alt  = { fg = "#8aafff", bg = "#161b2c" }
 
-select_main = { fg = "#15161e", bg = "#bb9af7", bold = true }
-select_alt  = { fg = "#bb9af7", bg = "#3b4261" }
+select_main = { fg = "#c5a9fa", bg = "#29253e" }
+select_alt  = { fg = "#bb9af7", bg = "#201e31" }
 
-unset_main  = { fg = "#15161e", bg = "#9d7cd8", bold = true }
-unset_alt   = { fg = "#9d7cd8", bg = "#3b4261" }
+unset_main  = { fg = "#e0af68", bg = "#514029" }
+unset_alt   = { fg = "#e0af68", bg = "#30281f" }
 
 [indicator]
 parent  = { fg = "#c0caf5", bg = "#283457", reversed = false }
@@ -44,9 +44,9 @@ current = { fg = "#c0caf5", bg = "#283457", reversed = false }
 preview = { bg = "#283457" }
 
 [status]
-overall   = { fg = "#c0caf5", bg = "#16161e" }
-sep_left  = { open = "", close = "" }
-sep_right = { open = "", close = "" }
+overall   = { fg = "#a9b1d6", bg = "#090a11" }
+sep_left  = { open = "", close = "" }
+sep_right = { open = "", close = "" }
 
 # Progress
 progress_label  = { fg = "#c0caf5", bold = true }
@@ -61,20 +61,20 @@ perm_exec  = { fg = "#9ece6a" }
 perm_sep   = { fg = "#414868" }
 
 [pick]
-border   = { fg = "#27a1b9" }
+border   = { fg = "#414868" }
 active   = { fg = "#c0caf5",  bg = "#283457" }
 inactive = { fg = "#c0caf5" }
 
 # Input
 [input]
-border   = { fg = "#0db9d7" }
-title    = { fg = "#0db9d7" }
+border   = { fg = "#414868" }
+title    = { fg = "#bb9af7" }
 value    = { fg = "#9d7cd8" }
 selected = { bg = "#283457" }
 
 # Completion
 [cmp]
-border   = { fg = "#0db9d7" }
+border   = { fg = "#414868" }
 active   = { fg = "#c0caf5", bg = "#343a55" }
 inactive = { fg = "#c0caf5" }
 
@@ -84,8 +84,8 @@ icon_command = ""
 
 # Tasks
 [tasks]
-border  = { fg = "#27a1b9" }
-title   = { fg = "#27a1b9" }
+border  = { fg = "#414868" }
+title   = { fg = "#bb9af7" }
 hovered = { fg = "#c0caf5", bg = "#283457" }
 
 # Which
@@ -100,8 +100,8 @@ separator_style = { fg = "#565f89" }
 
 # Confirm
 [confirm]
-border  = { fg = "#0db9d7" }
-title   = { fg = "#27a1b9" }
+border  = { fg = "#414868" }
+title   = { fg = "#bb9af7" }
 content = {}
 list    = {}
 btn_yes = { bg = "#283457" }
@@ -110,8 +110,8 @@ btn_labels = [ "  [Y]es  ", "  (N)o  " ]
 
 # Spot
 [spot]
-border  = { fg = "#27a1b9" }
-title   = { fg = "#27a1b9" }
+border  = { fg = "#414868" }
+title   = { fg = "#bb9af7" }
 
 # Notify
 [notify]
