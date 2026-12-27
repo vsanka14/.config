@@ -41,6 +41,7 @@ ctrl-2 = 'workspace 2'
 ctrl-3 = 'workspace 3'
 ctrl-4 = 'workspace 4'
 ctrl-5 = 'workspace 5'
+ctrl-6 = 'workspace 6'
 
 # Window focus (ctrl+cmd+hjkl) — ctrl alone conflicts with terminal agents (ctrl+j = newline)
 ctrl-cmd-h = 'focus left'
@@ -60,6 +61,7 @@ ctrl-shift-2 = 'move-node-to-workspace 2'
 ctrl-shift-3 = 'move-node-to-workspace 3'
 ctrl-shift-4 = 'move-node-to-workspace 4'
 ctrl-shift-5 = 'move-node-to-workspace 5'
+ctrl-shift-6 = 'move-node-to-workspace 6'
 
 # Layout controls
 ctrl-f = 'fullscreen'                            # Toggle fullscreen
@@ -190,21 +192,21 @@ if.app-name-regex-substring = 'Outlook'
 run = 'move-node-to-workspace 4'
 
 [[on-window-detected]]
-if.app-name-regex-substring = 'Microsoft Teams'
-run = 'move-node-to-workspace 4'
+if.app-id = 'com.microsoft.teams2'
+run = 'move-node-to-workspace 5'
 
 [[on-window-detected]]
 if.app-name-regex-substring = '^WhatsApp$'
-run = 'move-node-to-workspace 5'
+run = 'move-node-to-workspace 6'
 
 [[on-window-detected]]
 if.app-id = 'com.apple.finder'
-run = 'move-node-to-workspace 5'
+run = 'move-node-to-workspace 6'
 
 [[on-window-detected]]
 if.app-id = 'com.apple.MobileSMS'
-run = 'move-node-to-workspace 5'
+run = 'move-node-to-workspace 6'
 
 [[on-window-detected]]
 if.app-name-regex-substring = 'iSTB'
-run = 'move-node-to-workspace 5'
+run = 'move-node-to-workspace 6'

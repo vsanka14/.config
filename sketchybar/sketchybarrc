@@ -98,7 +98,8 @@ SPACE_ICONS=(
     [2]=TtKW # Kitty
     [3]=SsYR # Slack
     [4]=MmAD # Outlook
-    [5]=Ee   # extras
+    [5]=PpUV # Teams
+    [6]=Ee   # extras
 )
 
 # A zero-width item draws behind the icons without moving them as its padding changes.
@@ -120,7 +121,7 @@ sketchybar --add item workspace_highlight left \
         label.drawing=off
 
 # Workspace indicators (left side)
-for sid in 1 2 3 4 5; do
+for sid in 1 2 3 4 5 6; do
     if [[ ${#SPACE_ICONS[$sid]} == 4 ]]; then
         # The overlay shares the full tile without advancing the row.
         sketchybar --add item space_accent.$sid left \

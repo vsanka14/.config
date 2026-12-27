@@ -6,27 +6,30 @@ WORKSPACE_COLORS=(
     [2]=0xffaa7967    # Kitty - cocoa
     [3]=0xff64c6ed    # Slack - cyan
     [4]=0xff6194f5    # Outlook - blue
-    [5]=0xfffa8996    # Misc - coral
+    [5]=0xff8078ee    # Teams - indigo
+    [6]=0xfffa8996    # Misc - coral
 )
 WORKSPACE_DETAILS=(
     [1]=0xfff5ce88
     [2]=0xffeee4d5
     [3]=0xff58c597
     [4]=0xffe6f1ff
-    [5]=0xfff6d39e
+    [5]=0xfff6f6ff
+    [6]=0xfff6d39e
 )
 source "${BASH_SOURCE[0]%/*}/../workspace-muted.sh"
-ACCENT_COLORS=([1]=0xff7ed6ad [2]=0xffce9060 [3]=0xfff2bf60 [4]=0xff7db7f9)
-ACCENT_DETAILS=([1]=0xff89baff [2]=0xffada5ae [3]=0xffed5984 [4]=0xff9cdffd)
+ACCENT_COLORS=([1]=0xff7ed6ad [2]=0xffce9060 [3]=0xfff2bf60 [4]=0xff7db7f9 [5]=0xff9aaeff)
+ACCENT_DETAILS=([1]=0xff89baff [2]=0xffada5ae [3]=0xffed5984 [4]=0xff9cdffd [5]=0xffae92fc)
 # Match OKLab lightness near 0.28 at 80% opacity over the dark wallpaper.
 WORKSPACE_TINTS=(
     [1]=16393e
     [2]=352c4d
     [3]=412a3c
     [4]=1b3255
-    [5]=432a37
+    [5]=292f5d
+    [6]=432a37
 )
-WORKSPACE_RIMS=([1]=70dad6 [2]=c099ff [3]=e799ce [4]=82b8ff [5]=ff92aa)
+WORKSPACE_RIMS=([1]=70dad6 [2]=c099ff [3]=e799ce [4]=82b8ff [5]=a29bff [6]=ff92aa)
 
 # Set the initial position immediately on startup and reload.
 args=()
@@ -36,7 +39,7 @@ if [[ -n $FOCUSED_WORKSPACE && $FOCUSED_WORKSPACE != "$PREV_WORKSPACE" ]]; then
     args+=(--animate tanh 12)
 fi
 FOCUSED_WORKSPACE=${FOCUSED_WORKSPACE:-$(aerospace list-workspaces --focused)}
-[[ $FOCUSED_WORKSPACE == [1-5] ]] || exit 0
+[[ $FOCUSED_WORKSPACE == [1-6] ]] || exit 0
 
 args+=(
     --set workspace_highlight
@@ -55,7 +58,7 @@ mute_space() {
     fi
 }
 
-for i in 1 2 3 4 5; do
+for i in 1 2 3 4 5 6; do
     [[ $i == "$FOCUSED_WORKSPACE" ]] && continue
     mute_space "$i"
 done
