@@ -102,7 +102,8 @@ SPACE_ICONS=(
 )
 
 # A zero-width item draws behind the icons without moving them as its padding changes.
-SPACE_STEP=$((SPACE_WIDTH + 2 * DEFAULT_PADDING))
+SPACE_GAP=16
+SPACE_STEP=$((SPACE_WIDTH + SPACE_GAP))
 sketchybar --add item workspace_highlight left \
     --set workspace_highlight \
         width=0 \
@@ -111,6 +112,8 @@ sketchybar --add item workspace_highlight left \
         icon=" " \
         icon.width=$SPACE_WIDTH \
         icon.background.color=0x00000000 \
+        icon.background.border_width=1 \
+        icon.background.border_color=0x00000000 \
         icon.background.corner_radius=$SPACE_BG_CORNER_RADIUS \
         icon.background.height=$SPACE_BG_HEIGHT \
         icon.background.drawing=on \
@@ -119,18 +122,17 @@ sketchybar --add item workspace_highlight left \
 # Workspace indicators (left side)
 for sid in 1 2 3 4 5; do
     if [[ ${#SPACE_ICONS[$sid]} == 4 ]]; then
-        # The second pair shares the tile. Only the first workspace has no left padding.
-        offset=$DEFAULT_PADDING
-        [[ $sid == 1 ]] && offset=0
+        # The overlay shares the full tile without advancing the row.
         sketchybar --add item space_accent.$sid left \
             --set space_accent.$sid width=0 padding_left=0 padding_right=0 \
                 icon="${SPACE_ICONS[$sid]:2:1}" icon.font="$SPACE_FONT" icon.color=$SPACE_SLATE \
-                icon.width=0 icon.padding_left=$((offset + SPACE_INSET)) \
+                icon.width=0 icon.padding_left=$SPACE_INSET \
                 label="${SPACE_ICONS[$sid]:3:1}" label.font="$SPACE_FONT" label.color=${MUTED_ACCENTS[$sid]} \
-                label.width=$((offset + SPACE_WIDTH)) label.padding_left=$((offset + SPACE_INSET))
+                label.width=$SPACE_WIDTH label.padding_left=$SPACE_INSET
     fi
     sketchybar --add item space.$sid left \
         --set space.$sid \
+            padding_left=0 padding_right=$SPACE_GAP \
             icon="${SPACE_ICONS[$sid]:0:1}" \
             icon.font="$SPACE_FONT" \
             icon.width=0 \
@@ -142,9 +144,6 @@ for sid in 1 2 3 4 5; do
             label.padding_left=$SPACE_INSET \
             label.color=${MUTED_DETAILS[$sid]}
 done
-
-# mode.sh sets both bar margins to the outer gap, including on startup.
-sketchybar --set space.1 padding_left=0
 
 # Keep one event owner: subscribing every space would run the all-space update
 # five times and repeatedly cancel/restart the same animation queue.

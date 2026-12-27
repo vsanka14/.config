@@ -26,6 +26,7 @@ WORKSPACE_TINTS=(
     [4]=1b3255
     [5]=432a37
 )
+WORKSPACE_RIMS=([1]=70dad6 [2]=c099ff [3]=e799ce [4]=82b8ff [5]=ff92aa)
 
 # Set the initial position immediately on startup and reload.
 args=()
@@ -39,17 +40,18 @@ FOCUSED_WORKSPACE=${FOCUSED_WORKSPACE:-$(aerospace list-workspaces --focused)}
 
 args+=(
     --set workspace_highlight
-    "padding_left=$(((FOCUSED_WORKSPACE - 1) * ${SPACE_STEP:-66}))"
+    "padding_left=$(((FOCUSED_WORKSPACE - 1) * ${SPACE_STEP:-58}))"
     "icon.background.color=0xcc${WORKSPACE_TINTS[$FOCUSED_WORKSPACE]}"
+    "icon.background.border_color=0x26${WORKSPACE_RIMS[$FOCUSED_WORKSPACE]}"
 )
 
 if [[ $pan == true ]]; then
     args+=(--animate tanh 4)
 fi
 mute_space() {
-    args+=(--set "space.$1" "icon.color=$SPACE_SLATE" "label.color=${MUTED_DETAILS[$1]}")
+    args+=(--set "space.$1" y_offset=0 "icon.color=$SPACE_SLATE" "label.color=${MUTED_DETAILS[$1]}")
     if [[ -n ${ACCENT_COLORS[$1]} ]]; then
-        args+=(--set "space_accent.$1" "icon.color=$SPACE_SLATE" "label.color=${MUTED_ACCENTS[$1]}")
+        args+=(--set "space_accent.$1" y_offset=0 "icon.color=$SPACE_SLATE" "label.color=${MUTED_ACCENTS[$1]}")
     fi
 }
 
@@ -58,17 +60,25 @@ for i in 1 2 3 4 5; do
     mute_space "$i"
 done
 
-# Hold the destination muted for 7 of the 12 frames, then light it on arrival.
+# Hold for 7 frames, then lift and color both layers as the highlight arrives.
+lift=0
 if [[ $pan == true ]]; then
+    lift=2
     args+=(--animate linear 7)
     mute_space "$FOCUSED_WORKSPACE"
     args+=(--animate tanh 5)
 fi
-args+=(--set "space.$FOCUSED_WORKSPACE" "icon.color=${WORKSPACE_COLORS[$FOCUSED_WORKSPACE]}"
+args+=(--set "space.$FOCUSED_WORKSPACE" "y_offset=$lift" "icon.color=${WORKSPACE_COLORS[$FOCUSED_WORKSPACE]}"
        "label.color=${WORKSPACE_DETAILS[$FOCUSED_WORKSPACE]}")
 if [[ -n ${ACCENT_COLORS[$FOCUSED_WORKSPACE]} ]]; then
-    args+=(--set "space_accent.$FOCUSED_WORKSPACE" "icon.color=${ACCENT_COLORS[$FOCUSED_WORKSPACE]}"
+    args+=(--set "space_accent.$FOCUSED_WORKSPACE" "y_offset=$lift" "icon.color=${ACCENT_COLORS[$FOCUSED_WORKSPACE]}"
            "label.color=${ACCENT_DETAILS[$FOCUSED_WORKSPACE]}")
+fi
+if [[ $pan == true ]]; then
+    args+=(--animate sin 6 --set "space.$FOCUSED_WORKSPACE" y_offset=0)
+    if [[ -n ${ACCENT_COLORS[$FOCUSED_WORKSPACE]} ]]; then
+        args+=(--set "space_accent.$FOCUSED_WORKSPACE" y_offset=0)
+    fi
 fi
 
 sketchybar "${args[@]}"
