@@ -63,7 +63,7 @@ else
   alias la='ls -lah --color=auto'
 fi
 
-# Oh My Posh prompt (tonybaloney theme - customized for tokyonight)
+# Oh My Posh prompt (Floating Islands, Tokyo Night)
 eval "$(oh-my-posh init zsh --config ~/.config/ohmyposh-theme.json)"
 
 # Tokyo Night fzf theme (from tokyonight.nvim extras)

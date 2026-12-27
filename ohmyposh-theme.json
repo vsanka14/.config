@@ -1,47 +1,68 @@
 {
   "$schema": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json",
+  "version": 4,
   "blocks": [
     {
+      "type": "prompt",
       "alignment": "left",
       "segments": [
         {
-          "background": "#24283b",
-          "foreground": "#7aa2f7",
+          "type": "path",
+          "style": "diamond",
           "leading_diamond": "\ue0b6",
           "trailing_diamond": "\ue0b4",
+          "background": "#1c253c",
+          "foreground": "#7aa2f7",
+          "template": " <#a4daff>󰉋</> {{ .Path }} ",
+          "options": { "style": "full", "mapped_locations_enabled": false }
+        },
+        {
+          "type": "git",
           "style": "diamond",
-          "template": " {{ .Path }} ",
-          "options": {
-            "style": "short"
-          },
-          "type": "path"
-        },
-        {
+          "leading_diamond": " \ue0b6",
+          "trailing_diamond": "\ue0b4",
+          "background": "#29253e",
           "foreground": "#bb9af7",
-          "style": "plain",
-          "template": " {{ .HEAD }}{{ if or .Working.Changed .Staging.Changed }} <#e0af68>*</>{{ end }}",
-          "options": {
-            "fetch_status": true
-          },
-          "type": "git"
-        },
+          "template": " {{ .HEAD }}{{ if or .Working.Changed .Staging.Changed }} <#e0af68>*</>{{ end }} ",
+          "options": { "branch_icon": " ", "fetch_status": true }
+        }
+      ]
+    },
+    {
+      "type": "prompt",
+      "alignment": "right",
+      "overflow": "hide",
+      "segments": [
         {
+          "type": "executiontime",
+          "style": "diamond",
+          "leading_diamond": " \ue0b6",
+          "trailing_diamond": "\ue0b4",
+          "background": "#192f38",
+          "foreground": "#7dcfff",
+          "template": " 󱎫 {{ .FormattedMs }} ",
+          "options": { "threshold": 2000, "style": "austin" }
+        }
+      ]
+    },
+    {
+      "type": "prompt",
+      "alignment": "left",
+      "newline": true,
+      "segments": [
+        {
+          "type": "status",
+          "style": "plain",
           "foreground": "#9ece6a",
           "foreground_templates": ["{{ if gt .Code 0 }}#f7768e{{ end }}"],
-          "style": "plain",
-          "template": " \u276f ",
-          "options": {
-            "always_enabled": true
-          },
-          "type": "status"
+          "template": "  ❯ ",
+          "options": { "always_enabled": true }
         }
-      ],
-      "type": "prompt"
+      ]
     }
   ],
   "transient_prompt": {
     "foreground": "#565f89",
-    "template": "\u276f "
-  },
-  "version": 4
+    "template": "❯ "
+  }
 }
