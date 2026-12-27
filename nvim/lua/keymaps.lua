@@ -102,6 +102,7 @@ map("n", "<Leader>gl", function()
 	local config_files = table.concat({ user_config, config_file }, ",")
 	local cmd = string.format("lazygit --use-config-file=%s", vim.fn.shellescape(config_files))
 	require("helpers.float-term").open(cmd, {
+		title = " lazygit",
 		on_exit = function()
 			vim.fn.delete(config_file)
 		end,
@@ -113,6 +114,7 @@ map("n", "<Leader>e", function()
 	local chooser_file = vim.fn.tempname()
 	local cmd = string.format("yazi --chooser-file=%s %s", chooser_file, vim.fn.expand("%:p:h"))
 	require("helpers.float-term").open(cmd, {
+		title = "󰇥 yazi",
 		width = 0.85,
 		height = 0.85,
 		on_exit = function()

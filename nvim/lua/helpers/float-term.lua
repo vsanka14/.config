@@ -3,7 +3,7 @@ local M = {}
 --- Open a command in a centered floating terminal.
 --- The float closes automatically when the command exits.
 ---@param cmd string The command to run
----@param opts? { width?: number, height?: number, border?: string, keep_open?: fun(code: integer): boolean, on_exit?: fun() }
+---@param opts? { width?: number, height?: number, title?: string, border?: string, keep_open?: fun(code: integer): boolean, on_exit?: fun() }
 function M.open(cmd, opts)
 	opts = opts or {}
 	local width_ratio = opts.width or 0.8
@@ -21,12 +21,13 @@ function M.open(cmd, opts)
 			row = math.floor((vim.o.lines - height) / 2),
 			style = "minimal",
 			border = opts.border or "rounded",
+			title = opts.title and (" %s "):format(opts.title),
 		}
 	end
 
 	local buf = vim.api.nvim_create_buf(false, true)
 	local win = vim.api.nvim_open_win(buf, true, window_config())
-	vim.wo[win].winhighlight = "NormalFloat:Normal,FloatBorder:Normal"
+	vim.wo[win].winhighlight = "NormalFloat:MiniPickNormal,FloatBorder:MiniPickBorder,FloatTitle:MiniPickBorderText"
 	local resize_group = vim.api.nvim_create_augroup("FloatTermResize_" .. buf, { clear = true })
 
 	vim.api.nvim_create_autocmd("VimResized", {

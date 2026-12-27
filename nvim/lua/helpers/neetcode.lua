@@ -9,19 +9,31 @@ local function problem_slug()
 	return slug:match("^[%w-]+$") and slug or nil
 end
 
-local FZF_COLORS = "--color=bg:-1,gutter:-1,bg+:#292e42"
+local function picker_options()
+	-- NeetCode sets --border and --height=80%. Let fzf frame the full terminal.
+	return table.concat({
+		vim.env.FZF_DEFAULT_OPTS or "",
+		"--border=rounded --border-label-pos=2 --min-height=" .. vim.o.lines,
+		"--no-bold --no-scrollbar --gutter=' ' --pointer=❯ --ellipsis=''",
+		"--color=bg:-1,gutter:-1,fg:#a9b1d6,fg+:#a4daff,bg+:#283457",
+		"--color=border:#414868,label:#bb9af7:bold,separator:#414868",
+		"--color=header:#8aafff,info:#737aa2,prompt:#7aa2f7,pointer:#bb9af7,hl:#bb9af7,hl+:#7dcfff",
+		"--bind='start:change-prompt( 󰍉  )'",
+	}, " ")
+end
 
-local function run(dir, args, on_exit, border, keep_open)
-	local cmd = ('cd %s && export NEETCODE_DIR=%s FZF_DEFAULT_OPTS="$FZF_DEFAULT_OPTS %s" && %s'):format(
-		vim.fn.shellescape(dir),
-		vim.fn.shellescape(dir),
-		FZF_COLORS,
-		args
-	)
-	require("helpers.float-term").open(cmd, {
-		width = 0.85,
+local function run(dir, args, on_exit, action, keep_open)
+	local picker = action == "select"
+	local cwd = vim.fn.shellescape(dir)
+	local cmd = ("cd %s && export NEETCODE_DIR=%s && "):format(cwd, cwd)
+	if picker then
+		cmd = cmd .. "export FZF_DEFAULT_OPTS=" .. vim.fn.shellescape(picker_options()) .. " && "
+	end
+	require("helpers.float-term").open(cmd .. args, {
+		border = picker and "none" or "rounded",
+		title = not picker and " NeetCode " .. action or nil,
+		width = picker and 0.94 or 0.85,
 		height = 0.8,
-		border = border,
 		keep_open = keep_open,
 		on_exit = on_exit,
 	})
@@ -44,7 +56,7 @@ function M.send(sub)
 	end
 	vim.cmd("silent update")
 	local dir = vim.fn.expand("%:p:h")
-	run(dir, ("neetcode %s %s"):format(sub, vim.fn.shellescape(slug)), nil, nil, function()
+	run(dir, ("neetcode %s %s"):format(sub, vim.fn.shellescape(slug)), nil, sub, function()
 		return true
 	end)
 end
@@ -59,7 +71,7 @@ function M.select(list)
 		cmd = "neetcode select --no-open --list " .. vim.fn.shellescape(list)
 	else
 		-- One shell command, so a single float covers both pickers.
-		cmd = ("l=$(printf '%%s\\n' %s | fzf --prompt='NeetCode list> ' --layout=reverse) && [ -n \"$l\" ] && neetcode select --no-open --list \"$l\""):format(
+		cmd = ("l=$(printf '%%s\\n' %s | fzf --border-label='  NeetCode lists ' --layout=reverse) && [ -n \"$l\" ] && neetcode select --no-open --list \"$l\""):format(
 			table.concat(LISTS, " ")
 		)
 	end
@@ -84,7 +96,7 @@ function M.select(list)
 				vim.cmd("silent write")
 			end
 		end,
-		"none",
+		"select",
 		function(code)
 			return code ~= 0
 		end
