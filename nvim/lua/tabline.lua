@@ -3,6 +3,8 @@ local zen = require("helpers.zen")
 
 local sel_bg = "#1a1b26"
 local fill_bg = "#050505"
+local hint_bg = "#7aa2f7"
+local hint_sel_bg = "#bb9af7"
 
 -- Keep the MAX_BUFFERS most-recently-used saved files, plus every unsaved file;
 -- unlist the rest so the tabline stays short. Unlisted buffers stay in memory
@@ -43,6 +45,10 @@ local hl_defs = {
 	TabLineMod = { fg = "#e0af68", bg = fill_bg },
 	TabLineModSel = { fg = "#e0af68", bg = sel_bg },
 	TabLineFill = { bg = fill_bg },
+	BufferJumpHint = { fg = sel_bg, bg = hint_bg, bold = true },
+	BufferJumpHintEdge = { fg = hint_bg, bg = fill_bg },
+	BufferJumpHintSel = { fg = sel_bg, bg = hint_sel_bg, bold = true },
+	BufferJumpHintSelEdge = { fg = hint_sel_bg, bg = fill_bg },
 }
 
 -- Selected-buffer icon groups (icon color on sel_bg), created on demand.

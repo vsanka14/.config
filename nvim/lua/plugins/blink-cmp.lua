@@ -5,6 +5,10 @@ pack.later(function()
 	vim.pack.add({ { src = "https://github.com/saghen/blink.cmp", version = vim.version.range("1") } })
 
 	require("blink.cmp").setup({
+		completion = {
+			menu = { border = "rounded" },
+			documentation = { window = { border = "rounded" } },
+		},
 		keymap = {
 			preset = "default",
 			["<C-j>"] = { "select_next", "fallback" },

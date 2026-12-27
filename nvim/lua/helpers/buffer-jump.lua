@@ -25,22 +25,17 @@ function M.jump()
 		end
 	end
 
-	-- Create bold highlight groups for hints
-	local buf_hl = vim.api.nvim_get_hl(0, { name = "TabLineBuf", link = false })
-	local buf_sel_hl = vim.api.nvim_get_hl(0, { name = "TabLineBufSel", link = false })
-	vim.api.nvim_set_hl(0, "BufferJumpHint", { fg = buf_hl.fg, bg = buf_hl.bg, bold = true })
-	vim.api.nvim_set_hl(0, "BufferJumpHintSel", { fg = buf_sel_hl.fg, bg = buf_sel_hl.bg, bold = true })
-
 	-- Build tabline string
 	local parts = {}
 	local current = vim.api.nvim_get_current_buf()
 	for _, buf in ipairs(bufs) do
-		local name = buf_name(buf)
+		local name = buf_name(buf):gsub("%%", "%%%%")
 		local h = hints[buf] or "?"
-		local is_current = buf == current
-		local hint_hl = is_current and "%#BufferJumpHintSel#" or "%#BufferJumpHint#"
-		local text_hl = is_current and "%#TabLineBufSel#" or "%#TabLineBuf#"
-		table.insert(parts, hint_hl .. " [" .. h .. "] " .. text_hl .. name .. " ")
+		local group = buf == current and "BufferJumpHintSel" or "BufferJumpHint"
+		local edge = "%#" .. group .. "Edge#"
+		-- Half blocks center a one-cell letter on a two-cell keycap.
+		local keycap = edge .. "▐%#" .. group .. "#" .. h .. edge .. "▌"
+		table.insert(parts, keycap .. "%#TabLineBuf# " .. name .. "  ")
 	end
 	local saved_tabline = vim.o.tabline
 	vim.o.tabline = require("helpers.zen").tabline(table.concat(parts))

@@ -32,6 +32,7 @@ pack.later(function()
 				local width = math.floor(0.6 * vim.o.columns)
 				return {
 					anchor = "NW",
+					border = "rounded",
 					height = height,
 					width = width,
 					row = math.floor((vim.o.lines - height) / 2 - 1),
@@ -45,7 +46,9 @@ pack.later(function()
 	require("mini.notify").setup({
 		lsp_progress = { enable = false },
 		window = {
+			config = { border = "rounded" },
 			max_width_share = 0.4,
+			winblend = 0,
 		},
 	})
 	vim.notify = require("mini.notify").make_notify()
