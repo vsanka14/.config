@@ -13,8 +13,8 @@
           "trailing_diamond": "\ue0b4",
           "background": "#1c253c",
           "foreground": "#7aa2f7",
-          "template": " <#a4daff>󰉋</> {{ .Path }} ",
-          "options": { "style": "full", "mapped_locations_enabled": false }
+          "template": " {{ if not (hasPrefix \"~\" .Path) }}<#a4daff>󰉋</> {{ end }}{{ .Path }} ",
+          "options": { "style": "full" }
         },
         {
           "type": "git",
