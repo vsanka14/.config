@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { Lab, type Status } from "./harness";
+import { COLORS, Lab, type Status } from "./harness";
 
 let lab: Lab;
 beforeAll((): void => {
@@ -102,9 +102,9 @@ describe("hook input", (): void => {
   test("a hook refreshes the status bar", (): void => {
     const pane = lab.agent("other");
     lab.hook(pane, "preToolUse", { toolName: "ask_user" });
-    expect(lab.statusText("main")).toContain("#[fg=#f7768e,bold]2 ");
+    expect(lab.statusText("main")).toContain(`#[fg=${COLORS.awaiting},bg=${COLORS.keycap},bold] 2 `);
     lab.hook(pane, "sessionEnd");
-    expect(lab.statusText("main")).toContain("#[fg=#565f89,nobold]2 ");
+    expect(lab.statusText("main")).toContain(`#[fg=${COLORS.keyText},bg=${COLORS.keycap},nobold] 2 `);
     lab.tmux("kill-pane", "-t", pane);
   });
 });

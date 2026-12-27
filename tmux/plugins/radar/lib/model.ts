@@ -15,7 +15,9 @@ export const COLORS = {
   idle: "#9ece6a",
   accent: "#7dcfff",
   muted: "#565f89",
-  pill: "#292e42",
+  keycap: "#171e30",
+  keyText: "#8796ba",
+  currentKeyText: "#a4daff",
   text: "#c0caf5",
   subtext: "#a9b1d6",
   detail: "#737aa2",
@@ -25,6 +27,13 @@ export const COLORS = {
   selection: "#283457",
   match: "#ff9e64",
   title: "#bb9af7",
+}
+
+export const CURRENT_KEYCAP: Record<State, string> = {
+  idle: "#354667",
+  working: "#514029",
+  awaiting: "#552f40",
+  done: "#214536",
 }
 
 export interface Agent {

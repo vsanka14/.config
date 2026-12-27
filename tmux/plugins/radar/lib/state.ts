@@ -13,7 +13,7 @@
 //   end     no state: the options go away
 //
 // A change is two tmux calls: one reads, and one writes the state and the status bar.
-import { COLORS, model } from "./model"
+import { COLORS, CURRENT_KEYCAP, model } from "./model"
 import { parse, read, type Snapshot, tmuxAll } from "./tmux"
 
 export const EVENTS = ["start", "work", "ask", "stop", "error", "end"] as const
@@ -71,20 +71,23 @@ export function ack(id: string): void {
 
 /**
  * Writes `writes` and the status bar in one tmux call, then runs @radar-on-change. `snapshot` already has the
- * changes of `writes`. Each session gets @radar-status-text: one pill for each session, in the color of its most
- * urgent agent, with the current session filled. One session shows nothing.
+ * changes of `writes`. The keycap background marks the current session. The number shows the color of
+ * the most urgent agent. One session shows nothing.
  */
 export function refresh(snapshot: Snapshot, writes: string[][] = [], notify = true): void {
   const m = model(snapshot)
-  const pills = (current: number): string =>
+  const digits = m.sessions.length <= 10 ? 1 : String(m.sessions.length).length
+  const keycaps = (current: number): string =>
     m.sessions
       .map((name, i): string => {
         const top = m.top.get(name)
-        const key = i === 9 ? "0" : String(i + 1)
-        if (i === current) return `#[fg=${COLORS[top ?? "idle"]},bg=${COLORS.pill},bold] ${key} #[default] `
-        return `#[fg=${COLORS[top ?? "muted"]},${top ? "" : "no"}bold]${key} `
+        const key = (i === 9 ? "0" : String(i + 1)).padStart(digits)
+        const selected = i === current
+        const bg = selected ? CURRENT_KEYCAP[top ?? "idle"] : COLORS.keycap
+        const fg = COLORS[top ?? (selected ? "currentKeyText" : "keyText")]
+        return `#[fg=${fg},bg=${bg},${selected || top ? "bold" : "nobold"}] ${key} `
       })
-      .join("") + "#[default]"
+      .join("#[default] ") + "#[default]"
   tmuxAll([
     ...writes,
     ...m.sessions.map((name, i): string[] => [
@@ -93,7 +96,7 @@ export function refresh(snapshot: Snapshot, writes: string[][] = [], notify = tr
       "-t",
       `=${name}:`,
       "@radar-status-text",
-      m.sessions.length < 2 ? "" : pills(i),
+      m.sessions.length < 2 ? "" : keycaps(i),
     ]),
     ["refresh-client", "-S"],
   ])

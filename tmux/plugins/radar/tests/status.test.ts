@@ -4,9 +4,10 @@ import { COLORS, Lab, waitFor } from "./harness";
 let lab: Lab;
 afterEach((): void => lab?.stop());
 
-const current = (color: string, label: string): string => `#[fg=${color},bg=${COLORS.pill},bold] ${label} #[default] `;
-const signal = (color: string, label: string): string => `#[fg=${color},bold]${label} `;
-const quiet = (label: string): string => `#[fg=${COLORS.muted},nobold]${label} `;
+const current = (color: string, label: string, bg = COLORS.currentKeycap.idle): string => `#[fg=${color},bg=${bg},bold] ${label} `;
+const signal = (color: string, label: string): string => `#[fg=${color},bg=${COLORS.keycap},bold] ${label} `;
+const quiet = (label: string): string => `#[fg=${COLORS.keyText},bg=${COLORS.keycap},nobold] ${label} `;
+const visible = (text: string): string => text.replace(/#\[[^\]]*\]/g, "");
 
 describe("status bar", (): void => {
   test("one session shows nothing", (): void => {
@@ -15,11 +16,17 @@ describe("status bar", (): void => {
     expect(lab.statusText("main")).toBe("");
   });
 
-  test("each session sees itself as the current pill", (): void => {
+  test("switching sessions moves the highlight without moving the keys", (): void => {
     lab = Lab.start(["a-main", "b-web", "c-notes"]);
     lab.radar(["refresh"]);
-    expect(lab.statusText("a-main")).toBe(current(COLORS.idle, "1") + quiet("2") + quiet("3") + "#[default]");
-    expect(lab.statusText("b-web")).toBe(quiet("1") + current(COLORS.idle, "2") + quiet("3") + "#[default]");
+    const a = lab.statusText("a-main");
+    const b = lab.statusText("b-web");
+    expect(visible(a)).toBe(" 1   2   3 ");
+    expect(visible(b)).toBe(visible(a));
+    expect(a).toContain(current(COLORS.currentKeyText, "1"));
+    expect(a).toContain(quiet("2"));
+    expect(b).toContain(quiet("1"));
+    expect(b).toContain(current(COLORS.currentKeyText, "2"));
   });
 
   test("the most urgent agent colors its session", (): void => {
@@ -33,16 +40,15 @@ describe("status bar", (): void => {
     lab.hook(done, "userPromptSubmitted");
     lab.hook(done, "agentStop");
     lab.hook(busy, "userPromptSubmitted");
-    expect(lab.statusText("a-main")).toBe(
-      current(COLORS.idle, "1") +
-        signal(COLORS.awaiting, "2") +
-        signal(COLORS.done, "3") +
-        signal(COLORS.working, "4") +
-        "#[default]",
-    );
-    expect(lab.statusText("b-web")).toBe(
-      quiet("1") + current(COLORS.awaiting, "2") + signal(COLORS.done, "3") + signal(COLORS.working, "4") + "#[default]",
-    );
+    const a = lab.statusText("a-main");
+    const b = lab.statusText("b-web");
+    expect(a).toContain(signal(COLORS.awaiting, "2"));
+    expect(a).toContain(signal(COLORS.done, "3"));
+    expect(a).toContain(signal(COLORS.working, "4"));
+    expect(b).toContain(current(COLORS.awaiting, "2", COLORS.currentKeycap.awaiting));
+    expect(lab.statusText("c-notes")).toContain(current(COLORS.done, "3", COLORS.currentKeycap.done));
+    expect(lab.statusText("d-api")).toContain(current(COLORS.working, "4", COLORS.currentKeycap.working));
+    expect(visible(b)).toBe(visible(a));
   });
 
   test("done stays until the pane is seen", (): void => {
@@ -59,7 +65,8 @@ describe("status bar", (): void => {
     lab = Lab.start(names);
     lab.radar(["refresh"]);
     const text = lab.statusText("s11");
-    expect(text).toContain(quiet("9") + quiet("0") + current(COLORS.idle, "11"));
+    expect(visible(text)).toEndWith("  9    0   11 ");
+    expect(text).toContain(current(COLORS.currentKeyText, "11"));
   });
 
   test("sessions sort by creation time, then by name", (): void => {
@@ -73,7 +80,7 @@ describe("status bar", (): void => {
       .sort(([a, x], [b, y]): number => Number(a) - Number(b) || (x < y ? -1 : x > y ? 1 : 0))
       .map(([, name]): string => name);
     const position = order.indexOf("zeta") + 1;
-    expect(lab.statusText("zeta")).toContain(current(COLORS.idle, String(position)));
+    expect(lab.statusText("zeta")).toContain(current(COLORS.currentKeyText, String(position)));
   });
 
   test("a new or closed session refreshes the bar through the plugin hooks", async (): Promise<void> => {

@@ -32,7 +32,15 @@ export const COLORS = {
   idle: "#9ece6a",
   accent: "#7dcfff",
   muted: "#565f89",
-  pill: "#292e42",
+  keycap: "#171e30",
+  keyText: "#8796ba",
+  currentKeycap: {
+    idle: "#354667",
+    working: "#514029",
+    awaiting: "#552f40",
+    done: "#214536",
+  },
+  currentKeyText: "#a4daff",
 };
 
 export type Status = "awaiting" | "working" | "done" | "idle" | "unknown";
