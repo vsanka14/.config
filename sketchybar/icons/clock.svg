@@ -5,7 +5,10 @@
       <stop offset="1" stop-color="#82aaff"/>
     </linearGradient>
     <filter id="clock-glow" x="-35%" y="-35%" width="170%" height="170%">
-      <feGaussianBlur stdDeviation="2.2" result="blur"/>
+      <feGaussianBlur stdDeviation="2.2"/>
+      <feComponentTransfer result="blur">
+        <feFuncA type="linear" slope="0.7"/>
+      </feComponentTransfer>
       <feMerge>
         <feMergeNode in="blur"/>
         <feMergeNode in="SourceGraphic"/>
