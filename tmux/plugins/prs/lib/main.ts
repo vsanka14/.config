@@ -10,7 +10,7 @@ async function main(): Promise<number> {
   }
   if (name === "init") {
     tmux("bind-key", "-n", "M-p", "display-popup", "-E", "-b", "rounded", "-x", "0", "-y", "0", "-w", "96",
-      "-h", "100%", "-T", `#[fg=${COLORS.popupTitle},bold]  pull requests `,
+      "-h", "100%", "-T", `#[fg=${COLORS.popupTitle},bold]  pull requests `,
       "-d", "#{pane_current_path}", `${PRS} show`) // prettier-ignore
     return 0
   }

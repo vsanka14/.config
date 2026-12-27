@@ -1,5 +1,9 @@
 -- Yazi init.lua
 
+if os.getenv("YAZI_TMUX_POPUP") == "1" then
+  km.mgr.rules:insert(1, { on = "<Esc>", run = "quit", desc = "Close the tmux popup" })
+end
+
 -- Git plugin setup - shows git status as linemode in file list
 -- Signs: M=modified, A=added, ?=untracked, !=ignored, D=deleted
 require("git"):setup {

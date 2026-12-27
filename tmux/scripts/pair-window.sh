@@ -4,7 +4,11 @@ set -euo pipefail
 action=$1
 session=$2
 window=$3
-script=$HOME/.config/tmux/scripts/pair-window.sh
+
+if [[ "$action" == choose ]]; then
+    exec tmux display-popup -c "$4" -t "$session:$window" -E -b rounded -x 0 -y 0 -w 70 -h 100% \
+        -T '#[fg=#bb9af7,bold]   pair windows ' bash "$0" panel "$session" "$window"
+fi
 
 snapshot=$(tmux list-windows -t "$session" -F '#{window_id}|#{window_index}|#{@paired-window}|#{window_name}')
 numbers=()
@@ -31,19 +35,67 @@ partner() {
     printf '%s' "${partners[${1#@}]:-}"
 }
 
-build_command() {
-    local value
-    printf -v value '%q ' bash "$script" "$@"
-    value=${value//\\/\\\\}
-    value=${value//\"/\\\"}
-    value=${value//\$/\\\$}
-    menu_command="run-shell -b \"$value\""
+accent=$'\033[38;2;164;218;255m'
+muted=$'\033[38;2;105;119;149m'
+lavender=$'\033[38;2;182;154;245m'
+reset=$'\033[0m'
+
+pick() {
+    FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --ansi --sync --no-input --no-sort \
+        --layout=reverse --info=hidden --no-separator --header="$1" \
+        --delimiter=$'\t' --with-nth=2.. --accept-nth=1 \
+        --pointer=▌ --marker= --gutter=' ' --gutter-raw=' ' --highlight-line \
+        --color='fg:#d6d5de,bg:-1,fg+:-1:regular,bg+:#1c253c,pointer:#a7b6eb,gutter:-1,header:-1' \
+        --bind="j:down,k:up,g:first,G:last,q:abort,alt-R:abort,$2"
 }
 
-menu() {
-    local client=$1 title=$2
-    shift 2
-    tmux display-menu -c "$client" -t "$session:$window" -T "$title" -x C -y C -b rounded -- "$@"
+add_row() {
+    local target=$1 key=$2 label=$3 tint=${4:-$accent} row
+    printf -v row '%s\t%s%-2s%s %s' "$target" "$tint" "$key" "$reset" "$label"
+    rows+=("$row")
+    if [[ "$key" =~ ^[0-9nu]$ ]]; then
+        shortcuts+="$key:pos(${#rows[@]})+accept,"
+    fi
+}
+
+choose_window() {
+    local current candidate slot assigned label group kind header
+    local -a rows=()
+    local shortcuts=""
+    current=$(partner "$window")
+    for group in current available occupied; do
+        for candidate in "${windows[@]}"; do
+            [[ "$candidate" != "$window" ]] || continue
+            slot=${candidate#@}
+            assigned=${partners[slot]}
+            if [[ "$candidate" == "$current" && "$assigned" == "$window" ]]; then
+                kind=current
+            elif [[ -z "$assigned" ]]; then
+                kind=available
+            else
+                kind=occupied
+            fi
+            [[ "$kind" == "$group" ]] || continue
+            label=${names[slot]}
+            if [[ "$kind" == current ]]; then
+                label+="  ${lavender}paired here${reset}"
+            elif [[ "$kind" == occupied ]]; then
+                if in_session "$assigned"; then
+                    label+="  ${muted}paired with ${numbers[${assigned#@}]}${reset}"
+                else
+                    label+="  ${muted}missing partner${reset}"
+                fi
+            fi
+            add_row "$candidate" "${numbers[slot]}" "$label"
+        done
+    done
+    add_row create n "New window" "$lavender"
+    if [[ -n "$current" ]]; then
+        add_row unpair u "Unpair" "$lavender"
+    fi
+    printf -v header '%s%-2s %s%s  %scurrent%s' "$accent" "${numbers[${window#@}]}" \
+        "${names[${window#@}]}" "$reset" "$muted" "$reset"
+    printf '%s\n' "${rows[@]}" | pick "$header" "${shortcuts%,}"
 }
 
 clear_pair() {
@@ -69,8 +121,7 @@ pair_windows() {
 }
 
 confirm_change() {
-    local next=$1 target=$2 client=$3 approved=$4
-    local old other="" state
+    local target=$1 approved=$2 old other="" state source paired choice
     old=$(partner "$window")
     [[ "$target" == create ]] || other=$(partner "$target")
     state="$old:$other"
@@ -78,23 +129,21 @@ confirm_change() {
         return 0
     fi
 
-    local details=()
-    if [[ -n "$old" ]] && in_session "$old"; then
-        details+=("-    ${numbers[${window#@}]}  —  ${numbers[${old#@}]}  " "" "")
-    elif [[ -n "$old" ]]; then
-        details+=("-    ${numbers[${window#@}]}  —  ?  " "" "")
-    fi
-    if [[ -n "$other" ]] && in_session "$other"; then
-        details+=("-    ${numbers[${target#@}]}  —  ${numbers[${other#@}]}  " "" "")
-    elif [[ -n "$other" ]]; then
-        details+=("-    ${numbers[${target#@}]}  —  ?  " "" "")
-    fi
-    build_command "$next" "$session" "$window" "$target" "$client" "$state"
-    menu "$client" '#[fg=#7aa2f7,bold]    Replace pair?  ' \
-        "- " "" "" "${details[@]}" "" \
-        '    Replace  ' y "$menu_command" \
-        "" '    Cancel   ' Escape "" "- " "" ""
-    return 1
+    local details="${lavender}Replace pair?${reset}"
+    for source in "$window" "$target"; do
+        [[ "$source" != create ]] || continue
+        paired=$(partner "$source")
+        [[ -n "$paired" ]] || continue
+        if in_session "$paired"; then
+            details+=$'\n'"${muted}Unlink ${numbers[${source#@}]} and ${numbers[${paired#@}]}${reset}"
+        else
+            details+=$'\n'"${muted}Remove missing partner for ${numbers[${source#@}]}${reset}"
+        fi
+    done
+    choice=$(printf 'cancel\tEsc  Cancel\nreplace\ty    Replace\n' | pick "$details" 'y:pos(2)+accept') || exit 0
+    [[ "$choice" == replace ]] || exit 0
+    # Recheck both pairs so a change during confirmation requires fresh approval.
+    exec bash "$0" pair "$session" "$window" "$target" "$state"
 }
 
 if ! in_session "$window"; then
@@ -103,82 +152,30 @@ if ! in_session "$window"; then
 fi
 
 case "$action" in
-    choose)
-        current=${partners[${window#@}]}
-        available=()
-        occupied=()
-        items=()
-        width=16
-        for candidate in "${windows[@]}"; do
-            title=${names[${candidate#@}]}
-            [[ ${#title} -le "$width" ]] || width=${#title}
-        done
-        for candidate in "${windows[@]}"; do
-            [[ "$candidate" == "$window" ]] && continue
-            slot=${candidate#@}
-            index=${numbers[slot]}
-            key=""
-            [[ "$index" =~ ^[0-9]$ ]] && key=$index
-            printf -v text '    %2s   %-*s' "$index" "$width" "${names[slot]}"
-            text=${text//#/##}
-            build_command pair "$session" "$window" "$candidate" "$4"
-            assigned=${partners[slot]}
-            if [[ "$candidate" == "$current" && "$assigned" == "$window" ]]; then
-                items+=("$text       ${numbers[${window#@}]}  " "$key" "$menu_command")
-            elif [[ -z "$assigned" ]]; then
-                available+=("$text           " "$key" "$menu_command")
-            else
-                if in_session "$assigned"; then
-                    text+="        ${numbers[${assigned#@}]}  "
-                else
-                    text+="        ?  "
-                fi
-                occupied+=("$text" "$key" "$menu_command")
-            fi
-        done
-        for group in available occupied; do
-            if [[ "$group" == available ]]; then
-                [[ ${#available[@]} -gt 0 ]] || continue
-                entries=("${available[@]}")
-            else
-                [[ ${#occupied[@]} -gt 0 ]] || continue
-                entries=("${occupied[@]}")
-            fi
-            [[ ${#items[@]} -eq 0 ]] || items+=("")
-            items+=("${entries[@]}")
-        done
-        [[ ${#items[@]} -eq 0 ]] || items+=("")
-        build_command create "$session" "$window" create "$4"
-        items+=("    New window  " n "$menu_command")
-        if [[ -n "$current" ]]; then
-            build_command unpair "$session" "$window"
-            items+=("" "    Unpair      " u "$menu_command")
+    panel)
+        target=$(choose_window) || exit 0
+        # Read the windows again before acting on the selected ID.
+        if [[ "$target" == unpair ]]; then
+            exec bash "$0" unpair "$session" "$window"
         fi
-        title=${names[${window#@}]}
-        title=${title//#/##}
-        menu "$4" "#[fg=#7aa2f7,bold]    ${numbers[${window#@}]}  $title  " \
-            "- " "" "" "${items[@]}" "- " "" ""
+        exec bash "$0" pair "$session" "$window" "$target"
         ;;
     pair)
         target=$4
-        if [[ "$target" == "$window" ]] || ! in_session "$target"; then
-            message "Select another window in the same session."
-            exit 1
-        fi
-        if [[ $(partner "$window") == "$target" && $(partner "$target") == "$window" ]]; then
-            message "These windows are already paired. Use Alt+r to switch."
-            exit 0
-        fi
-        if confirm_change pair "$target" "$5" "${6:-}"; then
-            pair_windows "$target"
-        fi
-        ;;
-    create)
-        if confirm_change create create "$5" "${6:-}"; then
+        if [[ "$target" == create ]]; then
+            confirm_change "$target" "${5:-}"
             directory=$(tmux display-message -p -t "$session:$window" '#{pane_current_path}')
             target=$(tmux new-window -d -t "$session:" -c "$directory" -P -F '#{window_id}')
-            pair_windows "$target"
+        elif [[ "$target" == "$window" ]] || ! in_session "$target"; then
+            message "Select another window in the same session."
+            exit 1
+        elif [[ $(partner "$window") == "$target" && $(partner "$target") == "$window" ]]; then
+            message "These windows are already paired. Use Alt+r to switch."
+            exit 0
+        else
+            confirm_change "$target" "${5:-}"
         fi
+        pair_windows "$target"
         ;;
     unpair)
         clear_pair "$window"
@@ -188,11 +185,11 @@ case "$action" in
     toggle)
         target=$(partner "$window")
         if [[ -z "$target" ]] || ! in_session "$target" || [[ "$target" == "$window" ]]; then
-            message "No valid pair. Press prefix + Shift+r and select the partner window."
+            message "No valid pair. Press Alt+Shift+r and select the partner window."
             exit 1
         fi
         if [[ $(partner "$target") != "$window" ]]; then
-            message "The pair does not point back. Press prefix + Shift+r to pair the windows again."
+            message "The pair does not point back. Press Alt+Shift+r to pair the windows again."
             exit 1
         fi
         tmux select-window -t "$session:$target"

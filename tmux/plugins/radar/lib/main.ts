@@ -143,7 +143,7 @@ async function main(): Promise<number> {
 
     const width = Number(option("@radar-panel-width")) || 60
     tmux("bind-key", "-n", "M-Space", "display-popup", "-E", "-b", "rounded", "-x", "0", "-y", "0", "-w", String(width),
-      "-h", "100%", "-T", `#[fg=${COLORS.accent},bold] ${icons().radar}  #[fg=${COLORS.lavender}]radar `,
+      "-h", "100%", "-T", `#[fg=${COLORS.popupTitle},bold] ${icons().radar}  radar `,
       "-e", `FZF_COLUMNS=${width - 2}`, `${RADAR} panel`) // prettier-ignore
     const keys = [
       ["M-a", "cycle attention"],

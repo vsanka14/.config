@@ -33,6 +33,7 @@ export const COLORS = {
   tree: "#343d56",
   pointer: "#a7b6eb",
   lavender: "#b69af5",
+  popupTitle: "#bb9af7",
   tag: "#545c7e",
   selection: "#1c253c",
   match: "#ff9e64",
