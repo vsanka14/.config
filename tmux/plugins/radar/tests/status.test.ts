@@ -4,9 +4,10 @@ import { COLORS, Lab, waitFor } from "./harness";
 let lab: Lab;
 afterEach((): void => lab?.stop());
 
-const current = (color: string, label: string, bg = COLORS.currentKeycap.idle): string => `#[fg=${color},bg=${bg},bold] ${label} `;
-const signal = (color: string, label: string): string => `#[fg=${color},bg=${COLORS.keycap},bold] ${label} `;
-const quiet = (label: string): string => `#[fg=${COLORS.keyText},bg=${COLORS.keycap},nobold] ${label} `;
+const current = (color: string, label: string, bg = COLORS.currentKeycap.idle): string =>
+  `🮊#[fg=${color},bg=${bg}]${label}#[fg=${bg},bg=default,nobold]▊`;
+const signal = (color: string, label: string): string => current(color, label, COLORS.keycap);
+const quiet = (label: string): string => signal(COLORS.keyText, label);
 const visible = (text: string): string => text.replace(/#\[[^\]]*\]/g, "");
 
 describe("status bar", (): void => {
@@ -21,7 +22,7 @@ describe("status bar", (): void => {
     lab.radar(["refresh"]);
     const a = lab.statusText("a-main");
     const b = lab.statusText("b-web");
-    expect(visible(a)).toBe(" 1   2   3 ");
+    expect(visible(a)).toBe("🮊1▊🮊2▊🮊3▊");
     expect(visible(b)).toBe(visible(a));
     expect(a).toContain(current(COLORS.currentKeyText, "1"));
     expect(a).toContain(quiet("2"));
@@ -65,7 +66,7 @@ describe("status bar", (): void => {
     lab = Lab.start(names);
     lab.radar(["refresh"]);
     const text = lab.statusText("s11");
-    expect(visible(text)).toEndWith("  9    0   11 ");
+    expect(visible(text)).toEndWith("🮊 9▊🮊 0▊🮊11▊");
     expect(text).toContain(current(COLORS.currentKeyText, "11"));
   });
 

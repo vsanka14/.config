@@ -15,7 +15,7 @@ export const COLORS = {
   idle: "#9ece6a",
   accent: "#7dcfff",
   muted: "#565f89",
-  keycap: "#171e30",
+  keycap: "#101523",
   keyText: "#8796ba",
   currentKeyText: "#a4daff",
   text: "#c0caf5",

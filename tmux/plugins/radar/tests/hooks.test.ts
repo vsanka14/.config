@@ -102,9 +102,9 @@ describe("hook input", (): void => {
   test("a hook refreshes the status bar", (): void => {
     const pane = lab.agent("other");
     lab.hook(pane, "preToolUse", { toolName: "ask_user" });
-    expect(lab.statusText("main")).toContain(`#[fg=${COLORS.awaiting},bg=${COLORS.keycap},bold] 2 `);
+    expect(lab.statusText("main")).toContain(`#[fg=${COLORS.awaiting},bg=${COLORS.keycap}]2`);
     lab.hook(pane, "sessionEnd");
-    expect(lab.statusText("main")).toContain(`#[fg=${COLORS.keyText},bg=${COLORS.keycap},nobold] 2 `);
+    expect(lab.statusText("main")).toContain(`#[fg=${COLORS.keyText},bg=${COLORS.keycap}]2`);
     lab.tmux("kill-pane", "-t", pane);
   });
 });

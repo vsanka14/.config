@@ -85,9 +85,11 @@ export function refresh(snapshot: Snapshot, writes: string[][] = [], notify = tr
         const selected = i === current
         const bg = selected ? CURRENT_KEYCAP[top ?? "idle"] : COLORS.keycap
         const fg = COLORS[top ?? (selected ? "currentKeyText" : "keyText")]
-        return `#[fg=${fg},bg=${bg},${selected || top ? "bold" : "nobold"}] ${key} `
+        // Two three-quarter blocks leave a half-cell gap between adjacent keycaps.
+        const edge = `#[fg=${bg},bg=default,nobold]`
+        return `${edge}🮊#[fg=${fg},bg=${bg}]${key}${edge}▊`
       })
-      .join("#[default] ") + "#[default]"
+      .join("") + "#[default]"
   tmuxAll([
     ...writes,
     ...m.sessions.map((name, i): string[] => [
