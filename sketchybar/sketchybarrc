@@ -12,6 +12,7 @@ export ACCENT_ORANGE=0xffffc777       # Yellow/Orange
 export ACCENT_RED=0xffff757f          # Red
 export FG_COLOR=0xffc8d3f5            # Moon foreground
 export FG_MUTED=0xff636da6            # Moon muted
+STATUS_LABEL_COLOR=0xffd6d5de
 
 # Font
 FONT="JetBrainsMono Nerd Font"
@@ -28,7 +29,7 @@ if [ "$DISPLAY_PROFILE" = "external" ]; then
     BAR_HEIGHT=80
     ICON_SIZE=24.0
     LABEL_SIZE=15.0
-    SPACE_ICON_PADDING=14
+    SPACE_WIDTH=50
     SPACE_BG_CORNER_RADIUS=14
     SPACE_BG_HEIGHT=48
     # The Copilot glyph reads a touch heavy, so render it ~2pt below ICON_SIZE.
@@ -44,7 +45,7 @@ else
     BAR_HEIGHT=64
     ICON_SIZE=20.0
     LABEL_SIZE=14.0
-    SPACE_ICON_PADDING=12
+    SPACE_WIDTH=42
     SPACE_BG_CORNER_RADIUS=12
     SPACE_BG_HEIGHT=40
     # Match the clock cluster: 16pt status icons (64px * 0.25, battery glyph)
@@ -96,17 +97,29 @@ SPACE_ICONS=(
     [5]="󰮫"   # misc
 )
 
+# A zero-width item draws behind the icons without moving them as its padding changes.
+SPACE_STEP=$((SPACE_WIDTH + 2 * DEFAULT_PADDING))
+sketchybar --add item workspace_highlight left \
+    --set workspace_highlight \
+        width=0 \
+        padding_left=0 \
+        padding_right=0 \
+        icon=" " \
+        icon.width=$SPACE_WIDTH \
+        icon.background.color=0x00000000 \
+        icon.background.corner_radius=$SPACE_BG_CORNER_RADIUS \
+        icon.background.height=$SPACE_BG_HEIGHT \
+        icon.background.drawing=on \
+        label.drawing=off
+
 # Workspace indicators (left side)
 for sid in 1 2 3 4 5; do
     sketchybar --add item space.$sid left \
         --set space.$sid \
             icon="${SPACE_ICONS[$sid]}" \
-            icon.padding_left=$SPACE_ICON_PADDING \
-            icon.padding_right=$SPACE_ICON_PADDING \
-            background.color=0x001e2030 \
-            background.corner_radius=$SPACE_BG_CORNER_RADIUS \
-            background.height=$SPACE_BG_HEIGHT \
-            background.drawing=on \
+            icon.width=$SPACE_WIDTH \
+            icon.align=center \
+            icon.color=$FG_MUTED \
             label.drawing=off
 done
 
@@ -118,7 +131,7 @@ sketchybar --set space.1 padding_left=0
 sketchybar --add item workspace_observer left \
     --set workspace_observer \
         drawing=off \
-        script="SPACE_BG_HEIGHT=$SPACE_BG_HEIGHT $CONFIG_DIR/plugins/aerospace.sh" \
+        script="SPACE_STEP=$SPACE_STEP $CONFIG_DIR/plugins/aerospace.sh" \
     --subscribe workspace_observer aerospace_workspace_change
 
 if [ "$SHOW_FRONT_APP" = true ]; then
@@ -169,6 +182,7 @@ if [ "$SHOW_BATTERY" = true ]; then
             icon.padding_right=4 \
             icon.background.image.scale=$STATUS_ICON_SCALE \
             label.font="$FONT:Medium:$CLOCK_LABEL_SIZE" \
+            label.color=$STATUS_LABEL_COLOR \
             label.padding_left=7 \
             label.padding_right=8 \
             script="$CONFIG_DIR/plugins/battery.sh" \
@@ -185,6 +199,7 @@ sketchybar --add item clock right \
         icon.background.drawing=on \
         icon.background.image="$CONFIG_DIR/icons/clock.png" \
         icon.background.image.scale=$STATUS_ICON_SCALE \
+        label.color=$STATUS_LABEL_COLOR \
         label.font="$FONT:Medium:$CLOCK_LABEL_SIZE" \
         script="$CONFIG_DIR/plugins/clock.sh"
 
@@ -196,6 +211,7 @@ sketchybar --add item calendar right \
         icon.background.drawing=on \
         icon.background.image="$CONFIG_DIR/icons/calendar.png" \
         icon.background.image.scale=$STATUS_ICON_SCALE \
+        label.color=$STATUS_LABEL_COLOR \
         label.font="$FONT:Medium:$CLOCK_LABEL_SIZE"
 
 # Copilot agent status (right side, left of the clock cluster): one pill for each kind that needs attention, each
