@@ -13,11 +13,13 @@ import {
   COLORS,
   fit,
   GLYPH,
+  ICON,
   type Model,
   RESET,
   sessionOf,
   sortBy,
   spaces,
+  SPIN,
   type State,
   width,
 } from "./model"
@@ -32,7 +34,6 @@ export interface Panel {
   folders?: string[] // the project folders, found the first time find needs them
 }
 
-const SPIN = ["󰪞", "󰪟", "󰪠", "󰪡", "󰪢", "󰪣", "󰪤", "󰪥", "󰪤", "󰪣", "󰪢", "󰪡", "󰪠", "󰪟"]
 const WORD_JOINER = "\u2060" // after the padding, it stops fzf from stripping Kitty's styled second icon cell
 const icon = (state: State, frame: number): string => (state === "working" ? SPIN[frame] : GLYPH[state])
 const c = (name: keyof typeof COLORS): string => color(COLORS[name])
@@ -144,7 +145,7 @@ export function view(model: Model, panel: Panel, cols: number): {
     if (folders.length) rows.push(`h\t-\t${BOLD}${c("folder")} directories${RESET}\t\t`)
     for (const folder of folders)
       rows.push(
-        `d\t${folder}\t ${c("folder")}󰉖${RESET}\t${c("text")}${fit(folder.replace(/\/$/, "").replace(/.*\//, ""), EDGE - 4)}${RESET}\t`,
+        `d\t${folder}\t ${c("folder")}${ICON.folder} ${RESET}\t${c("text")}${fit(folder.replace(/\/$/, "").replace(/.*\//, ""), EDGE - 5)}${RESET}\t`,
       )
   }
 
@@ -160,15 +161,15 @@ export function view(model: Model, panel: Panel, cols: number): {
   // shows pills: the view (and the agents after Tab), or the filter.
   function prompt(): string {
     if (panel.find)
-      return `show-input+change-header()+change-prompt( ${BOLD}${c("accent")}󰍉  ${RESET})+change-ghost(sessions, agents, directories)`
+      return `show-input+change-header()+change-prompt( ${BOLD}${c("accent")}${ICON.search}  ${RESET})+change-ghost(sessions, agents, directories)`
     // kitty draws every pill glyph across two cells (see narrow_symbols in kitty.conf), so two spaces follow it.
     const pill = (tint: string, glyph: string, count: number, word: string): string =>
       `${tint}${glyph}  ${BOLD}${count}${RESET}${c("detail")} ${word}${RESET}`
-    const agents = pill(c("accent"), "󰚩", model.agents.length, "agents")
+    const agents = pill(c("accent"), ICON.agents, model.agents.length, "agents")
     if (panel.filter)
       return `hide-input+change-header(${pill(c(panel.filter), icon(panel.filter, 3), model.agents.filter(matches).length, panel.filter)})`
     if (panel.flat) return `hide-input+change-header(${agents})`
-    const sessions = pill(c("accent"), "󰆍", model.sessions.length, "sessions")
+    const sessions = pill(c("accent"), ICON.sessions, model.sessions.length, "sessions")
     return `hide-input+change-header(${sessions}${panel.agents ? `${c("rule")}  │  ${agents}` : ""})`
   }
 }

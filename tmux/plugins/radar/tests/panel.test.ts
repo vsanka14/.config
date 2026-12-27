@@ -49,6 +49,21 @@ describe("panel", (): void => {
     expect(panel.screen()).not.toContain("jump");
   });
 
+  test("Kitty uses Midnight icons and keeps the age aligned as the working icon fills", async (): Promise<void> => {
+    lab = Lab.start(["main"]);
+    const fonts = join(lab.env.HOME!, "Library", "Fonts");
+    mkdirSync(fonts, { recursive: true });
+    writeFileSync(join(fonts, "MidnightRadar.ttf"), "");
+    lab.hook(lab.agent("main", "Busy task"), "userPromptSubmitted");
+    const panel = await open("main", { KITTY_WINDOW_ID: "1" });
+    await panel.see(/\u{f5004} +1 sessions/u);
+    await panel.see(/main +current/);
+    panel.keys("Tab");
+    await panel.see(/Busy task +[\u{f5008}-\u{f500f}].*\d+[smhd]/u);
+    panel.keys("/");
+    await panel.see(/\u{f5005} +sessions, agents, directories/u);
+  });
+
   test("q and Esc close the panel", async (): Promise<void> => {
     lab = Lab.start(["main"]);
     let panel = await open("main");

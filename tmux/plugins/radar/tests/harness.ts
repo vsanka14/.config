@@ -26,19 +26,19 @@ export const BIN = join(PLUGIN, "bin/radar");
 const REAL_TMUX = Bun.which("tmux") ?? "tmux";
 
 export const COLORS = {
-  awaiting: "#f7768e",
-  working: "#e0af68",
-  done: "#3fb950",
-  idle: "#9ece6a",
-  accent: "#7dcfff",
+  awaiting: "#fa8996",
+  working: "#edc386",
+  done: "#7ed6ad",
+  idle: "#697795",
+  accent: "#a4daff",
   muted: "#565f89",
   keycap: "#101523",
-  keyText: "#8796ba",
+  keyText: "#7e8cb2",
   currentKeycap: {
-    idle: "#354667",
-    working: "#514029",
-    awaiting: "#552f40",
-    done: "#214536",
+    idle: "#243654",
+    working: "#443626",
+    awaiting: "#432a37",
+    done: "#1c3931",
   },
   currentKeyText: "#a4daff",
 };

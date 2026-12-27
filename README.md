@@ -13,6 +13,15 @@ Personalized macOS development environment built around a keyboard-driven, termi
 - **Key remapper**: Karabiner Elements
 - **File Manager:** Yazi
 
+## Radar icons
+
+Copy `kitty/fonts/MidnightRadar.ttf` and `kitty/fonts/CopilotStatus.ttf` to `~/Library/Fonts/`.
+Reload Kitty, then press `Ctrl+B`, `r` in tmux. Press `Alt+Space` to open Radar.
+Radar uses Nerd Font icons outside Kitty or when `MidnightRadar.ttf` is absent.
+
+After editing `kitty/fonts/radar-icons.svg`, run `python3 kitty/fonts/build-radar.py` with fontTools installed.
+Copy the new font to `~/Library/Fonts/` and reload Kitty.
+
 ## AeroSpace gaps
 
 On a fresh clone, run `~/.config/aerospace/adjust-gaps.sh init` before you start AeroSpace.

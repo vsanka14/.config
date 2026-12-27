@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Lab, waitFor, BIN, type Result } from "./harness";
+import { Lab, waitFor, BIN, COLORS, type Result } from "./harness";
 
 let lab: Lab;
 afterEach((): void => lab?.stop());
@@ -94,7 +94,7 @@ describe("ack", (): void => {
     lab.tmux("switch-client", "-t", "=b-web");
     lab.tmux("select-window", "-t", pane);
     await waitFor((): boolean => lab.status(pane) === "idle", "the ack");
-    await waitFor((): boolean => !lab.statusText("a-main").includes("#3fb950"), "the status bar after the ack");
+    await waitFor((): boolean => !lab.statusText("a-main").includes(COLORS.done), "the status bar after the ack");
   });
 
   test("an agent that stops in the pane you look at goes to idle, not done", async (): Promise<void> => {

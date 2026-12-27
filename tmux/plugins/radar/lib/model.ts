@@ -1,39 +1,50 @@
 // model.ts: the model that all views read. One tmux read gives the sessions, the agents, and their states.
+import { existsSync } from "node:fs"
 import type { Pane, Snapshot } from "./tmux"
 
 /** The states, from the most urgent. The order is the attention order. */
 export const STATES = ["awaiting", "working", "done", "idle"] as const
 export type State = (typeof STATES)[number]
 
-export const GLYPH: Record<State, string> = { awaiting: "󰏦", working: "󰝥", done: "󰗠", idle: "󰖔" }
+const midnight = process.env.KITTY_WINDOW_ID && existsSync(`${process.env.HOME}/Library/Fonts/MidnightRadar.ttf`)
+export const GLYPH: Record<State, string> = midnight
+  ? { awaiting: "\u{f5001}", working: "\u{f500b}", done: "\u{f5002}", idle: "\u{f5003}" }
+  : { awaiting: "󰏦", working: "󰝥", done: "󰗠", idle: "󰖔" }
+
+export const ICON = midnight
+  ? { radar: "\u{f5000}", sessions: "\u{f5004}", search: "\u{f5005}", folder: "\u{f5006}", agents: "" }
+  : { radar: "󰚩", sessions: "󰆍", search: "󰍉", folder: "󰉖", agents: "󰚩" }
+
+const firstSlice = midnight ? 0xf5008 : 0xf0a9e
+export const SPIN = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1].map((i): string => String.fromCodePoint(firstSlice + i))
 
 /** Tokyo Night. */
 export const COLORS = {
-  awaiting: "#f7768e",
-  working: "#e0af68",
-  done: "#3fb950",
-  idle: "#9ece6a",
-  accent: "#7dcfff",
+  awaiting: "#fa8996",
+  working: "#edc386",
+  done: "#7ed6ad",
+  idle: "#697795",
+  accent: "#a4daff",
   muted: "#565f89",
   keycap: "#101523",
-  keyText: "#8796ba",
+  keyText: "#7e8cb2",
   currentKeyText: "#a4daff",
-  text: "#c0caf5",
-  subtext: "#a9b1d6",
-  detail: "#737aa2",
+  text: "#d6d5de",
+  subtext: "#a1aac6",
+  detail: "#697795",
   rule: "#3b4261",
-  folder: "#bb9af7",
+  folder: "#b69af5",
   tag: "#545c7e",
   selection: "#283457",
   match: "#ff9e64",
-  title: "#bb9af7",
+  title: "#b69af5",
 }
 
 export const CURRENT_KEYCAP: Record<State, string> = {
-  idle: "#354667",
-  working: "#514029",
-  awaiting: "#552f40",
-  done: "#214536",
+  idle: "#243654",
+  working: "#443626",
+  awaiting: "#432a37",
+  done: "#1c3931",
 }
 
 export interface Agent {

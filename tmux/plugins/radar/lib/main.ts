@@ -13,7 +13,7 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { tmpdir } from "node:os"
-import { model } from "./model"
+import { ICON, model } from "./model"
 import { cycle, list, notify, session } from "./query"
 import { goPane, goSession, option, parse, quote, RADAR, read, tmux, tmuxAll } from "./tmux"
 
@@ -99,7 +99,7 @@ async function main(): Promise<number> {
       return usage("cycle attention|next|prev PANE")
     const pane = cycle(model(parse(read())), direction, args[1] || env.TMUX_PANE || "")
     if (pane) goPane(pane)
-    else tmux("display-message", `󰚩 ${direction === "attention" ? "no agent needs you" : "no other agent"}`)
+    else tmux("display-message", `${ICON.agents}  ${direction === "attention" ? "no agent needs you" : "no other agent"}`)
     return 0
   }
 
@@ -153,7 +153,7 @@ async function main(): Promise<number> {
     const width = Number(option("@radar-panel-width")) || 60
     const { COLORS } = await import("./model")
     tmux("bind-key", "-n", "M-Space", "display-popup", "-E", "-b", "rounded", "-x", "0", "-y", "0", "-w", String(width),
-      "-h", "100%", "-T", `#[fg=${COLORS.title},bold] 󰚩 radar `,
+      "-h", "100%", "-T", `#[fg=${COLORS.accent},bold] ${ICON.radar}  #[fg=${COLORS.title}]radar `,
       "-e", `FZF_COLUMNS=${width - 2}`, `${RADAR} panel`) // prettier-ignore
     const keys = [
       ["M-a", "cycle attention"],
