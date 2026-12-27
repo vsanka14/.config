@@ -88,13 +88,17 @@ sketchybar --add event aerospace_mode_change
 # Copilot agent notifications (raised through Radar's on-change hook).
 sketchybar --add event agent_notify
 
-# Workspace icons (Nerd Font). Keep this indexed for macOS Bash 3.2.
+# Each pair draws a base (uppercase) and detail (lowercase) on the same tile.
+source "$CONFIG_DIR/workspace-muted.sh"
+sketchybar --load-font "file://$CONFIG_DIR/icons/MidnightSymbols.ttf"
+SPACE_FONT="Midnight Symbols:Regular:$ICON_SIZE"
+SPACE_INSET=$(((SPACE_WIDTH - ${ICON_SIZE%.*}) / 2))
 SPACE_ICONS=(
-    [1]="󰖟"   # browser
-    [2]="󰆍"   # terminal/dev
-    [3]="󰒱"   # slack
-    [4]="󰴢"   # teams
-    [5]="󰮫"   # misc
+    [1]=BbGC # Chrome
+    [2]=TtKW # Kitty
+    [3]=SsYR # Slack
+    [4]=MmAD # Outlook
+    [5]=Ee   # extras
 )
 
 # A zero-width item draws behind the icons without moving them as its padding changes.
@@ -114,13 +118,29 @@ sketchybar --add item workspace_highlight left \
 
 # Workspace indicators (left side)
 for sid in 1 2 3 4 5; do
+    if [[ ${#SPACE_ICONS[$sid]} == 4 ]]; then
+        # The second pair shares the tile. Only the first workspace has no left padding.
+        offset=$DEFAULT_PADDING
+        [[ $sid == 1 ]] && offset=0
+        sketchybar --add item space_accent.$sid left \
+            --set space_accent.$sid width=0 padding_left=0 padding_right=0 \
+                icon="${SPACE_ICONS[$sid]:2:1}" icon.font="$SPACE_FONT" icon.color=$SPACE_SLATE \
+                icon.width=0 icon.padding_left=$((offset + SPACE_INSET)) \
+                label="${SPACE_ICONS[$sid]:3:1}" label.font="$SPACE_FONT" label.color=${MUTED_ACCENTS[$sid]} \
+                label.width=$((offset + SPACE_WIDTH)) label.padding_left=$((offset + SPACE_INSET))
+    fi
     sketchybar --add item space.$sid left \
         --set space.$sid \
-            icon="${SPACE_ICONS[$sid]}" \
-            icon.width=$SPACE_WIDTH \
-            icon.align=center \
-            icon.color=$FG_MUTED \
-            label.drawing=off
+            icon="${SPACE_ICONS[$sid]:0:1}" \
+            icon.font="$SPACE_FONT" \
+            icon.width=0 \
+            icon.padding_left=$SPACE_INSET \
+            icon.color=$SPACE_SLATE \
+            label="${SPACE_ICONS[$sid]:1:1}" \
+            label.font="$SPACE_FONT" \
+            label.width=$SPACE_WIDTH \
+            label.padding_left=$SPACE_INSET \
+            label.color=${MUTED_DETAILS[$sid]}
 done
 
 # mode.sh sets both bar margins to the outer gap, including on startup.
