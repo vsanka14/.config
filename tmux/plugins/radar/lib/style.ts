@@ -28,9 +28,11 @@ export const COLORS = {
   subtext: "#a1aac6",
   detail: "#697795",
   rule: "#3b4261",
+  tree: "#343d56",
+  pointer: "#a7b6eb",
   lavender: "#b69af5",
   tag: "#545c7e",
-  selection: "#283457",
+  selection: "#1c253c",
   match: "#ff9e64",
 }
 

@@ -34,8 +34,8 @@ function fit(text: string, n: number): string {
 export const FZF = {
   frames: [...fields, ...fields.slice(1, -1).reverse()],
   colors: [
-    `fg:${COLORS.text},bg:-1,bg+:${COLORS.selection},fg+:-1,hl:${COLORS.match}:bold,hl+:${COLORS.match}:bold`,
-    `pointer:${COLORS.accent},gutter:-1,nomatch:dim,prompt:${COLORS.accent},ghost:${COLORS.detail}`,
+    `fg:${COLORS.text},bg:-1,bg+:${COLORS.selection},fg+:-1:regular,hl:${COLORS.match}:bold,hl+:${COLORS.match}:bold`,
+    `pointer:${COLORS.pointer},gutter:-1,nomatch:dim,prompt:${COLORS.accent},ghost:${COLORS.detail}`,
     `query:${COLORS.text},header:-1,footer:-1,scrollbar:${COLORS.rule}`,
   ].join(","),
 }
@@ -48,45 +48,53 @@ export function view(model: Model, panel: Panel, cols: number): {
   order: string[]
 } {
   const EDGE = cols - 2 // the age ends here
-  const ICONS = EDGE - 12 // the status icons start here
+  const STATUS = EDGE - 12 // start of the six-cell status heading
+  const CENTER = STATUS + 3
   const rows: string[] = []
   const here = sessionOf(model, panel.here)
 
   // The icons of the awaiting, working, and done agents of a session, each with its number when it is more than 1.
   // Kitty draws an icon two cells wide only when a space in the same bold style comes after it.
-  function counts(name: string): string[] {
+  function counts(name: string): { start: number; frames: string[] } {
     const count = model.count.get(name)!
+    const suffix = (n: number): string => (n > 1 ? `${n} ` : "")
+    const cells = (n: number): number => (n ? 2 + suffix(n).length : 0)
+    const span = cells(count.awaiting) + cells(count.working) + cells(count.done)
     const badge = (state: State, glyph = ICON[state]): string => {
-      const n = count[state]
-      if (!n) return ""
-      return `${BOLD}${c(state)}${glyph} ${n > 1 && state !== "idle" ? `${n} ` : ""}`
+      if (!count[state]) return ""
+      return `${BOLD}${c(state)}${glyph} ${state === "idle" ? "" : suffix(count[state])}`
     }
     const awaiting = badge("awaiting")
     const done = badge("done")
-    if (!count.working) return Array(SPIN.length).fill((awaiting + done || badge("idle")) + END)
-    return SPIN.map((slice): string => awaiting + badge("working", slice) + done + END)
+    const frames = count.working
+      ? SPIN.map((slice): string => awaiting + badge("working", slice) + done + END)
+      : Array(SPIN.length).fill((awaiting + done || badge("idle")) + END)
+    return { start: CENTER - Math.floor((span || 2) / 2), frames }
   }
 
   function sessionRow(number: number, name: string): void {
     const current = name === here
     const top = model.top.get(name)
     const tag = current ? " current" : ""
-    const shown = fit(name, ICONS - 5 - width(tag))
+    const { start, frames } = counts(name)
+    const room = start - 5 - width(tag)
+    const shown = fit(name, room)
     const tint = current ? c("accent") : top ? c(top) : c("detail")
+    const weight = current ? BOLD : ""
     rows.push(
       [
         "s",
         name,
-        `${BOLD}${tint}${String(number).padEnd(2)}${RESET}`,
-        `${BOLD}${current ? c("accent") : c("text")}${shown}${RESET}`,
-        `${c("tag")}${tag}${spaces(ICONS - 5 - width(shown) - width(tag))}`,
-        ...counts(name),
+        `${weight}${tint}${String(number).padEnd(2)}${RESET}`,
+        `${weight}${current ? c("accent") : c("text")}${shown}${RESET}`,
+        `${c("tag")}${tag}${spaces(room - width(shown))}`,
+        ...frames,
       ].join("\t"),
     )
   }
 
   function agentRow(agent: Agent, last: boolean): void {
-    const room = panel.flat ? ICONS - 4 : ICONS - 8
+    const room = CENTER - 1 - (panel.flat ? 4 : 8)
     const title = agent.title === "-" ? "new agent" : fit(agent.title, room)
     const since = agent.state === "idle" ? "" : age(agent.since)
     const tint = BOLD + c(agent.state)
@@ -94,11 +102,11 @@ export function view(model: Model, panel: Panel, cols: number): {
       [
         "a",
         agent.pane,
-        panel.flat ? " " : `${c("rule")}   ${last ? "╰─" : "├─"}${RESET}`,
+        panel.flat ? " " : `${c("tree")}   ${last ? "╰─" : "├─"}${RESET}`,
         `${agent.title === "-" ? `\x1b[3m${c("detail")}` : c("subtext")}${title}${RESET}`,
         spaces(room - width(title)),
         ...SPIN.map((slice): string => `${tint}${agent.state === "working" ? slice : ICON[agent.state]} ${END}`),
-        `${c("detail")}${spaces(EDGE - ICONS - 7)}${since.padStart(3)}${RESET}`,
+        `${c("detail")}${spaces(EDGE - CENTER - 6)}${since.padStart(3)}${RESET}`,
       ].join("\t"),
     )
   }
@@ -112,10 +120,10 @@ export function view(model: Model, panel: Panel, cols: number): {
 
   if (panel.find) rows.push("H\t-\t \t \t")
   else if (panel.flat)
-    rows.push(`H\t-\t${c("detail")} \tagent\t${spaces(ICONS - 8)}status${spaces(EDGE - ICONS - 9)}age${RESET}`)
+    rows.push(`H\t-\t${c("detail")} \tagent\t${spaces(STATUS - 8)}status${spaces(EDGE - STATUS - 9)}age${RESET}`)
   else
     rows.push(
-      `H\t-\t${c("detail")}# \tsession · agent\t${spaces(ICONS - 19)}status${spaces(EDGE - ICONS - 9)}age${RESET}`,
+      `H\t-\t${c("detail")}# \tsession · agent\t${spaces(STATUS - 19)}status${spaces(EDGE - STATUS - 9)}age${RESET}`,
     )
 
   const before = rows.length
@@ -150,8 +158,7 @@ export function view(model: Model, panel: Panel, cols: number): {
   }
 
   return {
-    // The first row is blank: fzf shows it and the column header as the two header lines.
-    rows: ["H\t-\t \t\t", ...rows].join("\n") + "\n",
+    rows: rows.join("\n") + "\n",
     ids: rows.map((row): string => row.split("\t", 2)[1]),
     prompt: prompt(),
     order: agents.map((a): string => a.pane),
@@ -169,9 +176,9 @@ export function view(model: Model, panel: Panel, cols: number): {
       const glyph = panel.filter === "working" ? SPIN[3] : ICON[panel.filter]
       return `hide-input+change-header(${pill(c(panel.filter), glyph, matching.length, panel.filter)})`
     }
-    const agentCount = pill(c("accent"), ICON.agents, agents.length, "agents")
+    const agentCount = pill(c("lavender"), ICON.agents, agents.length, "agents")
     if (panel.flat) return `hide-input+change-header(${agentCount})`
     const sessions = pill(c("accent"), ICON.sessions, model.sessions.length, "sessions")
-    return `hide-input+change-header(${sessions}${panel.agents ? `${c("rule")}  │  ${agentCount}` : ""})`
+    return `hide-input+change-header(${sessions}${panel.agents ? `      ${agentCount}` : ""})`
   }
 }

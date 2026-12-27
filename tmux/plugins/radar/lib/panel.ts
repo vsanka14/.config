@@ -122,7 +122,7 @@ export async function show(): Promise<number> {
   // prettier-ignore
   const fzf = Bun.spawn([
     "fzf", "--ansi", "--layout=reverse", "--info=hidden", "--no-separator", "--footer-border=none", "--delimiter=\t",
-    `--with-nth=${FZF.frames[0]}`, "--nth=2", "--tabstop=1", "--header-lines=2", "--no-input", "--pointer=▌",
+    `--with-nth=${FZF.frames[0]}`, "--nth=2", "--tabstop=1", "--header-lines=1", "--no-input", "--pointer=▌",
     "--marker=", "--gutter= ", "--gutter-raw= ", "--highlight-line", "--no-mouse",
     `--color=${FZF.colors}`,
     `--bind=start:unbind(result)+${start}`,

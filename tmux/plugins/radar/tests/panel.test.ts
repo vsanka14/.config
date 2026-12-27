@@ -64,6 +64,25 @@ describe("panel", (): void => {
     await panel.see(/\u{f5005} +sessions, agents, directories/u);
   });
 
+  test("the status heading centers single icons and groups with counts", async (): Promise<void> => {
+    lab = Lab.start(["main", "other"]);
+    for (const title of ["First", "Second"]) {
+      lab.hook(lab.agent("main", title), "preToolUse", { toolName: "ask_user" });
+    }
+    lab.hook(lab.agent("main", "Busy"), "userPromptSubmitted");
+    lab.agent("other", "Quiet");
+    const panel = await open("main");
+    panel.keys("Tab");
+    await panel.see("Quiet");
+    const lines = panel.lines();
+    expect(lines[0]).toMatch(/2 sessions +\S+ +4 agents/);
+    expect(lines[1]).toContain("session · agent");
+    const center = lines[1].indexOf("status") + 3;
+    expect(lines.find((line): boolean => line.includes("main"))!.indexOf("󰏦 2 ")).toBe(center - 3);
+    expect(lines.find((line): boolean => line.includes("other"))!.indexOf("󰖔")).toBe(center - 1);
+    expect(lines.find((line): boolean => line.includes("Quiet"))!.indexOf("󰖔")).toBe(center - 1);
+  });
+
   test("q and Esc close the panel", async (): Promise<void> => {
     lab = Lab.start(["main"]);
     let panel = await open("main");
