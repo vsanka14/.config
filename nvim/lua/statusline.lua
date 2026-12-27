@@ -30,7 +30,7 @@ local modes = {
 -- ============================================================================
 local c = {
 	bg = "#1a1b26",
-	bg2 = "#24283b",
+	fill = "#050505", -- Match the tabline's 78% opacity in Kitty.
 	fg = "#c0caf5",
 	dim = "#565f89",
 	blue = "#7aa2f7",
@@ -55,20 +55,21 @@ local hl_defs = {
 	ModeTerm = block(c.cyan),
 	Macro = block(c.red),
 	Search = block(c.orange),
-	Git = { fg = c.blue, bg = c.bg },
-	GitIcon = { fg = c.yellow, bg = c.bg },
-	PosIcon = { fg = c.blue, bg = c.bg2 },
-	PosLine = { fg = c.fg, bg = c.bg2 },
-	PosSep = { fg = c.dim, bg = c.bg2 },
-	PosCol = { fg = c.green, bg = c.bg2 },
-	PosPct = { fg = c.purple, bg = c.bg2 },
-	RdevSyncHealthy = { fg = c.green, bg = c.bg2 },
-	RdevSyncWarn = { fg = c.yellow, bg = c.bg2 },
-	RdevSyncError = { fg = c.red, bg = c.bg2 },
-	RdevPair = { fg = c.dim, bg = c.bg2 },
+	Git = { fg = c.blue, bg = c.fill },
+	GitIcon = { fg = c.yellow, bg = c.fill },
+	PosIcon = { fg = c.blue, bg = c.fill },
+	PosLine = { fg = c.fg, bg = c.fill },
+	PosSep = { fg = c.dim, bg = c.fill },
+	PosCol = { fg = c.green, bg = c.fill },
+	PosPct = { fg = c.purple, bg = c.fill },
+	RdevSyncHealthy = { fg = c.green, bg = c.fill },
+	RdevSyncWarn = { fg = c.yellow, bg = c.fill },
+	RdevSyncError = { fg = c.red, bg = c.fill },
+	RdevPair = { fg = c.dim, bg = c.fill },
 }
 
 local function setup_highlights()
+	vim.api.nvim_set_hl(0, "StatusLine", { fg = c.fg, bg = c.fill })
 	for name, val in pairs(hl_defs) do
 		vim.api.nvim_set_hl(0, "StatusLine" .. name, val)
 	end
