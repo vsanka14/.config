@@ -1,42 +1,50 @@
 #!/bin/bash
 
-# Colors (Tokyo Night Moon)
-COLOR_TEAL=0xff4fd6be     # Full (>75%) - darker green/teal
-COLOR_GREEN=0xffc3e88d    # Good (50-75%)
-COLOR_YELLOW=0xffffc777   # Medium (25-50%)
-COLOR_RED=0xffff757f      # Low (<25%)
-COLOR_CYAN=0xff86e1fc     # Charging
+set -o pipefail
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
-BATT_INFO=$(pmset -g batt)
-PERCENTAGE=$(echo "$BATT_INFO" | grep -Eo "\d+%" | cut -d% -f1)
-CHARGING=$(echo "$BATT_INFO" | grep -q "AC Power" && echo "true" || echo "false")
+info=$(pmset -g batt) || exit 1
+[[ $info =~ ([0-9]+)% ]] || exit 0
+level=$((10#${BASH_REMATCH[1]}))
 
-if [ "$PERCENTAGE" = "" ]; then
-    exit 0
-fi
-
-# Select icon and color based on charging state and battery level
-if [ "$CHARGING" = "true" ]; then
-    ICON="󰂄"
-    COLOR=$COLOR_CYAN
-elif [ "$PERCENTAGE" -ge 100 ]; then
-    ICON="󰁹"
-    COLOR=$COLOR_TEAL
-elif [ "$PERCENTAGE" -ge 75 ]; then
-    ICON="󰂀"
-    COLOR=$COLOR_TEAL
-elif [ "$PERCENTAGE" -ge 50 ]; then
-    ICON="󰁾"
-    COLOR=$COLOR_GREEN
-elif [ "$PERCENTAGE" -ge 25 ]; then
-    ICON="󰁼"
-    COLOR=$COLOR_YELLOW
-elif [ "$PERCENTAGE" -ge 10 ]; then
-    ICON="󰁻"
-    COLOR=$COLOR_RED
+# AC power can also mean fully charged or charging on hold.
+bolt=none
+if [[ $info == *"; charging;"* || $info == *"; finishing charge;"* ]]; then
+    bolt=inline
+    start=86e1fc end=82aaff fallback="󰂄"
+elif (( level >= 75 )); then
+    start=4fd6be end=41a6b5 fallback="󰁹"
+elif (( level >= 50 )); then
+    start=c3e88d end=4fd6be fallback="󰁾"
+elif (( level >= 25 )); then
+    start=ffc777 end=ff966c fallback="󰁼"
 else
-    ICON="󰂃"
-    COLOR=$COLOR_RED
+    start=ff757f end=f7768e fallback="󰂃"
 fi
 
-sketchybar --set $NAME icon="$ICON" icon.color=$COLOR label="${PERCENTAGE}%"
+face="$CONFIG_DIR/icons/battery.svg"
+cache="$HOME/Library/Caches/sketchybar/battery"
+icon="$cache/$level-$bolt.png"
+
+render_battery() {
+    local tmp
+    mkdir -p "$cache" || return 1
+    tmp=$(mktemp "$cache/render.XXXXXX") || return 1
+    if sed -e "s/#86e1fc/#$start/" -e "s/#82aaff/#$end/" \
+           -e "/id=\"level\"/s/100%/$level%/" \
+           -e "s/id=\"bolt\"/display=\"$bolt\"/" "$face" |
+        rsvg-convert -o "$tmp" && mv "$tmp" "$icon"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+if [[ ! -s "$icon" || "$face" -nt "$icon" || "$0" -nt "$icon" ]]; then
+    if ! render_battery; then
+        sketchybar --set "$NAME" icon.background.drawing=off icon="$fallback" icon.color="0xff$start" label="$level%"
+        exit $?
+    fi
+fi
+
+sketchybar --set "$NAME" icon="" icon.background.drawing=on icon.background.image="$icon" label="$level%"

@@ -165,9 +165,11 @@ if [ "$SHOW_BATTERY" = true ]; then
         --set battery \
             update_freq=120 \
             icon.font="$FONT:Bold:16.0" \
-            icon.padding_right=6 \
-            icon.color=$ACCENT_ORANGE \
+            icon.width=$STATUS_ICON_WIDTH \
+            icon.padding_right=4 \
+            icon.background.image.scale=$STATUS_ICON_SCALE \
             label.font="$FONT:Medium:$CLOCK_LABEL_SIZE" \
+            label.padding_left=7 \
             label.padding_right=8 \
             script="$CONFIG_DIR/plugins/battery.sh" \
         --subscribe battery system_woke power_source_change
