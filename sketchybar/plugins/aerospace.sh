@@ -14,12 +14,14 @@ WORKSPACE_TINTS=(
     [2]=272038
     [3]=301f2c
     [4]=20243a
-    [5]=192d30
+    [5]=35212b
 )
 
 # Set the initial position immediately on startup and reload.
 args=()
-if [[ -n $FOCUSED_WORKSPACE ]]; then
+pan=false
+if [[ -n $FOCUSED_WORKSPACE && $FOCUSED_WORKSPACE != "$PREV_WORKSPACE" ]]; then
+    pan=true
     args+=(--animate tanh 12)
 fi
 FOCUSED_WORKSPACE=${FOCUSED_WORKSPACE:-$(aerospace list-workspaces --focused)}
@@ -31,12 +33,19 @@ args+=(
     "icon.background.color=0xcc${WORKSPACE_TINTS[$FOCUSED_WORKSPACE]}"
 )
 
+if [[ $pan == true ]]; then
+    args+=(--animate tanh 4)
+fi
 for i in 1 2 3 4 5; do
-    color=$FG_MUTED
-    if [[ $i == "$FOCUSED_WORKSPACE" ]]; then
-        color=${WORKSPACE_COLORS[$i]}
-    fi
-    args+=(--set "space.$i" "icon.color=$color")
+    [[ $i == "$FOCUSED_WORKSPACE" ]] && continue
+    args+=(--set "space.$i" "icon.color=$FG_MUTED")
 done
+
+# Hold the destination muted for 7 of the 12 frames, then light it on arrival.
+if [[ $pan == true ]]; then
+    args+=(--animate linear 7 --set "space.$FOCUSED_WORKSPACE" "icon.color=$FG_MUTED"
+           --animate tanh 5)
+fi
+args+=(--set "space.$FOCUSED_WORKSPACE" "icon.color=${WORKSPACE_COLORS[$FOCUSED_WORKSPACE]}")
 
 sketchybar "${args[@]}"

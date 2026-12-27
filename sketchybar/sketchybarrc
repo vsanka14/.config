@@ -223,16 +223,30 @@ sketchybar --add item calendar right \
 # (process exit, pane close). The short `update_freq` re-derives from `notifications` so the pills self-heal.
 # Icon and label sizes come from the display profile (AGENT_*_SIZE).
 for badge in done awaiting; do
+  if [ "$badge" = done ]; then
+    badge_color=3fb950
+  else
+    badge_color=f7768e
+  fi
   sketchybar --add item "agent.$badge" right \
       --set "agent.$badge" \
           drawing=off \
+          padding_left=-$DEFAULT_PADDING \
           icon="" \
           icon.font="$FONT:Bold:$AGENT_ICON_SIZE" \
+          icon.width=0 \
+          icon.align=right \
+          icon.color="0x00$badge_color" \
+          icon.highlight_color="0xff$badge_color" \
           icon.padding_left=8 \
           icon.padding_right=6 \
           label.font="$FONT:Medium:$AGENT_LABEL_SIZE" \
+          label.width=0 \
+          label.color="0x00$badge_color" \
+          label.highlight_color="0xff$badge_color" \
           label.padding_left=0 \
           label.padding_right=10 \
+          background.color="0x00$badge_color" \
           background.corner_radius=$STATUS_BG_CORNER_RADIUS \
           background.height=$STATUS_BG_HEIGHT \
           background.drawing=on
@@ -241,7 +255,7 @@ sketchybar --add item agent right \
     --set agent \
         drawing=off \
         update_freq=3 \
-        script="$CONFIG_DIR/plugins/agent.sh" \
+        script="BADGE_PADDING=$DEFAULT_PADDING $CONFIG_DIR/plugins/agent.sh" \
     --subscribe agent agent_notify
 
 # Reload when the external display is connected or disconnected.

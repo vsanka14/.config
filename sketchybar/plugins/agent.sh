@@ -15,24 +15,8 @@
 ITEM=${NAME:-agent}
 ENGINE=${RADAR_BIN:-$HOME/.config/tmux/plugins/radar/bin/radar}
 
-# Tokyo Night Moon accents, aligned with the tmux pill/radar colours.
-COLOR_AWAITING=0xfff7768e
-COLOR_DONE=0xff3fb950
-# Badge backgrounds: a tint of the badge color.
-BG_AWAITING=0x33f7768e
-BG_DONE=0x333fb950
-
-hide_item() {
-  sketchybar --set "$ITEM.awaiting" drawing=off --set "$ITEM.done" drawing=off >/dev/null 2>&1
-}
-
-[ -x "$ENGINE" ] || { hide_item; exit 0; }
-
-out=$("$ENGINE" notifications 2>/dev/null)
-if [ -z "$out" ]; then
-  hide_item
-  exit 0
-fi
+BADGE_PADDING=${BADGE_PADDING:-12}
+out=$("$ENGINE" notifications 2>/dev/null) || out=
 
 awaiting_count=0
 done_count=0
@@ -49,24 +33,45 @@ done <<EOF
 $out
 EOF
 
-if [ "$awaiting_count" -eq 0 ] && [ "$done_count" -eq 0 ]; then
-  hide_item
-  exit 0
-fi
-
-# badge KIND COUNT LABEL COLOR BACKGROUND: the sketchybar arguments that show the badge, or hide it when COUNT is 0.
-badge() {
-  if [ "$2" -gt 0 ]; then
-    args+=(--set "$ITEM.$1" drawing=on "label=$3" "icon.color=$4" "label.color=$4" "background.color=$5")
-  else
-    args+=(--set "$ITEM.$1" drawing=off)
-  fi
+badge_states() {
+  sketchybar --query "$ITEM.done" --query "$ITEM.awaiting" |
+    jq -r '[.name,.geometry.drawing,.icon.highlight,.icon.highlight_color[-6:],.label.value] | @tsv'
 }
 
+# SketchyBar changes the highlight flag at the start of the fade. Use it
+# to distinguish an exit in progress from a badge that is still active.
 args=()
-badge awaiting "$awaiting_count" "⏸ $awaiting_count awaiting" "$COLOR_AWAITING" "$BG_AWAITING"
-badge done "$done_count" "✓ $done_count done" "$COLOR_DONE" "$BG_DONE"
+closing=()
+while IFS=$'\t' read -r name drawing active rgb label; do
+  case "$name" in
+    "$ITEM.awaiting") count=$awaiting_count; text="⏸ $count awaiting" ;;
+    "$ITEM.done") count=$done_count; text="✓ $count done" ;;
+    *) continue ;;
+  esac
+  if (( count > 0 )); then
+    if [[ $drawing == on && $active == on ]]; then
+      [[ $label == "$text" ]] || args+=(--animate linear 0 --set "$name" "label=$text")
+      continue
+    fi
+    args+=(--animate tanh 11 --set "$name" drawing=on "label=$text"
+           icon.width=dynamic label.width=dynamic "padding_left=$BADGE_PADDING"
+           "background.color=0x33$rgb" icon.highlight=on label.highlight=on)
+  elif [[ $drawing == on && $active == on ]]; then
+    args+=(--animate tanh 10 --set "$name" icon.width=0 label.width=0
+           "padding_left=-$BADGE_PADDING" "background.color=0x00$rgb"
+           --animate sin 6 --set "$name" icon.highlight=off label.highlight=off)
+    closing+=("$name")
+  fi
+done < <(badge_states)
 
-sketchybar "${args[@]}" >/dev/null 2>&1
+(( ${#args[@]} )) && sketchybar "${args[@]}"
 
-exit 0
+# Drawing is not animatable. Do not hide a badge that reopened during the fade.
+if (( ${#closing[@]} )); then
+  sleep 0.22
+  for name in "${closing[@]}"; do
+    if sketchybar --query "$name" | jq -e '.icon.highlight == "off"' >/dev/null; then
+      sketchybar --set "$name" drawing=off
+    fi
+  done
+fi
