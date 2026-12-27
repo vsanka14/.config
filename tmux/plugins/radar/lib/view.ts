@@ -3,26 +3,10 @@
 // The row layout. Each row is tab separated, and fzf shows a tab as one column (--tabstop=1):
 //   1 kind (H header, s session, a agent, d folder, h heading, n note)   2 id
 //   3 prefix   4 name (find matches this field)   5 pad
-//   6..19 status icons, one field per spinner frame   20 age
-// fzf shows fields 3, 4, 5, one icon field, and 20. Each 250 ms, fzf moves to the next icon field with no process.
-import {
-  age,
-  type Agent,
-  BOLD,
-  color,
-  COLORS,
-  fit,
-  GLYPH,
-  ICON,
-  type Model,
-  RESET,
-  sessionOf,
-  sortBy,
-  spaces,
-  SPIN,
-  type State,
-  width,
-} from "./model"
+//   6..13 status icons, one field per fill level   14 age
+// fzf reads the same fields in reverse to empty the working icon.
+import { age, type Agent, type Model, sessionOf, type State } from "./model"
+import { BOLD, color as c, COLORS, icons, RESET } from "./style"
 
 export interface Panel {
   agents: boolean // show the agents under their sessions (Tab)
@@ -34,13 +18,21 @@ export interface Panel {
   folders?: string[] // the project folders, found the first time find needs them
 }
 
-const WORD_JOINER = "\u2060" // after the padding, it stops fzf from stripping Kitty's styled second icon cell
-const icon = (state: State, frame: number): string => (state === "working" ? SPIN[frame] : GLYPH[state])
-const c = (name: keyof typeof COLORS): string => color(COLORS[name])
+const ICON = icons()
+const SPIN = Array.from({ length: 8 }, (_, i): string => String.fromCodePoint(ICON.firstSlice + i))
+const fields = SPIN.map((_, i): string => `3,4,5,${6 + i},${6 + SPIN.length}..`)
+const END = ` \u2060${RESET}` // Keep fzf from stripping Kitty's styled second icon cell.
+const spaces = (n: number): string => " ".repeat(Math.max(n, 0))
+const width = (text: string): number => [...text].length
+
+function fit(text: string, n: number): string {
+  const chars = [...text]
+  return chars.length <= n ? text : chars.slice(0, Math.max(n - 1, 0)).join("") + "…"
+}
 
 /** The fzf options: the fields to show for each spinner frame, and the colors. */
 export const FZF = {
-  frames: SPIN.map((_, f): string => `3,4,5,${6 + f},${6 + SPIN.length}..`),
+  frames: [...fields, ...fields.slice(1, -1).reverse()],
   colors: [
     `fg:${COLORS.text},bg:-1,bg+:${COLORS.selection},fg+:-1,hl:${COLORS.match}:bold,hl+:${COLORS.match}:bold`,
     `pointer:${COLORS.accent},gutter:-1,nomatch:dim,prompt:${COLORS.accent},ghost:${COLORS.detail}`,
@@ -58,21 +50,25 @@ export function view(model: Model, panel: Panel, cols: number): {
   const EDGE = cols - 2 // the age ends here
   const ICONS = EDGE - 12 // the status icons start here
   const rows: string[] = []
+  const here = sessionOf(model, panel.here)
 
   // The icons of the awaiting, working, and done agents of a session, each with its number when it is more than 1.
   // Kitty draws an icon two cells wide only when a space in the same bold style comes after it.
-  function counts(name: string, frame: number): string {
+  function counts(name: string): string[] {
     const count = model.count.get(name)!
-    const busy = (["awaiting", "working", "done"] as const)
-      .filter((state): number => count[state])
-      .map((state): string => `${BOLD}${c(state)}${icon(state, frame)} ${count[state] > 1 ? `${count[state]} ` : ""}`)
-      .join("")
-    const idle = !busy && count.idle ? `${BOLD}${c("idle")}${GLYPH.idle} ` : ""
-    return `${busy}${idle} ${WORD_JOINER}${RESET}`
+    const badge = (state: State, glyph = ICON[state]): string => {
+      const n = count[state]
+      if (!n) return ""
+      return `${BOLD}${c(state)}${glyph} ${n > 1 && state !== "idle" ? `${n} ` : ""}`
+    }
+    const awaiting = badge("awaiting")
+    const done = badge("done")
+    if (!count.working) return Array(SPIN.length).fill((awaiting + done || badge("idle")) + END)
+    return SPIN.map((slice): string => awaiting + badge("working", slice) + done + END)
   }
 
   function sessionRow(number: number, name: string): void {
-    const current = name === sessionOf(model, panel.here)
+    const current = name === here
     const top = model.top.get(name)
     const tag = current ? " current" : ""
     const shown = fit(name, ICONS - 5 - width(tag))
@@ -84,7 +80,7 @@ export function view(model: Model, panel: Panel, cols: number): {
         `${BOLD}${tint}${String(number).padEnd(2)}${RESET}`,
         `${BOLD}${current ? c("accent") : c("text")}${shown}${RESET}`,
         `${c("tag")}${tag}${spaces(ICONS - 5 - width(shown) - width(tag))}`,
-        ...SPIN.map((_, f): string => counts(name, f)),
+        ...counts(name),
       ].join("\t"),
     )
   }
@@ -93,6 +89,7 @@ export function view(model: Model, panel: Panel, cols: number): {
     const room = panel.flat ? ICONS - 4 : ICONS - 8
     const title = agent.title === "-" ? "new agent" : fit(agent.title, room)
     const since = agent.state === "idle" ? "" : age(agent.since)
+    const tint = BOLD + c(agent.state)
     rows.push(
       [
         "a",
@@ -100,7 +97,7 @@ export function view(model: Model, panel: Panel, cols: number): {
         panel.flat ? " " : `${c("rule")}   ${last ? "╰─" : "├─"}${RESET}`,
         `${agent.title === "-" ? `\x1b[3m${c("detail")}` : c("subtext")}${title}${RESET}`,
         spaces(room - width(title)),
-        ...SPIN.map((_, f): string => `${BOLD}${c(agent.state)}${icon(agent.state, f)}  ${WORD_JOINER}${RESET}`),
+        ...SPIN.map((slice): string => `${tint}${agent.state === "working" ? slice : ICON[agent.state]} ${END}`),
         `${c("detail")}${spaces(EDGE - ICONS - 7)}${since.padStart(3)}${RESET}`,
       ].join("\t"),
     )
@@ -108,8 +105,10 @@ export function view(model: Model, panel: Panel, cols: number): {
 
   // An agent keeps its row while the panel is open, and new agents go last.
   const rank = new Map(panel.order.map((pane, i): [string, number] => [pane, i]))
-  const agents = sortBy(model.agents, (a): number[] => (rank.has(a.pane) ? [0, rank.get(a.pane)!] : [1, model.agents.indexOf(a)]))
-  const matches = (a: Agent): boolean => !panel.filter || a.state === panel.filter
+  const agents = rank.size
+    ? model.agents.toSorted((a, b): number => (rank.get(a.pane) ?? rank.size) - (rank.get(b.pane) ?? rank.size))
+    : model.agents
+  const matching = panel.filter ? agents.filter((a): boolean => a.state === panel.filter) : agents
 
   if (panel.find) rows.push("H\t-\t \t \t")
   else if (panel.flat)
@@ -120,16 +119,17 @@ export function view(model: Model, panel: Panel, cols: number): {
     )
 
   const before = rows.length
-  if (panel.flat) agents.filter(matches).forEach((agent): void => agentRow(agent, false))
-  else
+  if (panel.flat) matching.forEach((agent): void => agentRow(agent, false))
+  else {
+    const expanded = panel.agents || panel.filter || panel.find
+    const groups = expanded ? Map.groupBy(panel.find ? agents : matching, (a): string => a.session) : null
     model.sessions.forEach((name, i): void => {
-      const own = agents.filter((a): boolean => a.session === name)
-      if (panel.filter && !panel.find && !own.some(matches)) return
+      const list = groups?.get(name)
+      if (panel.filter && !panel.find && !list) return
       sessionRow(i + 1, name)
-      if (!(panel.agents || panel.filter || panel.find)) return
-      const list = own.filter((a): boolean | 1 | 2 => panel.find || matches(a))
-      list.forEach((agent, j): void => agentRow(agent, j === list.length - 1))
+      list?.forEach((agent, j): void => agentRow(agent, j === list.length - 1))
     })
+  }
   if (rows.length === before) {
     const note = !panel.filter
       ? ` no ${panel.flat ? "agents" : "sessions"}`
@@ -142,17 +142,17 @@ export function view(model: Model, panel: Panel, cols: number): {
     const folders = (panel.folders ?? []).filter(
       (folder): boolean => !model.sessions.includes(folder.replace(/\/$/, "").replace(/.*\//, "").replaceAll(".", "_")),
     )
-    if (folders.length) rows.push(`h\t-\t${BOLD}${c("folder")} directories${RESET}\t\t`)
+    if (folders.length) rows.push(`h\t-\t${BOLD}${c("lavender")} directories${RESET}\t\t`)
     for (const folder of folders)
       rows.push(
-        `d\t${folder}\t ${c("folder")}${ICON.folder} ${RESET}\t${c("text")}${fit(folder.replace(/\/$/, "").replace(/.*\//, ""), EDGE - 5)}${RESET}\t`,
+        `d\t${folder}\t ${c("lavender")}${ICON.folder} ${RESET}\t${c("text")}${fit(folder.replace(/\/$/, "").replace(/.*\//, ""), EDGE - 5)}${RESET}\t`,
       )
   }
 
   return {
     // The first row is blank: fzf shows it and the column header as the two header lines.
     rows: ["H\t-\t \t\t", ...rows].join("\n") + "\n",
-    ids: rows.map((row): string => row.split("\t")[1]),
+    ids: rows.map((row): string => row.split("\t", 2)[1]),
     prompt: prompt(),
     order: agents.map((a): string => a.pane),
   }
@@ -165,11 +165,13 @@ export function view(model: Model, panel: Panel, cols: number): {
     // kitty draws every pill glyph across two cells (see narrow_symbols in kitty.conf), so two spaces follow it.
     const pill = (tint: string, glyph: string, count: number, word: string): string =>
       `${tint}${glyph}  ${BOLD}${count}${RESET}${c("detail")} ${word}${RESET}`
-    const agents = pill(c("accent"), ICON.agents, model.agents.length, "agents")
-    if (panel.filter)
-      return `hide-input+change-header(${pill(c(panel.filter), icon(panel.filter, 3), model.agents.filter(matches).length, panel.filter)})`
-    if (panel.flat) return `hide-input+change-header(${agents})`
+    if (panel.filter) {
+      const glyph = panel.filter === "working" ? SPIN[3] : ICON[panel.filter]
+      return `hide-input+change-header(${pill(c(panel.filter), glyph, matching.length, panel.filter)})`
+    }
+    const agentCount = pill(c("accent"), ICON.agents, agents.length, "agents")
+    if (panel.flat) return `hide-input+change-header(${agentCount})`
     const sessions = pill(c("accent"), ICON.sessions, model.sessions.length, "sessions")
-    return `hide-input+change-header(${sessions}${panel.agents ? `${c("rule")}  │  ${agents}` : ""})`
+    return `hide-input+change-header(${sessions}${panel.agents ? `${c("rule")}  │  ${agentCount}` : ""})`
   }
 }

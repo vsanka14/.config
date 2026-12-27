@@ -98,7 +98,7 @@ Set these in `~/.tmux.conf` before the plugin loads.
 | `@radar-new-session` | `tmux new...` | The command that makes a session. `$1` name, `$2` folder |
 | `@radar-on-change`   | (empty)       | A shell command to run when the agent status changes     |
 
-The colors are Tokyo Night, in `COLORS` in `lib/model.ts`. Radar adds `#{@radar-status-text}` to the end of
+The colors are Tokyo Night, in `COLORS` in `lib/style.ts`. Radar adds `#{@radar-status-text}` to the end of
 `status-right`.
 
 ## Use it in your own flow
@@ -178,7 +178,7 @@ Copilot CLI hook ──> radar hook EVENT ──> copilot.ts ──> state.ts: s
 Read the modules in this order. Each one starts with a comment, and the types show the data:
 
 1. `lib/tmux.ts` runs tmux. One `tmux` call reads the options, the panes, and the clients: `Pane` and `Snapshot`.
-2. `lib/model.ts` makes the model from it: `Agent` and `Model`. It also has the colors and the text helpers.
+2. `lib/model.ts` makes the model from it: `Agent` and `Model`. `lib/style.ts` supplies the colors and icons.
 3. `lib/copilot.ts` changes a Copilot hook into an `Event`, and writes the hook file.
 4. `lib/state.ts` is the state machine, the only writer of the pane state. It also writes the status bar.
 5. `lib/query.ts` has the `list`, `notifications`, `cycle`, and `session` views.
@@ -197,6 +197,10 @@ Notes:
 
 A hook starts `bun` and one `tmux` call to read, then one `tmux` call to write the state and the status bar. A done
 agent becomes idle when you look at its pane. The check is a tmux format, so most focus changes start no process.
+
+`bin/radar` loads the status hook separately from the CLI. A failed status update must not block a Copilot tool call.
+Each hook limits each tmux call to 1.5 seconds, within Copilot's five-second deadline. Run `bin/radar list` to
+see startup errors that the hook suppresses.
 
 ## Tests
 

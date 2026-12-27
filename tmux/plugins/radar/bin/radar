@@ -1,3 +1,10 @@
 #!/usr/bin/env bun
-// radar: agent status and sessions for tmux. See lib/main.ts.
-import "../lib/main.ts";
+// A status update must not stop Copilot, even when a module cannot load.
+if (process.argv[2] === "hook") {
+  try {
+    const { hook } = await import("../lib/copilot.ts")
+    await hook(process.argv[3])
+  } catch {}
+} else {
+  await import("../lib/main.ts")
+}

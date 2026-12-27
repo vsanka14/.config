@@ -2,7 +2,8 @@
 //
 // The modules, in reading order:
 //   tmux.ts      runs tmux, and reads the options, panes, and clients in one call (Pane, Snapshot)
-//   model.ts     the sessions, the agents, and their states (Agent, Model), and the colors
+//   model.ts     the sessions, the agents, and their states (Agent, Model)
+//   style.ts     terminal colors and icons
 //   copilot.ts   the Copilot CLI hook file, and its hooks as state events
 //   state.ts     the agent state machine and the status bar: the only writer of @radar_state
 //   query.ts     the list, notify, cycle, and session views
@@ -13,8 +14,9 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { tmpdir } from "node:os"
-import { ICON, model } from "./model"
+import { model } from "./model"
 import { cycle, list, notify, session } from "./query"
+import { COLORS, icons } from "./style"
 import { goPane, goSession, option, parse, quote, RADAR, read, tmux, tmuxAll } from "./tmux"
 
 const env = process.env
@@ -44,17 +46,6 @@ async function main(): Promise<number> {
     tmux("set", "-s", "exit-empty", "on")
     if (!target) return 0
     return Bun.spawn(["tmux", "attach-session", "-t", target], { stdio: ["inherit", "inherit", "inherit"] }).exited
-  }
-
-  // A failing hook can stop the agent, so the hook is silent and always exits 0.
-  if (name === "hook") {
-    try {
-      const { event, session } = await import("./copilot")
-      const text = await Bun.stdin.text()
-      const next = event(args[0], text)
-      if (next && /^%\d+$/.test(env.TMUX_PANE ?? "")) (await import("./state")).event(env.TMUX_PANE!, next, session(text))
-    } catch {}
-    return 0
   }
 
   if (name === "event") {
@@ -99,7 +90,7 @@ async function main(): Promise<number> {
       return usage("cycle attention|next|prev PANE")
     const pane = cycle(model(parse(read())), direction, args[1] || env.TMUX_PANE || "")
     if (pane) goPane(pane)
-    else tmux("display-message", `${ICON.agents}  ${direction === "attention" ? "no agent needs you" : "no other agent"}`)
+    else tmux("display-message", `${icons().agents}  ${direction === "attention" ? "no agent needs you" : "no other agent"}`)
     return 0
   }
 
@@ -151,9 +142,8 @@ async function main(): Promise<number> {
       tmux("set-option", "-g", "status-right", right + "#{@radar-status-text}")
 
     const width = Number(option("@radar-panel-width")) || 60
-    const { COLORS } = await import("./model")
     tmux("bind-key", "-n", "M-Space", "display-popup", "-E", "-b", "rounded", "-x", "0", "-y", "0", "-w", String(width),
-      "-h", "100%", "-T", `#[fg=${COLORS.accent},bold] ${ICON.radar}  #[fg=${COLORS.title}]radar `,
+      "-h", "100%", "-T", `#[fg=${COLORS.accent},bold] ${icons().radar}  #[fg=${COLORS.lavender}]radar `,
       "-e", `FZF_COLUMNS=${width - 2}`, `${RADAR} panel`) // prettier-ignore
     const keys = [
       ["M-a", "cycle attention"],

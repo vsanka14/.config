@@ -3,31 +3,38 @@
 //   notify    COLOR and LINE records for bars such as SketchyBar
 //   cycle     the pane to go to: next, prev, or attention
 //   session   the session to go to: next, prev, or N
-import { age, color, compare, COLORS, GLYPH, type Model, position, RESET, sessionOf, sortBy, type State, STATES } from "./model"
+import { age, compare, type Model, position, sessionOf, sortBy, STATES } from "./model"
+import { color, COLORS, icons, RESET } from "./style"
 
 const LABEL = { awaiting: "⏸ awaiting", working: "⚙ working", done: "✓ done", idle: "✓ idle" }
 
 export function list(model: Model, plain: boolean): string {
+  const glyph = icons()
+  const off = plain ? "" : RESET
   return model.agents
     .map((agent): string => {
-      const shared = model.agents.filter((other): boolean => other.session === agent.session).length > 1
+      const count = model.count.get(agent.session)!
+      const shared = count.awaiting + count.working + count.done + count.idle > 1
       const target = [...(shared ? agent.target : agent.session)].slice(0, 26).join("")
-      const on = plain ? "" : color(COLORS[agent.state])
-      const off = plain ? "" : RESET
-      const row = `${on}${GLYPH[agent.state]}  ${age(agent.since).padStart(3)}  ${target.padEnd(26)}  ${off}${agent.title}`
+      const on = plain ? "" : color(agent.state)
+      const row = `${on}${glyph[agent.state]}  ${age(agent.since).padStart(3)}  ${target.padEnd(26)}  ${off}${agent.title}`
       const rank = STATES.indexOf(agent.state) + 1
-      return [rank, agent.pane, agent.session, agent.target, on + LABEL[agent.state] + off, agent.title, row].join("\t")
+      return [rank, agent.pane, agent.session, agent.target, on + LABEL[agent.state] + off, agent.title, row].join("\t") + "\n"
     })
-    .map((line): string => line + "\n")
     .join("")
 }
 
 export function notify(model: Model): string {
   if (!model.agents.length) return ""
-  const tops = model.sessions.map((name): { name: string; top: State | undefined } => ({ name, top: model.top.get(name) }))
-  const urgent = tops.filter((session): boolean => session.top === "awaiting" || session.top === "done")
-  const top = urgent.find((session): boolean => session.top === "awaiting")?.top ?? urgent[0]?.top ?? "accent"
-  return `COLOR\t${COLORS[top]}\n` + urgent.map((session): string => `LINE\t${session.name}\t${session.top}\n`).join("")
+  let tint = COLORS.accent
+  let lines = ""
+  for (const name of model.sessions) {
+    const state = model.top.get(name)
+    if (state !== "awaiting" && state !== "done") continue
+    if (!lines || state === "awaiting") tint = COLORS[state]
+    lines += `LINE\t${name}\t${state}\n`
+  }
+  return `COLOR\t${tint}\n${lines}`
 }
 
 /**

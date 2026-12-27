@@ -13,7 +13,8 @@
 //   end     no state: the options go away
 //
 // A change is two tmux calls: one reads, and one writes the state and the status bar.
-import { COLORS, CURRENT_KEYCAP, model } from "./model"
+import { model } from "./model"
+import { COLORS, CURRENT_KEYCAP } from "./style"
 import { parse, read, type Snapshot, tmuxAll } from "./tmux"
 
 export const EVENTS = ["start", "work", "ask", "stop", "error", "end"] as const
@@ -77,19 +78,16 @@ export function ack(id: string): void {
 export function refresh(snapshot: Snapshot, writes: string[][] = [], notify = true): void {
   const m = model(snapshot)
   const digits = m.sessions.length <= 10 ? 1 : String(m.sessions.length).length
-  const keycaps = (current: number): string =>
-    m.sessions
-      .map((name, i): string => {
-        const top = m.top.get(name)
-        const key = (i === 9 ? "0" : String(i + 1)).padStart(digits)
-        const selected = i === current
-        const bg = selected ? CURRENT_KEYCAP[top ?? "idle"] : COLORS.keycap
-        const fg = COLORS[top ?? (selected ? "currentKeyText" : "keyText")]
-        // Two three-quarter blocks leave a half-cell gap between adjacent keycaps.
-        const edge = `#[fg=${bg},bg=default,nobold]`
-        return `${edge}🮊#[fg=${fg},bg=${bg}]${key}${edge}▊`
-      })
-      .join("") + "#[default]"
+  function keycap(i: number, selected: boolean): string {
+    const top = m.top.get(m.sessions[i])
+    const key = (i === 9 ? "0" : String(i + 1)).padStart(digits)
+    const bg = selected ? CURRENT_KEYCAP[top ?? "idle"] : COLORS.keycap
+    const fg = COLORS[top ?? (selected ? "accent" : "keyText")]
+    // Two three-quarter blocks leave a half-cell gap between adjacent keycaps.
+    const edge = `#[fg=${bg},bg=default,nobold]`
+    return `${edge}🮊#[fg=${fg},bg=${bg}]${key}${edge}▊`
+  }
+  const inactive = m.sessions.map((_, i): string => keycap(i, false))
   tmuxAll([
     ...writes,
     ...m.sessions.map((name, i): string[] => [
@@ -98,7 +96,7 @@ export function refresh(snapshot: Snapshot, writes: string[][] = [], notify = tr
       "-t",
       `=${name}:`,
       "@radar-status-text",
-      m.sessions.length < 2 ? "" : keycaps(i),
+      m.sessions.length < 2 ? "" : inactive.with(i, keycap(i, true)).join("") + "#[default]",
     ]),
     ["refresh-client", "-S"],
   ])

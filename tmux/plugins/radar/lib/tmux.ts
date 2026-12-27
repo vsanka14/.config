@@ -31,7 +31,10 @@ export interface Snapshot {
 /** Runs tmux. An argument that ends in ";" gets "\;", because tmux reads it as a command separator. */
 export function tmux(...args: string[]): { ok: boolean; out: string } {
   const escaped = args.map((arg): string => (arg !== ";" && arg.endsWith(";") ? arg.slice(0, -1) + "\\;" : arg))
-  const result = Bun.spawnSync(["tmux", ...escaped], { stdin: "ignore", stderr: "ignore" })
+  // A hook makes at most two tmux calls. Leave time for startup within Copilot's five seconds.
+  const timeout = process.argv[2] === "hook" ? 1500 : undefined
+  const result = Bun.spawnSync(["tmux", ...escaped], { stdin: "ignore", stderr: "ignore", timeout })
+  if (result.signalCode) return { ok: false, out: "" }
   return { ok: result.exitCode === 0, out: result.stdout.toString() }
 }
 

@@ -1,51 +1,9 @@
 // model.ts: the model that all views read. One tmux read gives the sessions, the agents, and their states.
-import { existsSync } from "node:fs"
 import type { Pane, Snapshot } from "./tmux"
 
 /** The states, from the most urgent. The order is the attention order. */
 export const STATES = ["awaiting", "working", "done", "idle"] as const
 export type State = (typeof STATES)[number]
-
-const midnight = process.env.KITTY_WINDOW_ID && existsSync(`${process.env.HOME}/Library/Fonts/MidnightRadar.ttf`)
-export const GLYPH: Record<State, string> = midnight
-  ? { awaiting: "\u{f5001}", working: "\u{f500b}", done: "\u{f5002}", idle: "\u{f5003}" }
-  : { awaiting: "󰏦", working: "󰝥", done: "󰗠", idle: "󰖔" }
-
-export const ICON = midnight
-  ? { radar: "\u{f5000}", sessions: "\u{f5004}", search: "\u{f5005}", folder: "\u{f5006}", agents: "" }
-  : { radar: "󰚩", sessions: "󰆍", search: "󰍉", folder: "󰉖", agents: "󰚩" }
-
-const firstSlice = midnight ? 0xf5008 : 0xf0a9e
-export const SPIN = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1].map((i): string => String.fromCodePoint(firstSlice + i))
-
-/** Tokyo Night. */
-export const COLORS = {
-  awaiting: "#fa8996",
-  working: "#edc386",
-  done: "#7ed6ad",
-  idle: "#697795",
-  accent: "#a4daff",
-  muted: "#565f89",
-  keycap: "#101523",
-  keyText: "#7e8cb2",
-  currentKeyText: "#a4daff",
-  text: "#d6d5de",
-  subtext: "#a1aac6",
-  detail: "#697795",
-  rule: "#3b4261",
-  folder: "#b69af5",
-  tag: "#545c7e",
-  selection: "#283457",
-  match: "#ff9e64",
-  title: "#b69af5",
-}
-
-export const CURRENT_KEYCAP: Record<State, string> = {
-  idle: "#243654",
-  working: "#443626",
-  awaiting: "#432a37",
-  done: "#1c3931",
-}
 
 export interface Agent {
   pane: string
@@ -85,15 +43,12 @@ export function model(snapshot: Snapshot): Model {
 
   const top = new Map<string, State>()
   const count = new Map(sessions.map((name): [string, Record<State, number>] => [name, { awaiting: 0, working: 0, done: 0, idle: 0 }]))
-  for (const agent of agents) {
-    count.get(agent.session)![agent.state]++
-    const now = top.get(agent.session)
-    if (
-      agent.state === "awaiting" ||
-      (agent.state === "done" && now !== "awaiting") ||
-      (agent.state === "working" && !now)
-    )
-      top.set(agent.session, agent.state)
+  for (const agent of agents) count.get(agent.session)![agent.state]++
+  // The bar gives finished work priority over work in progress.
+  for (const [name, n] of count) {
+    if (n.awaiting) top.set(name, "awaiting")
+    else if (n.done) top.set(name, "done")
+    else if (n.working) top.set(name, "working")
   }
   return { sessions, agents, top, count, panes: new Map(snapshot.panes.map((pane): [string, Pane] => [pane.id, pane])) }
 }
@@ -128,30 +83,4 @@ export function age(since: number): string {
   if (s < 3600) return `${Math.floor(s / 60)}m`
   if (s < 86400) return `${Math.floor(s / 3600)}h`
   return `${Math.floor(s / 86400)}d`
-}
-
-// Text for the terminal.
-
-export const RESET = "\x1b[0m"
-export const BOLD = "\x1b[1m"
-
-export function color(hex: string): string {
-  const [r, g, b] = [1, 3, 5].map((i): number => parseInt(hex.slice(i, i + 2), 16))
-  return `\x1b[38;2;${r};${g};${b}m`
-}
-
-/** The number of characters (code points). */
-export function width(text: string): number {
-  return [...text].length
-}
-
-/** Cuts the text to n characters, with an ellipsis when it is too long. */
-export function fit(text: string, n: number): string {
-  const chars = [...text]
-  if (chars.length <= n) return text
-  return chars.slice(0, Math.max(n - 1, 0)).join("") + "…"
-}
-
-export function spaces(n: number): string {
-  return " ".repeat(Math.max(n, 0))
 }

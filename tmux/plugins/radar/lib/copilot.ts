@@ -25,8 +25,17 @@ interface Body {
   notification_type?: string
 }
 
-export function event(hook: string, text: string): Event | undefined {
-  const body: Body = JSON.parse(text || "{}")
+export async function hook(name: string): Promise<void> {
+  const pane = process.env.TMUX_PANE
+  if (!pane || !/^%\d+$/.test(pane)) return
+  const body: Body = JSON.parse((await Bun.stdin.text()) || "{}")
+  const next = event(name, body)
+  if (!next) return
+  const state = await import("./state")
+  state.event(pane, next, typeof body.sessionId === "string" ? body.sessionId : "")
+}
+
+function event(hook: string, body: Body): Event | undefined {
   if (hook === "sessionStart") return "start"
   if (WORK.includes(hook)) return "work"
   if (hook === "preToolUse") return ASK_TOOLS.includes(tool(body)) ? "ask" : "work"
@@ -36,12 +45,6 @@ export function event(hook: string, text: string): Event | undefined {
   if (hook === "errorOccurred") return "error"
   if (hook === "agentStop") return "stop"
   if (hook === "sessionEnd") return "end"
-}
-
-/** The session ID in the hook JSON, or "" when there is none. */
-export function session(text: string): string {
-  const body: Body = JSON.parse(text || "{}")
-  return typeof body.sessionId === "string" ? body.sessionId : ""
 }
 
 /** The command that resumes a session in a shell. Only a safe ID gets a command, because the shell runs it. */

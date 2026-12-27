@@ -7,7 +7,7 @@
 // The files of a panel, in $STATE/panels: ID.json (the state), ID.rows (the rows that fzf loads), and ID.pos (the
 // row to select after a reload).
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { ICON, model } from "./model"
+import { model } from "./model"
 import { open, projects } from "./projects"
 import { session } from "./query"
 import { goPane, goSession, parse, quote, RADAR, read, STATE, tmux } from "./tmux"
@@ -123,7 +123,7 @@ export async function show(): Promise<number> {
   const fzf = Bun.spawn([
     "fzf", "--ansi", "--layout=reverse", "--info=hidden", "--no-separator", "--footer-border=none", "--delimiter=\t",
     `--with-nth=${FZF.frames[0]}`, "--nth=2", "--tabstop=1", "--header-lines=2", "--no-input", "--pointer=▌",
-    "--marker=", "--gutter= ", "--gutter-raw= ", "--highlight-line", `--prompt= ${ICON.search}  `, "--no-mouse",
+    "--marker=", "--gutter= ", "--gutter-raw= ", "--highlight-line", "--no-mouse",
     `--color=${FZF.colors}`,
     `--bind=start:unbind(result)+${start}`,
     // Apply pos() only after fzf loads the new row count.

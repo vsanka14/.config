@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { BIN, Lab } from "./harness";
+import { copyFileSync, cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { BIN, Lab, PLUGIN } from "./harness";
 
 let lab: Lab;
 afterEach((): void => lab?.stop());
@@ -55,6 +56,28 @@ describe("setup", (): void => {
     const { code, err } = lab.run([link, "list"]);
     expect(err).not.toContain("No such file");
     expect(code).toBe(0);
+  });
+
+  test("a missing model export cannot block a tool call, but the CLI still reports it", (): void => {
+    lab = Lab.start();
+    const root = `${lab.dir}/broken`;
+    mkdirSync(`${root}/bin`, { recursive: true });
+    copyFileSync(BIN, `${root}/bin/radar`);
+    cpSync(`${PLUGIN}/lib`, `${root}/lib`, { recursive: true });
+    writeFileSync(`${root}/lib/model.ts`, "export const STATES = []\n");
+    const radar = `${root}/bin/radar`;
+    const hook = lab.run([radar, "hook", "preToolUse"], { stdin: '{"toolName":"view"}', env: { TMUX_PANE: "%0" } });
+    expect(hook).toEqual({ code: 0, out: "", err: "" });
+    expect(lab.run([radar, "list"]).code).not.toBe(0);
+  });
+
+  test("a stalled tmux read ends before the five-second hook deadline", (): void => {
+    lab = Lab.start();
+    writeFileSync(`${lab.bin}/tmux`, "#!/bin/sh\nexec sleep 6\n");
+    const start = performance.now();
+    const hook = lab.radar(["hook", "preToolUse"], { stdin: '{"toolName":"bash"}', env: { TMUX_PANE: "%0" } });
+    expect(hook).toEqual({ code: 0, out: "", err: "" });
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 
   test("install writes the hook file", (): void => {
