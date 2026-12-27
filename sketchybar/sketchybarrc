@@ -196,20 +196,7 @@ sketchybar --add item calendar right \
         icon.background.drawing=on \
         icon.background.image="$CONFIG_DIR/icons/calendar.png" \
         icon.background.image.scale=$STATUS_ICON_SCALE \
-        label.font="$FONT:Medium:$CLOCK_LABEL_SIZE" \
-        label.padding_right=8
-
-# Date, time, and (laptop only) battery container
-STATUS_MEMBERS=(calendar clock)
-if [ "$SHOW_BATTERY" = true ]; then
-    STATUS_MEMBERS+=(battery)
-fi
-sketchybar --add bracket clock_container "${STATUS_MEMBERS[@]}" \
-    --set clock_container \
-        background.color=$CONTAINER_BG_COLOR \
-        background.corner_radius=$STATUS_BG_CORNER_RADIUS \
-        background.height=$STATUS_BG_HEIGHT \
-        background.drawing=on
+        label.font="$FONT:Medium:$CLOCK_LABEL_SIZE"
 
 # Copilot agent status (right side, left of the clock cluster): one pill for each kind that needs attention, each
 # with the Copilot icon and its own color: `agent.awaiting` ("⏸ N awaiting", red) and `agent.done` ("✓ M done", green).
