@@ -1,6 +1,3 @@
-// style.ts: Midnight colors and small tmux helpers.
-import { realpathSync } from "node:fs"
-
 export const COLORS = {
   awaiting: "#fa8996",
   working: "#edc386",
@@ -31,17 +28,3 @@ export const FZF_COLORS = [
   `pointer:${COLORS.pointer},gutter:-1,nomatch:dim,prompt:${COLORS.accent},ghost:${COLORS.detail}`,
   `query:${COLORS.text},header:-1,footer:-1,scrollbar:${COLORS.rule}`,
 ].join(",")
-
-export function quote(word: string): string {
-  return `'${word.replaceAll("'", `'\\''`)}'`
-}
-
-/** The prs command, quoted for sh. tmux and fzf run it. */
-export const PRS = quote(realpathSync(process.argv[1]))
-
-/** Runs tmux. An argument that ends in ";" gets "\;", because tmux reads it as a command separator. */
-export function tmux(...args: string[]): { ok: boolean; out: string } {
-  const escaped = args.map((arg): string => (arg !== ";" && arg.endsWith(";") ? arg.slice(0, -1) + "\\;" : arg))
-  const result = Bun.spawnSync(["tmux", ...escaped], { stdin: "ignore", stderr: "ignore" })
-  return { ok: result.exitCode === 0, out: result.stdout.toString() }
-}

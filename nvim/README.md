@@ -14,6 +14,8 @@ lua/
   tabline.lua     -- Custom tabline
   pack.lua        -- now/later helpers for plugins/*
   helpers/        -- Utility modules (git blame, floating terminal, etc.)
+    diff-review/  -- CodeDiff comments, rendering, prompts and Copilot delivery
+  integrations/   -- Asynchronous Git branch, rdev sync and tmux pairing queries
   plugins/        -- Plugin setup modules
 ```
 
@@ -52,12 +54,13 @@ members can still need manual navigation. If source lookup has no matches, ctags
 Ember component navigation still uses the existing path conventions. When no definition is found, `gd`
 shows a labelled text search in the current file's directory. Use `Space fw` to search more broadly.
 
-## Navigation checks
+## Checks
 
 Run from the repository root in a separate tmux window:
 
 ```sh
-nvim --headless -u NONE -l nvim/tests/navigation.lua
+dotfiles check nvim
 ```
 
-The checks use the installed MiniPick plugin and Tree-sitter parsers. They do not start a language server.
+Navigation uses the installed MiniPick plugin and Tree-sitter parsers. Review and statusline checks use fake
+command results. They do not send review comments or query a live rdev.

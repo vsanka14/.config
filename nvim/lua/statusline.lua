@@ -1,3 +1,6 @@
+local git = require("integrations.git")
+local pairing = require("integrations.pairing")
+local rdev = require("integrations.rdev")
 local M = {}
 
 -- ============================================================================
@@ -91,19 +94,16 @@ local function current_dir()
 	return vim.uv.fs_realpath(dir) or dir
 end
 
-local function update_git_branch(dir)
-	vim.fn.jobstart({ "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD" }, {
-		stdout_buffered = true,
-		on_stdout = function(_, data)
-			cache.git = escape(data and data[1] or "")
-		end,
-		on_exit = function(_, code)
-			if code ~= 0 then
-				cache.git = ""
-			end
-			vim.schedule(vim.cmd.redrawstatus)
-		end,
-	})
+local function set_branch(branch)
+	cache.git = escape(branch)
+	vim.cmd.redrawstatus()
+end
+
+local function set_pair(position)
+	if cache.rdev ~= "" and cache.pair ~= position then
+		cache.pair = position
+		vim.cmd.redrawstatus()
+	end
 end
 
 -- Categories not listed here use RdevSyncError.
@@ -113,130 +113,24 @@ local rdev_hl = {
 	connecting = "RdevSyncWarn",
 }
 
--- rdev-info reports per-file problems (for example, a log the rdev appends to
--- during transfer) as "error". Show them as the sync state while two-way sync
--- stays connected, because the rest of the workspace keeps synchronizing.
-local function display_category(result)
-	local active = result.category == "error"
-		and result.localConnected == true
-		and result.remoteConnected == true
-		and result.paused == false
-		and type(result.mode) == "string"
-		and vim.startswith(result.mode, "two-way-")
-	if not active then
-		return result.category or "error"
-	end
-	return result.status == "watching" and "healthy" or "syncing"
-end
-
 local function set_rdev_status(category, name)
 	local group = rdev_hl[category] or "RdevSyncError"
 	local text = category == "missing" and "" or (escape(name ~= "" and name or "sync error") .. " ")
+	if text == "" then
+		cache.pair = ""
+	else
+		pairing.refresh(set_pair)
+	end
 	if cache.rdev_hl ~= group or cache.rdev ~= text then
 		cache.rdev_hl, cache.rdev = group, text
 		vim.cmd.redrawstatus()
 	end
 end
 
--- One job at a time; if the path changes while a job runs, rerun on exit.
-local rdev_job, rdev_path
-local stopping = false
-
-local pair_job, pair_error
-
-local function update_pair_status()
-	if pair_job or not vim.env.TMUX or not vim.env.TMUX_PANE then
-		return
-	end
-	local position, errors = "", {}
-	local function failed(message)
-		if not pair_error then
-			vim.notify(message, vim.log.levels.WARN)
-		end
-		pair_error = true
-	end
-	pair_job = vim.fn.jobstart({
-		"/bin/bash",
-		vim.fn.expand("~/.config/tmux/scripts/pair-window.sh"),
-		"status",
-		vim.env.TMUX_PANE,
-	}, {
-		stdout_buffered = true,
-		stderr_buffered = true,
-		on_stdout = function(_, data)
-			position = data[1] or ""
-		end,
-		on_stderr = function(_, data)
-			errors = data or {}
-		end,
-		on_exit = function(_, code)
-			vim.schedule(function()
-				pair_job = nil
-				if stopping then
-					return
-				end
-				if code == 0 then
-					pair_error = nil
-				else
-					position = ""
-					failed("Could not read the tmux window pair: " .. table.concat(errors, "\n"))
-				end
-				if cache.pair ~= position then
-					cache.pair = position
-					vim.cmd.redrawstatus()
-				end
-			end)
-		end,
-	})
-	if pair_job <= 0 then
-		pair_job = nil
-		failed("Could not start the window pair script.")
-	end
-end
-
-local function start_rdev_job(path)
-	local output = {}
-	rdev_job = vim.fn.jobstart({ "rdev-info", "--sync-status", "--path", path }, {
-		stdout_buffered = true,
-		on_stdout = function(_, data)
-			output = data or {}
-		end,
-		on_exit = function(_, code)
-			vim.schedule(function()
-				rdev_job = nil
-				if stopping then
-					return
-				end
-				if rdev_path ~= path then
-					return start_rdev_job(rdev_path)
-				end
-				local ok, result = pcall(vim.json.decode, table.concat(output, "\n"))
-				if code == 0 and ok and type(result) == "table" then
-					set_rdev_status(display_category(result), result.shortName or "")
-				else
-					set_rdev_status("error", "")
-				end
-			end)
-		end,
-	})
-	if rdev_job <= 0 then
-		rdev_job = nil
-		set_rdev_status("error", "")
-	end
-end
-
-local function update_rdev_status(dir)
-	rdev_path = dir or current_dir()
-	if not rdev_job then
-		start_rdev_job(rdev_path)
-	end
-end
-
 local function update()
 	local dir = current_dir()
-	update_git_branch(dir)
-	update_rdev_status(dir)
-	update_pair_status()
+	git.branch(dir, set_branch)
+	rdev.refresh(dir, set_rdev_status)
 end
 
 -- ============================================================================
@@ -247,8 +141,7 @@ local function au(events, cb, opts)
 	vim.api.nvim_create_autocmd(events, vim.tbl_extend("force", { group = group, callback = cb }, opts or {}))
 end
 
--- Start the jobs after the first screen. Two jobs started during startup can
--- make the first screen wait 20-40 ms.
+-- Start external commands after the first screen.
 au({ "BufEnter", "FocusGained", "DirChanged" }, function()
 	if vim.v.vim_did_enter == 1 then
 		update()
@@ -263,19 +156,14 @@ local timer = vim.uv.new_timer()
 au("UIEnter", function()
 	vim.schedule(update)
 	timer:start(5000, 5000, vim.schedule_wrap(function()
-		update_rdev_status()
-		update_pair_status()
+		rdev.refresh(current_dir(), set_rdev_status)
 	end))
 end, { once = true })
 
 au("VimLeavePre", function()
-	stopping = true
-	if rdev_job then
-		vim.fn.jobstop(rdev_job)
-	end
-	if pair_job then
-		vim.fn.jobstop(pair_job)
-	end
+	git.stop()
+	rdev.stop()
+	pairing.stop()
 	timer:close()
 end)
 

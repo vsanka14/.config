@@ -1,5 +1,6 @@
 // main.ts: the prs command. `prs` opens the panel, `prs init` binds M-p, and fzf calls the `_` commands.
-import { COLORS, PRS, tmux } from "./style"
+import { COLORS } from "./style"
+import { PRS, tmux } from "./tmux"
 
 async function main(): Promise<number> {
   const [name = "show", ...args] = process.argv.slice(2)
