@@ -11,13 +11,14 @@ action=$1
 dir=$(cd "$(dirname "$0")" && pwd)
 config_path="${AEROSPACE_CONFIG_PATH:-$dir/aerospace.toml}"
 defaults="$dir/defaults.toml"
+source "$dir/../display/profile.sh"
 profile=""
 if [[ $action != reload && $action != init ]]; then
-    profile=$("$dir/../sketchybar/plugins/display.sh" --profile)
+    profile=$(display_detect)
 fi
 
 render() {
-    /usr/bin/perl "$dir/gaps.pl" "$action" "$profile" "$defaults" "$config_path"
+    /usr/bin/perl "$dir/gaps.pl" "$action" "$profile" "$defaults" "$config_path" "$EXTERNAL_MONITOR"
 }
 
 if [[ $action == show ]]; then

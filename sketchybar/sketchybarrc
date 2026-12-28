@@ -13,7 +13,7 @@ FONT="JetBrainsMono Nerd Font"
 
 # Per-display sizing. The laptop profile is a slightly smaller bar, hides the
 # front app, shows the battery, and aligns its edges with the Aerospace gaps.
-DISPLAY_PROFILE=$("$CONFIG_DIR/plugins/display.sh" --profile)
+DISPLAY_PROFILE=$("$CONFIG_DIR/../display/on-change.sh" --startup)
 if [ "$DISPLAY_PROFILE" = "external" ]; then
     CLOCK_LABEL_SIZE=14.0
     STATUS_WORD_GAP=8
@@ -49,17 +49,6 @@ else
     SPACE_BG_HEIGHT=40
     AGENT_ICON_SIZE=16.0
     AGENT_LABEL_SIZE=$CLOCK_LABEL_SIZE
-fi
-
-# Only the bar records the applied profile, including on startup and manual reload.
-state_file="/tmp/sketchybar-display-profile-${UID}"
-if [ "$DISPLAY_PROFILE" != "$(cat "$state_file" 2>/dev/null)" ]; then
-    printf '%s\n' "$DISPLAY_PROFILE" > "$state_file"
-    # Kitty re-reads its font size on SIGUSR1. Send one signal per process, not per window.
-    while read -r pid; do
-        [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -USR1 "$pid" 2>/dev/null
-    done < <(aerospace list-windows --all --format '%{app-bundle-id} %{app-pid}' |
-        awk '$1 == "net.kovidgoyal.kitty" && !seen[$2]++ { print $2 }')
 fi
 
 BAR_COLOR=0x00000000
@@ -317,7 +306,7 @@ sketchybar --add item display_watcher left \
     --set display_watcher \
         drawing=off \
         update_freq=5 \
-        script="$CONFIG_DIR/plugins/display.sh" \
+        script="$CONFIG_DIR/../display/on-change.sh" \
     --subscribe display_watcher display_change system_woke
 
 # Force initial update

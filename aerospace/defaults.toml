@@ -10,7 +10,7 @@ enable-normalization-opposite-orientation-for-nested-containers = true
 
 # Mouse follows focus
 on-focus-changed = ['move-mouse window-lazy-center']
-on-focused-monitor-changed = ['exec-and-forget $HOME/.config/sketchybar/plugins/display.sh']
+on-focused-monitor-changed = ['exec-and-forget $HOME/.config/display/on-change.sh']
 
 # Notify sketchybar on workspace change
 exec-on-workspace-change = ['/bin/bash', '-c',
@@ -25,10 +25,10 @@ default-root-container-orientation = 'horizontal'
 [gaps]
 inner.horizontal = 8
 inner.vertical = 8
-outer.left = [{ monitor."DELL S2725QC" = 144 }, 96]
-outer.bottom = [{ monitor."DELL S2725QC" = 144 }, 64]
-outer.top = [{ monitor."DELL S2725QC" = 144 }, 64]
-outer.right = [{ monitor."DELL S2725QC" = 144 }, 96]
+outer.left = [{ monitor."EXTERNAL_MONITOR" = 144 }, 96]
+outer.bottom = [{ monitor."EXTERNAL_MONITOR" = 144 }, 64]
+outer.top = [{ monitor."EXTERNAL_MONITOR" = 144 }, 64]
+outer.right = [{ monitor."EXTERNAL_MONITOR" = 144 }, 96]
 
 # ============================================
 # MAIN KEYBINDINGS (using ctrl modifier)

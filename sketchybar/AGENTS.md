@@ -6,8 +6,9 @@ Use Bash 3.2 on macOS. Use indexed arrays, not associative arrays or `mapfile`.
 
 ## Display profiles
 
-`plugins/display.sh` detects the profile. Only `sketchybarrc` records the applied profile and signals Kitty
-when it changes. Keep the laptop bar smaller, with the battery instead of the front app.
+`../display/profile.sh` owns monitor detection and the cached profile. `../display/on-change.sh` updates the
+cache and notifies Kitty and SketchyBar. Use `--startup` from `sketchybarrc` to avoid a recursive reload.
+Keep the laptop bar smaller, with the battery instead of the front app.
 `plugins/mode.sh` aligns the bar with the AeroSpace gaps.
 
 ## Workspaces
