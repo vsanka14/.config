@@ -20,6 +20,7 @@ FILES = (
     "sketchybar/workspace-muted.sh",
     "sketchybar/plugins/battery.sh",
     "kitty/kitty.conf",
+    "ohmyposh-theme.json",
     "yazi/theme.toml",
 )
 
@@ -46,21 +47,21 @@ def paint(line, roles, palette):
 
 def render(path, source, palette):
     lines = source.splitlines(keepends=True)
-    if path.suffix == ".ts":
+    if path.suffix in (".ts", ".json"):
         aliases = {"idle": "detail", "folder": "lavender", "title": "accent"}
         required = {"colors"}
         if "radar" in path.parts:
             required.add("tints")
         block = None
         for i, line in enumerate(lines):
-            if line.startswith("export const COLORS ="):
+            if line.startswith("export const COLORS =") or line.strip() == '"palette": {':
                 block = "colors"
             elif line.startswith("export const CURRENT_KEYCAP:"):
                 block = "tints"
-            elif line.startswith("}"):
+            elif line.lstrip().startswith("}"):
                 block = None
             elif block and line.strip():
-                key = line.split(":")[0].strip()
+                key = line.split(":")[0].strip().strip('"')
                 role = key + "Tint" if block == "tints" else aliases.get(key, key)
                 lines[i] = paint(line, [role], palette)
                 required.discard(block)

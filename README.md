@@ -21,11 +21,12 @@ The apps read their own configuration files. They do not run Python to load the 
 
 Each `# @midnight` comment lists the color names in order. It applies to the same line or, if the comment
 is on a separate line, to the next line. A `-` keeps the local color. Opacity stays in the app configuration.
-Radar and PRs use the field names in `lib/style.ts` instead. For changes to Radar, follow
-`tmux/plugins/radar/AGENTS.md` and run the generator in an isolated copy first.
+Radar and PRs use the field names in `lib/style.ts`. Oh My Posh uses the names in its `palette` block.
+Keep `promptPath` and `promptGit` distinct from other backgrounds. Kitty applies opacity by RGB value.
+For changes to Radar, follow `tmux/plugins/radar/AGENTS.md` and run the generator in an isolated copy first.
 
 Reopen PRs and Yazi to see changes. For changes to tmux, press `Ctrl+B`, then `r`.
-Reload Kitty and run `sketchybar --reload` if their colors changed.
+Open a new shell for Oh My Posh changes. Reload Kitty and run `sketchybar --reload` if their colors changed.
 
 ## Radar icons
 

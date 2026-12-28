@@ -25,5 +25,7 @@
   "doneTint": "#1c3931",
   "session": "#8aafff",
   "window": "#211d34",
-  "windowText": "#cec5e4"
+  "windowText": "#cec5e4",
+  "promptPath": "#1c253d",
+  "promptGit": "#211d35"
 }

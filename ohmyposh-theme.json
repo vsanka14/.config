@@ -1,6 +1,16 @@
 {
   "$schema": "https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/schema.json",
   "version": 4,
+  "palette": {
+    "promptPath": "#1c253d",
+    "promptGit": "#211d35",
+    "accent": "#a4daff",
+    "windowText": "#cec5e4",
+    "working": "#edc386",
+    "done": "#7ed6ad",
+    "awaiting": "#fa8996",
+    "detail": "#697795"
+  },
   "blocks": [
     {
       "type": "prompt",
@@ -11,9 +21,9 @@
           "style": "diamond",
           "leading_diamond": "\ue0b6",
           "trailing_diamond": "\ue0b4",
-          "background": "#1c253c",
-          "foreground": "#7aa2f7",
-          "template": " {{ if not (hasPrefix \"~\" .Path) }}<#a4daff>󰉋</> {{ end }}{{ .Path }} ",
+          "background": "p:promptPath",
+          "foreground": "p:accent",
+          "template": " {{ if not (hasPrefix \"~\" .Path) }}󰉋 {{ end }}{{ .Path }} ",
           "options": { "style": "full" }
         },
         {
@@ -21,9 +31,9 @@
           "style": "diamond",
           "leading_diamond": " \ue0b6",
           "trailing_diamond": "\ue0b4",
-          "background": "#29253e",
-          "foreground": "#bb9af7",
-          "template": " {{ .HEAD }}{{ if or .Working.Changed .Staging.Changed }} <#e0af68>*</>{{ end }} ",
+          "background": "p:promptGit",
+          "foreground": "p:windowText",
+          "template": " {{ .HEAD }}{{ if or .Working.Changed .Staging.Changed }} <p:working>*</>{{ end }} ",
           "options": { "branch_icon": " ", "fetch_status": true }
         }
       ]
@@ -39,7 +49,7 @@
           "leading_diamond": " \ue0b6",
           "trailing_diamond": "\ue0b4",
           "background": "#192f38",
-          "foreground": "#7dcfff",
+          "foreground": "p:accent",
           "template": " 󱎫 {{ .FormattedMs }} ",
           "options": { "threshold": 2000, "style": "austin" }
         }
@@ -53,8 +63,8 @@
         {
           "type": "status",
           "style": "plain",
-          "foreground": "#9ece6a",
-          "foreground_templates": ["{{ if gt .Code 0 }}#f7768e{{ end }}"],
+          "foreground": "p:done",
+          "foreground_templates": ["{{ if gt .Code 0 }}p:awaiting{{ end }}"],
           "template": "  ❯ ",
           "options": { "always_enabled": true }
         }
@@ -62,7 +72,7 @@
     }
   ],
   "transient_prompt": {
-    "foreground": "#565f89",
+    "foreground": "p:detail",
     "template": "❯ "
   }
 }
