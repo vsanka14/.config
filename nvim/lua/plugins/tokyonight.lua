@@ -1,4 +1,5 @@
 local pack = require("pack")
+local c = require("midnight")
 
 pack.now(function()
 	vim.pack.add({ "https://github.com/folke/tokyonight.nvim" })
@@ -8,19 +9,18 @@ pack.now(function()
 		style = "night",
 		transparent = true,
 		styles = { sidebars = "transparent" },
-		on_highlights = function(hl, c)
+		on_highlights = function(hl)
 			hl.Whitespace = { fg = "#292e42" }
 			hl.NonText = { fg = "#292e42" }
 
 			-- Kitty applies popup opacity to this exact background color.
-			local glass = "#090a11"
-			hl.MiniPickNormal = { fg = c.fg, bg = glass }
-			hl.MiniPickBorder = { fg = "#414868", bg = glass }
-			hl.MiniPickBorderBusy = { fg = c.yellow, bg = glass }
-			hl.MiniPickBorderText = { fg = c.magenta, bg = glass, bold = true }
-			hl.MiniPickPrompt = { fg = c.blue, bg = glass }
-			hl.MiniPickMatchCurrent = { bg = "#283457" }
-			hl.MiniPickMatchRanges = { fg = c.cyan, bold = true }
+			hl.MiniPickNormal = { fg = c.text, bg = c.popup }
+			hl.MiniPickBorder = { fg = c.border, bg = c.popup }
+			hl.MiniPickBorderBusy = { fg = c.working, bg = c.popup }
+			hl.MiniPickBorderText = { fg = c.popupTitle, bg = c.popup, bold = true }
+			hl.MiniPickPrompt = { fg = c.accent, bg = c.popup }
+			hl.MiniPickMatchCurrent = { bg = c.selection }
+			hl.MiniPickMatchRanges = { fg = c.accent, bold = true }
 
 			hl.MiniNotifyNormal = "MiniPickNormal"
 			hl.MiniNotifyBorder = "MiniPickBorder"
@@ -28,6 +28,8 @@ pack.now(function()
 			hl.BlinkCmpMenu = "MiniPickNormal"
 			hl.BlinkCmpMenuBorder = "MiniPickBorder"
 			hl.BlinkCmpMenuSelection = "MiniPickMatchCurrent"
+			hl.BlinkCmpLabel = { fg = c.text }
+			hl.BlinkCmpLabelMatch = "MiniPickMatchRanges"
 			hl.BlinkCmpDoc = "MiniPickNormal"
 			hl.BlinkCmpDocBorder = "MiniPickBorder"
 		end,

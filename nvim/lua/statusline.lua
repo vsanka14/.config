@@ -28,48 +28,41 @@ local modes = {
 -- ============================================================================
 -- Highlights (all prefixed with StatusLine)
 -- ============================================================================
-local c = {
-	bg = "#1a1b26",
-	fill = "#050505", -- Match the tabline's 78% opacity in Kitty.
-	fg = "#c0caf5",
-	dim = "#565f89",
-	blue = "#7aa2f7",
-	cyan = "#7dcfff",
-	green = "#9ece6a",
-	purple = "#bb9af7",
-	red = "#f7768e",
-	yellow = "#e0af68",
-	orange = "#ff9e64",
-}
+local c = require("tokyonight.colors").setup()
+local fill = require("midnight").editorFill
 
 local function block(bg)
 	return { fg = c.bg, bg = bg, bold = true }
 end
 
+local function label(fg)
+	return { fg = fg, bg = fill }
+end
+
 local hl_defs = {
 	Mode = block(c.blue),
 	ModeInsert = block(c.green),
-	ModeVisual = block(c.purple),
+	ModeVisual = block(c.magenta),
 	ModeReplace = block(c.red),
 	ModeCommand = block(c.yellow),
 	ModeTerm = block(c.cyan),
 	Macro = block(c.red),
 	Search = block(c.orange),
-	Git = { fg = c.blue, bg = c.fill },
-	GitIcon = { fg = c.yellow, bg = c.fill },
-	PosIcon = { fg = c.blue, bg = c.fill },
-	PosLine = { fg = c.fg, bg = c.fill },
-	PosSep = { fg = c.dim, bg = c.fill },
-	PosCol = { fg = c.green, bg = c.fill },
-	PosPct = { fg = c.purple, bg = c.fill },
-	RdevSyncHealthy = { fg = c.green, bg = c.fill },
-	RdevSyncWarn = { fg = c.yellow, bg = c.fill },
-	RdevSyncError = { fg = c.red, bg = c.fill },
-	RdevPair = { fg = c.dim, bg = c.fill },
+	Git = label(c.blue),
+	GitIcon = label(c.yellow),
+	PosIcon = label(c.blue),
+	PosLine = label(c.fg),
+	PosSep = label(c.comment),
+	PosCol = label(c.green),
+	PosPct = label(c.magenta),
+	RdevSyncHealthy = label(c.green),
+	RdevSyncWarn = label(c.yellow),
+	RdevSyncError = label(c.red),
+	RdevPair = label(c.comment),
 }
 
 local function setup_highlights()
-	vim.api.nvim_set_hl(0, "StatusLine", { fg = c.fg, bg = c.fill })
+	vim.api.nvim_set_hl(0, "StatusLine", label(c.fg))
 	for name, val in pairs(hl_defs) do
 		vim.api.nvim_set_hl(0, "StatusLine" .. name, val)
 	end

@@ -1,11 +1,7 @@
 local M = {}
 local zen = require("helpers.zen")
-
-local sel_bg = "#1c253c"
-local fill_bg = "#050505"
-local hint_fg = "#1a1b26"
-local hint_bg = "#7aa2f7"
-local hint_sel_bg = "#bb9af7"
+local c = require("midnight")
+local night = require("tokyonight.colors").setup()
 
 -- Keep the MAX_BUFFERS most-recently-used saved files, plus every unsaved file;
 -- unlist the rest so the tabline stays short. Unlisted buffers stay in memory
@@ -41,18 +37,18 @@ local function prune()
 end
 
 local hl_defs = {
-	TabLineBuf = { fg = "#737aa2", bg = fill_bg },
-	TabLineBufSel = { fg = "#a4daff", bg = sel_bg },
-	TabLineMod = { fg = "#e0af68", bg = fill_bg },
-	TabLineModSel = { fg = "#e0af68", bg = sel_bg },
-	TabLineFill = { bg = fill_bg },
-	BufferJumpHint = { fg = hint_fg, bg = hint_bg, bold = true },
-	BufferJumpHintEdge = { fg = hint_bg, bg = fill_bg },
-	BufferJumpHintSel = { fg = hint_fg, bg = hint_sel_bg, bold = true },
-	BufferJumpHintSelEdge = { fg = hint_sel_bg, bg = fill_bg },
+	TabLineBuf = { fg = c.detail, bg = c.editorFill },
+	TabLineBufSel = { fg = night.fg, bg = night.bg },
+	TabLineMod = { fg = c.working, bg = c.editorFill },
+	TabLineModSel = { fg = c.working, bg = night.bg },
+	TabLineFill = { bg = c.editorFill },
+	BufferJumpHint = { fg = c.subtext, bg = c.selection, bold = true },
+	BufferJumpHintEdge = { fg = c.selection, bg = c.editorFill },
+	BufferJumpHintSel = { fg = c.accent, bg = c.idleTint, bold = true },
+	BufferJumpHintSelEdge = { fg = c.idleTint, bg = c.editorFill },
 }
 
--- Selected-buffer icon groups (icon color on sel_bg), created on demand.
+-- Selected-buffer icon groups keep the file type color on the selection background.
 -- Inactive icons use TabLineBuf so they are dimmed like the inactive text.
 local sel_icon_hl = {}
 
@@ -68,7 +64,7 @@ local function icon_hl(base)
 	if not name then
 		name = base .. "_TabSel"
 		local fg = vim.api.nvim_get_hl(0, { name = base, link = false }).fg
-		vim.api.nvim_set_hl(0, name, { fg = fg, bg = sel_bg })
+		vim.api.nvim_set_hl(0, name, { fg = fg, bg = night.bg })
 		sel_icon_hl[base] = name
 	end
 	return name

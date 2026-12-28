@@ -15,6 +15,7 @@ const files = [
   "sketchybar/workspace-muted.sh",
   "sketchybar/plugins/battery.sh",
   "kitty/kitty.conf",
+  "nvim/lua/midnight.lua",
   "ohmyposh-theme.json",
   "yazi/theme.toml",
 ]
@@ -41,17 +42,18 @@ function paint(line: string, roles: string[]): string {
 function renderBlocks(name: string, lines: string[]): void {
   const required = new Set(["colors"])
   if (name.includes("/radar/")) required.add("tints")
+  const paletteHeader = name.endsWith(".lua") ? "return {" : '"palette": {'
   let block = ""
   for (const [i, line] of lines.entries()) {
     const field = line.trim()
-    if (line.startsWith("export const COLORS =") || field === '"palette": {') {
+    if (line.startsWith("export const COLORS =") || field === paletteHeader) {
       block = "colors"
     } else if (line.startsWith("export const CURRENT_KEYCAP:")) {
       block = "tints"
     } else if (field.startsWith("}")) {
       block = ""
     } else if (block && field) {
-      const key = field.split(":", 1)[0].trim().replace(/^"|"$/g, "")
+      const key = field.split(/[:=]/, 1)[0].trim().replace(/^"|"$/g, "")
       const role = block === "tints" ? `${key}Tint` : aliases.get(key) ?? key
       lines[i] = paint(line, [role])
       required.delete(block)
@@ -62,7 +64,7 @@ function renderBlocks(name: string, lines: string[]): void {
 
 function render(name: string, source: string): string {
   const lines = source.split("\n")
-  if (name.endsWith(".ts") || name.endsWith(".json")) {
+  if (name.endsWith(".ts") || name.endsWith(".json") || name.endsWith(".lua")) {
     renderBlocks(name, lines)
   } else {
     const marker = "# @midnight "

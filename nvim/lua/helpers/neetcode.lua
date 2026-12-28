@@ -10,14 +10,16 @@ local function problem_slug()
 end
 
 local function picker_options()
+	local c = require("midnight")
 	-- NeetCode sets --border and --height=80%. Let fzf frame the full terminal.
 	return table.concat({
 		vim.env.FZF_DEFAULT_OPTS or "",
 		"--border=rounded --border-label-pos=2 --min-height=" .. vim.o.lines,
 		"--no-bold --no-scrollbar --gutter=' ' --pointer=❯ --ellipsis=''",
-		"--color=bg:-1,gutter:-1,fg:#a9b1d6,fg+:#a4daff,bg+:#283457",
-		"--color=border:#414868,label:#bb9af7:bold,separator:#414868",
-		"--color=header:#8aafff,info:#737aa2,prompt:#7aa2f7,pointer:#bb9af7,hl:#bb9af7,hl+:#7dcfff",
+		("--color=bg:-1,gutter:-1,fg:%s,fg+:%s,bg+:%s"):format(c.text, c.text, c.selection),
+		("--color=border:%s,label:%s:bold,separator:%s"):format(c.border, c.popupTitle, c.border),
+		("--color=header:%s,info:%s,prompt:%s,pointer:%s"):format(c.subtext, c.detail, c.accent, c.pointer),
+		("--color=query:%s,hl:%s:bold,hl+:%s:bold"):format(c.text, c.accent, c.accent),
 		"--bind='start:change-prompt( 󰍉  )'",
 	}, " ")
 end

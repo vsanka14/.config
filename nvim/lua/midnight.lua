@@ -1,0 +1,23 @@
+-- Shared UI colors. Edit theme/midnight.json and run bun theme/generate.ts.
+return {
+	text = "#d6d5de",
+	subtext = "#a1aac6",
+	detail = "#697795",
+	accent = "#a4daff",
+	pointer = "#a7b6eb",
+	lavender = "#b69af5",
+	popupTitle = "#bb9af7",
+	match = "#ff9e64",
+	awaiting = "#fa8996",
+	working = "#edc386",
+	done = "#7ed6ad",
+	popup = "#090a11",
+	editorFill = "#050505",
+	border = "#414868",
+	selection = "#1c253c",
+	idleTint = "#243654",
+	workingTint = "#443626",
+	awaitingTint = "#432a37",
+	doneTint = "#1c3931",
+	window = "#211d34",
+}

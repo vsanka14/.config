@@ -38,12 +38,14 @@ set -g message-style "fg=#a4daff,bg=#1c253c" # @midnight accent selection
 ```
 
 ```conf
-# @midnight - popup keycap promptPath promptGit
+# @midnight editorFill popup keycap promptPath promptGit
 transparent_background_colors #050505@0.78 #090a11@0.68 #101523@0.92 #1c253d@0.88 #211d35@0.88
 ```
 
 For Radar and Pull Requests, the generator reads the keys in `COLORS`. Radar's `CURRENT_KEYCAP` uses the
-state name plus `Tint`. Oh My Posh uses the keys in `palette`. Keep one field per line in these blocks.
+state name plus `Tint`. Oh My Posh uses the keys in `palette`. Neovim uses the keys in
+[midnight.lua](../nvim/lua/midnight.lua) for its interface. Tokyo Night still controls syntax highlighting.
+Keep one field per line in these blocks.
 See `aliases` in `generate.ts` for keys that differ from the palette names.
 
 ## Transparency
@@ -59,5 +61,6 @@ Reload only the applications that changed.
 - **Kitty:** Press `Ctrl+Cmd+,` to reload colors and font settings.
 - **tmux:** Press `Ctrl+b`, then `r`. Reopen Radar, Pull Requests, or the pairing panel.
 - **Oh My Posh:** Open a new Zsh shell.
+- **Neovim:** Open a new instance to load the updated Lua palette.
 - **Yazi:** Close and reopen Yazi.
 - **SketchyBar:** Run `sketchybar --reload`.
