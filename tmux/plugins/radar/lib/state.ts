@@ -14,7 +14,7 @@
 //
 // A change is two tmux calls: one reads, and one writes the state and the status bar.
 import { model } from "./model"
-import { COLORS, CURRENT_KEYCAP, icons } from "./style"
+import { COLORS, CURRENT_KEYCAP } from "./style"
 import { parse, read, type Snapshot, tmuxAll } from "./tmux"
 
 export const EVENTS = ["start", "work", "ask", "stop", "error", "end"] as const
@@ -77,15 +77,15 @@ export function ack(id: string): void {
  */
 export function refresh(snapshot: Snapshot, writes: string[][] = [], notify = true): void {
   const m = model(snapshot)
-  const { capLeft, capRight } = icons()
-  const digits = m.sessions.length <= 10 ? 1 : String(m.sessions.length).length
   function keycap(i: number, selected: boolean): string {
     const top = m.top.get(m.sessions[i])
-    const key = (i === 9 ? "0" : String(i + 1)).padStart(digits)
+    const key = i === 9 ? "0" : String(i + 1)
     const bg = selected ? CURRENT_KEYCAP[top ?? "idle"] : COLORS.keycap
     const fg = COLORS[top ?? (selected ? "accent" : "keyText")]
+    // Use 7/8-cell edges for one digit and 3/8-cell edges for two.
+    const [left, right] = key.length === 1 ? ["🮋", "▉"] : ["🮈", "▍"]
     const edge = `#[fg=${bg},bg=default,nobold]`
-    return `${edge}${capLeft}#[fg=${fg},bg=${bg}]${key}${edge}${capRight}`
+    return `${edge}${left}#[fg=${fg},bg=${bg}]${key}${edge}${right}`
   }
   const inactive = m.sessions.map((_, i): string => keycap(i, false))
   tmuxAll([

@@ -3,7 +3,6 @@ import { existsSync } from "node:fs"
 import type { State } from "./model"
 
 const nerd = {
-  capLeft: "🮊", capRight: "▊",
   radar: "󰚩", sessions: "󰆍", search: "󰍉", folder: "󰉖", agents: "󰚩",
   awaiting: "󰏦", working: "󰝥", done: "󰗠", idle: "󰖔", firstSlice: 0xf0a9e,
 }
@@ -12,7 +11,6 @@ const nerd = {
 export function icons(): typeof nerd {
   if (!process.env.KITTY_WINDOW_ID || !existsSync(`${process.env.HOME}/Library/Fonts/MidnightRadar.ttf`)) return nerd
   return {
-    capLeft: "\u{f5010}", capRight: "\u{f5011}",
     radar: "\u{f5000}", sessions: "\u{f5004}", search: "\u{f5005}", folder: "\u{f5006}", agents: "",
     awaiting: "\u{f5001}", working: "\u{f500b}", done: "\u{f5002}", idle: "\u{f5003}", firstSlice: 0xf5008,
   }

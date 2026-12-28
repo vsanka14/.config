@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { COLORS, Lab, waitFor } from "./harness";
 
 let lab: Lab;
 afterEach((): void => lab?.stop());
 
 const current = (color: string, label: string, bg = COLORS.currentKeycap.idle): string =>
-  `🮊#[fg=${color},bg=${bg}]${label}#[fg=${bg},bg=default,nobold]▊`;
+  `🮋#[fg=${color},bg=${bg}]${label}#[fg=${bg},bg=default,nobold]▉`;
 const signal = (color: string, label: string): string => current(color, label, COLORS.keycap);
 const quiet = (label: string): string => signal(COLORS.keyText, label);
 const visible = (text: string): string => text.replace(/#\[[^\]]*\]/g, "");
@@ -19,18 +17,12 @@ describe("status bar", (): void => {
     expect(lab.statusText("main")).toBe("");
   });
 
-  test("Kitty uses rounded keys only when the Midnight font is installed", (): void => {
+  test("only the inset edges separate the keys", (): void => {
     lab = Lab.start(["main", "web"]);
-    lab.env.KITTY_WINDOW_ID = "1";
-    lab.radar(["refresh"]);
-    expect(visible(lab.statusText("main"))).toBe("🮊1▊🮊2▊");
-    const fonts = join(lab.env.HOME!, "Library", "Fonts");
-    mkdirSync(fonts, { recursive: true });
-    writeFileSync(join(fonts, "MidnightRadar.ttf"), "");
     lab.hook(lab.agent("web"), "userPromptSubmitted");
     const keys = lab.statusText("main");
-    expect(visible(keys)).toBe("\u{f5010}1\u{f5011}\u{f5010}2\u{f5011}");
-    expect(keys).toContain(`#[fg=${COLORS.working},bg=${COLORS.keycap}]2`);
+    expect(keys).toContain(`${current(COLORS.currentKeyText, "1")}#[fg=${COLORS.keycap},bg=default,nobold]`);
+    expect(keys).toContain(signal(COLORS.working, "2"));
   });
 
   test("switching sessions moves the highlight without moving the keys", (): void => {
@@ -38,7 +30,7 @@ describe("status bar", (): void => {
     lab.radar(["refresh"]);
     const a = lab.statusText("a-main");
     const b = lab.statusText("b-web");
-    expect(visible(a)).toBe("🮊1▊🮊2▊🮊3▊");
+    expect(visible(a)).toBe("🮋1▉🮋2▉🮋3▉");
     expect(visible(b)).toBe(visible(a));
     expect(a).toContain(current(COLORS.currentKeyText, "1"));
     expect(a).toContain(quiet("2"));
@@ -82,8 +74,8 @@ describe("status bar", (): void => {
     lab = Lab.start(names);
     lab.radar(["refresh"]);
     const text = lab.statusText("s11");
-    expect(visible(text)).toEndWith("🮊 9▊🮊 0▊🮊11▊");
-    expect(text).toContain(current(COLORS.currentKeyText, "11"));
+    expect(visible(text)).toEndWith("🮋9▉🮋0▉🮈11▍");
+    expect(text).toContain(`#[fg=${COLORS.currentKeyText},bg=${COLORS.currentKeycap.idle}]11`);
   });
 
   test("sessions sort by creation time, then by name", (): void => {
