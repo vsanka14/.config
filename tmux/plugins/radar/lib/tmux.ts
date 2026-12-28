@@ -18,6 +18,7 @@ export interface Pane {
   agentSession: string // @radar_session: the session ID of the agent, to resume it. Empty when there is none.
   command: string // the foreground command
   title: string
+  path?: string // only requested by list --json
 }
 
 export interface Snapshot {
@@ -83,6 +84,32 @@ export function read(): string {
   ).out
 }
 
+function parsePane(f: string[]): Pane {
+  return {
+    id: f[0],
+    session: f[1],
+    created: Number(f[2]),
+    window: Number(f[3]),
+    index: Number(f[4]),
+    state: f[5],
+    since: Number(f[6]) || 0,
+    agentSession: f[7],
+    command: f[8],
+    title: f.slice(9).join("\t"), // the title is last, and it can hold tabs
+  }
+}
+
+// Only the JSON picker needs working directories. Keep that lookup out of hooks and panel refreshes.
+export function readList(pane?: string): Pane[] {
+  const scope = pane ? ["-s", "-t", pane] : ["-a"]
+  const result = tmux("list-panes", ...scope, "-F", `#{pane_current_path}\t${PANE}`)
+  if (!result.ok) throw new Error("Could not list tmux panes")
+  return result.out.split("\n").filter(Boolean).map((line): Pane => {
+    const [path, ...fields] = line.split("\t")
+    return { ...parsePane(fields), path }
+  })
+}
+
 export function parse(text: string): Snapshot {
   const lines = text.split("\n").map((line): string[] => line.split("\t"))
   return {
@@ -92,18 +119,7 @@ export function parse(text: string): Snapshot {
     panes: lines
       .slice(1)
       .filter((f): boolean => f[0].startsWith("%"))
-      .map((f): Pane => ({
-        id: f[0],
-        session: f[1],
-        created: Number(f[2]),
-        window: Number(f[3]),
-        index: Number(f[4]),
-        state: f[5],
-        since: Number(f[6]) || 0,
-        agentSession: f[7],
-        command: f[8],
-        title: f.slice(9).join("\t"), // the title is last, and it can hold tabs
-      })),
+      .map(parsePane),
     clients: lines.filter((f): boolean => f[0] === "client").map((f): Snapshot["clients"][number] => ({ sees: f[1] === "1", pane: f[2] })),
   }
 }

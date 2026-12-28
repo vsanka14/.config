@@ -4,6 +4,25 @@ import { Lab, waitFor, BIN, COLORS, type Result } from "./harness";
 let lab: Lab;
 afterEach((): void => lab?.stop());
 
+describe("list --json", (): void => {
+  test("limits review targets to live agents in the caller's session", (): void => {
+    lab = Lab.start(["my app", "other"]);
+    const caller = lab.shell("my app");
+    lab.tmux("select-pane", "-t", caller, "-T", "stale - GitHub Copilot");
+    lab.agent("other");
+    const args = ["list", "--json", "--session-of", caller];
+    expect(JSON.parse(lab.radar(args).out)).toEqual([]);
+    const pane = lab.agent("my app", "Review");
+    lab.hook(pane, "userPromptSubmitted");
+    const path = lab.tmux("display-message", "-p", "-t", pane, "#{pane_current_path}");
+    expect(JSON.parse(lab.radar(args).out)).toEqual([
+      expect.objectContaining({ pane, session: "my app", title: "Review - GitHub Copilot", state: "working", path }),
+    ]);
+    expect(JSON.parse(lab.radar(["list", "--json"]).out)).toHaveLength(2);
+    expect(lab.radar(["list", "--json", "--session-of"]).code).not.toBe(0);
+  });
+});
+
 describe("session", (): void => {
   test("number, next, and prev move in creation order and wrap", async (): Promise<void> => {
     lab = Lab.start(["a-one", "b-two", "c-three"]);

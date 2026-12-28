@@ -22,7 +22,7 @@ export interface Model {
   panes: Map<string, Pane>
 }
 
-export function model(snapshot: Snapshot): Model {
+export function model(snapshot: Pick<Snapshot, "panes">): Model {
   const created = new Map<string, number>()
   for (const pane of snapshot.panes) if (!created.has(pane.session)) created.set(pane.session, pane.created)
   const sessions = sortBy([...created.keys()], (name): (string | number)[] => [created.get(name)!, name])

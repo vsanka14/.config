@@ -30,6 +30,9 @@ flowchart LR
 Radar stores each agent's state in `@radar_state` on its pane. It needs no daemon or database.
 Radar recognizes an agent only when tmux reports `copilot` as the foreground command.
 
+`radar list --json` returns agents in attention order with `pane`, `session`, `target`, `title`, `state`, `since`
+and `path`. Use `radar list --json --session-of "$TMUX_PANE"` to limit the list to the caller's session.
+
 When work finishes in another pane, the agent stays `done` until you view that pane.
 With `set -s focus-events on`, work that finishes in the focused pane goes directly to `idle`.
 

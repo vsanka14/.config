@@ -295,26 +295,18 @@ local function list_copilot_panes()
 	if not vim.env.TMUX or not vim.env.TMUX_PANE then
 		return nil, "Neovim is not running inside tmux"
 	end
-	local output, err = run({
-		"tmux",
-		"list-panes",
-		"-s",
-		"-t",
-		vim.env.TMUX_PANE,
-		"-F",
-		"#{pane_id}\t#{pane_current_command}\t#{pane_title}\t#{pane_current_path}",
-	})
+	local radar = vim.fn.expand("~/.config/bin/radar")
+	if vim.fn.executable(radar) == 0 then
+		return nil, "Radar is not installed"
+	end
+	local output, err = run({ radar, "list", "--json", "--session-of", vim.env.TMUX_PANE })
 	if not output then
 		return nil, err
 	end
 
-	local panes = {}
-	for _, row in ipairs(vim.split(output, "\n", { trimempty = true })) do
-		local id, command, title, path = unpack(vim.split(row, "\t", { plain = true }))
-		local identity = ((command or "") .. " " .. (title or "")):lower()
-		if id ~= vim.env.TMUX_PANE and identity:find("copilot", 1, true) then
-			table.insert(panes, { id = id, command = command, title = title, path = path })
-		end
+	local ok, panes = pcall(vim.json.decode, output)
+	if not ok or not vim.islist(panes) then
+		return nil, "Invalid agent list from Radar"
 	end
 	return panes
 end
@@ -365,8 +357,8 @@ local function send_to_pane(pane, prompt, git_root, count)
 	local buffer_name = "nvim-diff-review-" .. vim.fn.getpid()
 	local steps = {
 		{ { "tmux", "load-buffer", "-b", buffer_name, "-" }, "Could not load the review prompt: ", prompt },
-		{ { "tmux", "paste-buffer", "-d", "-b", buffer_name, "-t", pane.id }, "Could not paste into Copilot: " },
-		{ { "tmux", "send-keys", "-t", pane.id, "Enter" }, "Review prompt was pasted but not sent: " },
+		{ { "tmux", "paste-buffer", "-d", "-b", buffer_name, "-t", pane }, "Could not paste into Copilot: " },
+		{ { "tmux", "send-keys", "-t", pane, "Enter" }, "Review prompt was pasted but not sent: " },
 	}
 	for _, step in ipairs(steps) do
 		local _, err = run(step[1], step[3])
@@ -402,9 +394,9 @@ local function send(introduction)
 	end
 
 	local prompt = build_prompt(root_comments, introduction)
-	local function deliver(pane)
-		if pane then
-			send_to_pane(pane, prompt, context.git_root, #root_comments)
+	local function deliver(agent)
+		if agent then
+			send_to_pane(agent.pane, prompt, context.git_root, #root_comments)
 		end
 	end
 	if #panes == 1 then
@@ -413,8 +405,8 @@ local function send(introduction)
 	end
 	vim.ui.select(panes, {
 		prompt = "Send review comments to Copilot pane:",
-		format_item = function(pane)
-			return string.format("%s  %s  %s", pane.id, pane.path or "", pane.title or pane.command or "")
+		format_item = function(agent)
+			return string.format("%s  %s  %s", agent.pane, agent.path, agent.title)
 		end,
 	}, deliver)
 end

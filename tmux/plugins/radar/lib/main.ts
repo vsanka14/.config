@@ -14,10 +14,10 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { tmpdir } from "node:os"
-import { model } from "./model"
+import { type Agent, model } from "./model"
 import { cycle, list, notify, session } from "./query"
 import { COLORS, icons } from "./style"
-import { goPane, goSession, option, parse, quote, RADAR, read, tmux, tmuxAll } from "./tmux"
+import { goPane, goSession, option, parse, quote, RADAR, read, readList, tmux, tmuxAll } from "./tmux"
 
 const env = process.env
 const [name = "", ...args] = process.argv.slice(2)
@@ -75,6 +75,18 @@ async function main(): Promise<number> {
   }
 
   if (name === "list") {
+    if (args[0] === "--json") {
+      if (args.length !== 1 && !(args.length === 3 && args[1] === "--session-of" && /^%\d+$/.test(args[2])))
+        return usage("list --json [--session-of PANE]")
+      const m = model({ panes: readList(args[2]) })
+      const agents = m.agents.map((agent): Agent & { path?: string } => {
+        const pane = m.panes.get(agent.pane)!
+        return { ...agent, title: pane.title, path: pane.path }
+      })
+      console.log(JSON.stringify(agents))
+      return 0
+    }
+    if (args.length) return usage("list [--json [--session-of PANE]]")
     process.stdout.write(list(model(parse(read())), Boolean(env.NO_COLOR)))
     return 0
   }
