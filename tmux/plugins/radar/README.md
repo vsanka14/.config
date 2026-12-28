@@ -52,12 +52,13 @@ This writes `~/.copilot/hooks/tmux-agent-status.json`. Set `COPILOT_HOME` to use
 
 ## Tests
 
-From the Radar directory, run the suite on private tmux servers:
+Follow the [hook safety rules](AGENTS.md) before editing Radar. From the root of the isolated dotfiles copy,
+run the [Radar checks](../../../dotfiles/README.md#checks) with the copy's executable, not the one on `PATH`:
 
 ```sh
-cd tests
-bun install
-bun run lint
-bun run typecheck
-bun run test
+(cd tmux/plugins/radar/tests && bun install --frozen-lockfile)
+./bin/dotfiles check shell radar
 ```
+
+For a copy of the Radar directory alone, run `bun install --frozen-lockfile` in `tests/`, then
+`bun run lint && bun run typecheck && bun run test`. The tests use private tmux servers.

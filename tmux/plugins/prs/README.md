@@ -4,7 +4,7 @@ A tmux popup that shows your open pull requests for the current repository, with
 
 ## Install
 
-Add this line to `tmux.conf`:
+[tmux.conf](../../tmux.conf) already loads the plugin. For another configuration, add this line:
 
 ```tmux
 run-shell ~/.config/tmux/plugins/prs/prs.tmux
@@ -59,6 +59,9 @@ The panel loads up to 100 PRs; `100+` means that the list may be limited.
 
 ## Tests
 
+From the dotfiles root, install the [test dependencies](../../../dotfiles/README.md#checks) once.
+Run the checks in a separate tmux window:
+
 ```sh
-cd tests && bun install && bun run lint && bun run typecheck && bun run test
+dotfiles check shell prs
 ```

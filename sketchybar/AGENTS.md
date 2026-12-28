@@ -42,13 +42,19 @@ Do not hide a badge that became active again during its exit animation.
 
 ## Checks
 
-Run from the repository root in a separate tmux window. Run ShellCheck if installed.
+Run `dotfiles check shell` in a separate tmux window. If ShellCheck is installed, run it from the repository root:
 
 ```bash
-for file in sketchybar/sketchybarrc sketchybar/workspace-muted.sh sketchybar/plugins/*.sh; do
-    bash -n "$file" || break
-done
 shellcheck sketchybar/sketchybarrc sketchybar/workspace-muted.sh sketchybar/plugins/*.sh
+```
+
+If you also change Radar, follow the [Radar instructions](../tmux/plugins/radar/AGENTS.md) before editing it.
+
+## Live preview
+
+These commands reload the running bar and send events. For workspace changes, run:
+
+```bash
 sketchybar --reload
 focused="$(aerospace list-workspaces --focused)"
 sketchybar --trigger aerospace_workspace_change "FOCUSED_WORKSPACE=$focused"
@@ -60,13 +66,10 @@ sketchybar --query "space.$focused"
 Check that the observer stays hidden and subscribed. The highlight must align with the focused icon.
 After switching workspaces, check that the icon returns to `y_offset=0`.
 
-For agent notification changes, follow the [Radar instructions](../tmux/plugins/radar/AGENTS.md) before editing
-Radar. Compare the visible badges with the sessions in the notification output, not the hidden `agent` item.
+For notification changes, compare the visible badges with the sessions in the notification output,
+not the hidden `agent` item. Run from the repository root:
 
 ```bash
-sh -n tmux/plugins/radar/radar.tmux
-bash -n sketchybar/plugins/agent.sh
-(cd tmux/plugins/radar/tests && bun run test)
 tmux/plugins/radar/bin/radar notifications
 sketchybar --trigger agent_notify
 sketchybar --query agent.awaiting
