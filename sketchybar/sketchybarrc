@@ -1,17 +1,10 @@
 #!/bin/bash
 
 # Colors (Tokyo Night Moon)
-export ITEM_BG_COLOR=0xee2a2f45       # Moon darker, enhanced visibility
 export CONTAINER_BG_COLOR=0x991e2030   # Moon bg_dark, ~0.60 opacity
-export ACCENT_BLUE=0xff82aaff         # Blue
 export ACCENT_PURPLE=0xffc099ff       # Purple
-export ACCENT_CYAN=0xff86e1fc         # Cyan
-export ACCENT_GREEN=0xffc3e88d        # Green
-export ACCENT_PINK=0xfffca7ea         # Magenta/Pink
-export ACCENT_ORANGE=0xffffc777       # Yellow/Orange
 export ACCENT_RED=0xffff757f          # Red
 export FG_COLOR=0xffc8d3f5            # Moon foreground
-export FG_MUTED=0xff636da6            # Moon muted
 STATUS_LABEL_COLOR=0xffd6d5de # @midnight text
 STATUS_MUTED_COLOR=0xffa1aac6 # @midnight subtext
 
@@ -161,8 +154,7 @@ for sid in 1 2 3 4 5 6; do
             label.color=${MUTED_DETAILS[$sid]}
 done
 
-# Keep one event owner: subscribing every space would run the all-space update
-# five times and repeatedly cancel/restart the same animation queue.
+# One observer updates all spaces. Per-space subscriptions would restart the animation queue.
 sketchybar --add item workspace_observer left \
     --set workspace_observer \
         drawing=off \

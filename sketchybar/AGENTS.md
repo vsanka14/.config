@@ -1,185 +1,73 @@
-# SketchyBar Agent Guide
+# Editing SketchyBar
 
-## Scope
+Keep the current appearance and both display profiles unless the user requests a change.
+Use the [Midnight palette guide](../theme/README.md) for shared colors.
+Use Bash 3.2 on macOS. Use indexed arrays, not associative arrays or `mapfile`.
 
-These instructions apply to everything under `sketchybar/`. Preserve the
-Tokyo Night Moon styling and the laptop/external display profiles unless a
-task explicitly requests a visual redesign. The laptop profile is a slightly
-smaller bar, hides the front app, shows the battery in the clock block, and
-aligns its edges with the Aerospace laptop outer gap.
+## Display profiles
 
-## Configuration Map
+`plugins/display.sh` detects the profile. Only `sketchybarrc` records the applied profile and signals Kitty
+when it changes. Keep the laptop bar smaller, with the battery instead of the front app.
+`plugins/mode.sh` aligns the bar with the AeroSpace gaps.
 
-- `sketchybarrc` creates all items, registers events, and assigns one script
-  owner per event-driven feature.
-- `plugins/aerospace.sh` renders workspace state and owns the workspace bounce.
-- `../aerospace/aerospace.toml` emits `aerospace_workspace_change` with
-  `FOCUSED_WORKSPACE`.
-- `plugins/agent.sh` owns the `agent` item, surfacing Copilot agent status as an
-  inline menu-bar label (see "Agent Notifications" below).
-- Other files in `plugins/` update one independent item each.
+## Workspaces
 
-## Agent Notifications
+Edit [AeroSpace defaults](../aerospace/defaults.toml), not the generated `aerospace.toml`.
+The `aerospace_workspace_change` event supplies `FOCUSED_WORKSPACE` and `PREV_WORKSPACE`.
+Query AeroSpace for the focused workspace only when the event does not supply it, such as on startup or reload.
 
-The `agent` item propagates Copilot agent status from tmux to the menu bar as an
-inline label next to the agent icon (no popup). It is intentionally a thin
-consumer:
+Keep one hidden `workspace_observer` for the workspace row. Do not subscribe each icon.
+`plugins/aerospace.sh` updates all icons and the shared `workspace_highlight` in one `sketchybar` call.
+Separate calls can cancel the animation in progress.
 
-- **Producer**: `../tmux/plugins/radar/` runs the generic command in
-  `@radar-on-change` on real status transitions and polling-driven changes.
-  This dotfiles config sets it to `sketchybar --trigger agent_notify`; Radar
-  itself does not know about SketchyBar.
-- **Source of truth**: `plugins/agent.sh` re-derives the icon colour and the
-  notable session counts from
-  `../tmux/plugins/radar/bin/radar notifications` (which
-  reuses the tmux pill/radar scan and priority folding, emitting one `LINE` per
-  session). Do **not** reimplement the pane scan in the plugin — extend
-  `notifications` instead so the bar and tmux stay in lockstep.
-- **Pills**: one pill for each kind that needs attention, each with the Copilot icon and its own colour, so the
-  kinds never merge into one colour: `agent.awaiting` shows `⏸ N awaiting` (red) and `agent.done` shows `✓ M done`
-  (green). The plugin counts the engine's `LINE` records. The `agent` item is never drawn; it only runs the script.
-- **Item contract**: a pill is hidden (`drawing=off`) when its count is 0, so idle/working-only agents draw
-  nothing. `plugins/agent.sh` is the single owner of all the agent items.
-- **Persistence** is the same as the tmux status bar: an awaiting badge stays until the agent leaves the awaiting
-  state, and a done badge stays until you look at the pane (Radar's focus hook acks it and runs the on-change
-  command). The short `update_freq` poll re-derives from `notifications`, for changes that run no on-change
-  command (process exit, pane close).
-- **Colours** mirror the tmux mapping: awaiting `#f7768e`, done `#3fb950`. The icon and the label of a pill
-  use its colour, on a tint of the same colour.
+- `sketchybarrc` passes `SPACE_STEP` so the highlight moves by the tile width plus the gap on either display.
+- On a workspace change, pan the highlight and lift the focused icon as the highlight arrives.
+  Keep the base and accent layers together. Reset all vertical offsets to zero, even after rapid switches.
+- On startup or reload, position the highlight without animation. SketchyBar durations use 60 Hz frames.
 
-If the `agent_notify` contract changes, update Radar's `notifications`
-API, the `@radar-on-change` setting, and `plugins/agent.sh`.
+When adding a workspace, update the bindings and app assignments in AeroSpace. In `sketchybarrc`, update
+`SPACE_ICONS` and the workspace loop. In `plugins/aerospace.sh`, update the ID check, loop and focused colors.
+Update `workspace-muted.sh` for the initial and inactive colors. Only four-character glyphs use an accent layer.
 
-## Event and Animation Architecture
+## Agent notifications
 
-Follow a **single observer, single render pass, single animation queue** model:
+[Radar](../tmux/plugins/radar/README.md) owns agent state. `tmux/tmux.conf` sets `@radar-on-change` to trigger
+`agent_notify`. Keep SketchyBar out of Radar and do not add another pane scan.
 
-1. Add visible workspace items without subscribing each item to the shared
-   workspace event.
-2. Subscribe the hidden `workspace_observer` item once.
-3. Let `plugins/aerospace.sh` calculate the complete state for every workspace.
-4. Batch related `--set` operations into argument arrays and submit them in as
-   few `sketchybar` calls as animation semantics allow.
+The hidden `agent` item runs `plugins/agent.sh`. It counts `LINE` records from `radar notifications`, one per
+session that needs attention. The periodic update also catches pane closures and process exits.
+Keep `agent.awaiting` and `agent.done` separate. Hide each badge when its count reaches zero.
+Do not hide a badge that became active again during its exit animation.
 
-This is a performance invariant, not just a style preference. Subscribing all
-five workspace items and making each script update all five items creates 25
-competing SketchyBar submissions per event. Each new animated write can cancel
-the active queue for that property, producing visible restarts and choppiness.
+## Checks
 
-The implementation intentionally uses two SketchyBar calls:
-
-- One non-animated call sets the focused icon color and resets the focused
-  pill to its small pop-start height.
-- One animated call fades unfocused icons, updates icon offsets and pill
-  colors and heights, and appends every bounce keyframe to the same queue.
-
-Workspace pills are always `background.drawing=on`. Unfocused pills are
-transparent (`0x001e2030`), so they can fade and shrink instead of snapping
-off. `sketchybarrc` passes the profile's `SPACE_BG_HEIGHT` to
-`plugins/aerospace.sh` through the observer's `script` string.
-
-Do not split bounce keyframes across background processes, shell loops, sleeps,
-or multiple event subscribers.
-
-## Animation Timing
-
-SketchyBar durations are 60 Hz-equivalent frame counts, not milliseconds. For
-example, a duration of `6` is roughly 100 ms regardless of display refresh
-rate.
-
-`icon.y_offset` is integer-valued. Long durations over small distances repeat
-the same integer position across several frames and can look like a pause.
-Keep each keyframe duration roughly proportional to its travel distance:
-
-The bounce is a keyframe table (`BOUNCE_CURVES`, `BOUNCE_DURATIONS`,
-`BOUNCE_FOCUSED`, `BOUNCE_NEIGHBOR`) at the top of `plugins/aerospace.sh`:
-hop, dip, rebound, rest. The `tanh` hop and rebound launch fast and ease out;
-the `sin` legs ease in and out so landings stay soft. Keep the rebound large
-enough to see (about a third of the hop), or the motion reads as a float. Avoid `quadratic` falls and
-anticipation dips, because they look jarring. `BOUNCE_NEIGHBOR` can make the
-adjacent icons hop when the focused icon lands; it is all `0` now (no ripple).
-Each column in the keyframe arrays is one `--animate` group, so all items stay
-on the same timeline.
-
-The focused pill moves with the icon: it starts opaque at `SPACE_BG_HEIGHT +
-BG_POP_START`, follows `BOUNCE_BG` (overshoot during the hop, squash when the
-icon lands, spring back), and rests at `SPACE_BG_HEIGHT`. Do not fade the
-focused pill in, because the fade hides the pop. A pill that loses focus fades
-to transparent and shrinks back to the pop-start height.
-
-When tuning the bounce:
-
-- Change the keyframe arrays at the top of `plugins/aerospace.sh`, and keep
-  all five arrays (including `BOUNCE_BG`) the same length.
-- Keep the peak inside the workspace background (`SPACE_BG_HEIGHT`).
-- Keep the total motion short enough to finish before normal rapid workspace
-  switching queues another event.
-- Prefer fewer meaningful frames over increasing duration for “smoothness.”
-- Always finish at `icon.y_offset=0`.
-- Ensure non-focused icons also target offset `0`, so interrupted animations
-  cannot leave an icon displaced.
-
-## Event Data and Startup
-
-Use the `FOCUSED_WORKSPACE` value supplied by the custom event. Do not query
-Aerospace again during a normal event. The fallback query in
-`plugins/aerospace.sh` is required for `sketchybar --update`, startup, reload,
-and direct script execution, where the event variable is absent.
-
-If the event contract changes, update both:
-
-- `../aerospace/aerospace.toml`
-- `plugins/aerospace.sh`
-
-## Extending Workspace Behavior
-
-When adding a workspace:
-
-1. Add its icon to `SPACE_ICONS` in `sketchybarrc`.
-2. Add its color to `WORKSPACE_COLORS` in `plugins/aerospace.sh`.
-3. Update both workspace loops to include the new ID.
-4. Keep `workspace_observer` as the only workspace-event subscriber.
-5. Confirm focused and non-focused state are both included in the batched
-   update.
-
-For a new animated workspace property, add every keyframe to `animation_args`
-in one invocation. For an immediate property, add it to `immediate_args`.
-Never have multiple scripts write the same
-animated property for the same event.
-
-## Shell Compatibility
-
-Scripts use `#!/bin/bash`, which is Bash 3.2 on macOS. Use indexed arrays with
-explicit numeric indices; do not use Bash 4 associative arrays (`declare -A`),
-`mapfile`, or other newer Bash features. Quote expanded item names and values.
-
-## Validation
-
-After editing:
+Run from the repository root in a separate tmux window. Run ShellCheck if installed.
 
 ```bash
-bash -n sketchybar/sketchybarrc sketchybar/plugins/*.sh
-shellcheck sketchybar/sketchybarrc sketchybar/plugins/*.sh  # when installed
+for file in sketchybar/sketchybarrc sketchybar/workspace-muted.sh sketchybar/plugins/*.sh; do
+    bash -n "$file" || break
+done
+shellcheck sketchybar/sketchybarrc sketchybar/workspace-muted.sh sketchybar/plugins/*.sh
 sketchybar --reload
 focused="$(aerospace list-workspaces --focused)"
-sketchybar --trigger aerospace_workspace_change \
-  "FOCUSED_WORKSPACE=$focused"
+sketchybar --trigger aerospace_workspace_change "FOCUSED_WORKSPACE=$focused"
 sketchybar --query workspace_observer
+sketchybar --query workspace_highlight
 sketchybar --query "space.$focused"
 ```
 
-The observer should be subscribed with `drawing=off`. The focused pill should
-settle at `SPACE_BG_HEIGHT` with color `0xcc1e2030`, other pills should be
-transparent, and the focused icon should settle at `y_offset=0`.
+Check that the observer stays hidden and subscribed. The highlight must align with the focused icon.
+After switching workspaces, check that the icon returns to `y_offset=0`.
 
-For the agent notification feature:
+For agent notification changes, follow the [Radar instructions](../tmux/plugins/radar/AGENTS.md) before editing
+Radar. Compare the visible badges with the sessions in the notification output, not the hidden `agent` item.
 
 ```bash
 sh -n tmux/plugins/radar/radar.tmux
 bash -n sketchybar/plugins/agent.sh
 (cd tmux/plugins/radar/tests && bun run test)
 tmux/plugins/radar/bin/radar notifications
-sketchybar --reload
 sketchybar --trigger agent_notify
-sketchybar --query agent                      # drawing reflects tracked agents
+sketchybar --query agent.awaiting
+sketchybar --query agent.done
 ```
