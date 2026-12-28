@@ -3,7 +3,7 @@ set -euo pipefail
 
 action=$1
 session=$2
-window=$3
+window=${3:-}
 
 if [[ "$action" == choose ]]; then
     title='#[fg=#bb9af7,bold]   pair windows ' # @midnight popupTitle
@@ -11,7 +11,15 @@ if [[ "$action" == choose ]]; then
         -T "$title" bash "$0" panel "$session" "$window"
 fi
 
-snapshot=$(tmux list-windows -t "$session" -F '#{window_id}|#{window_index}|#{@paired-window}|#{window_name}')
+format='#{window_id}|#{window_index}|#{@paired-window}|#{window_name}'
+if [[ $action == status && $# == 2 ]]; then
+    # Neovim knows its pane ID, not the session and window IDs used by bindings.
+    snapshot=$(tmux display-message -p -t "$2" '#{window_id}' ';' list-windows -t "$2" -F "$format")
+    window=${snapshot%%$'\n'*}
+    snapshot=${snapshot#*$'\n'}
+else
+    snapshot=$(tmux list-windows -t "$session" -F "$format")
+fi
 numbers=()
 partners=()
 names=()
@@ -148,10 +156,13 @@ confirm_change() {
     exec bash "$0" pair "$session" "$window" "$target" "$state"
 }
 
-if ! in_session "$window"; then
-    message "The source window is not in this session."
+invalid_pair() {
+    [[ $action == status ]] && exit 0
+    message "$1"
     exit 1
-fi
+}
+
+in_session "$window" || invalid_pair "The source window is not in this session."
 
 case "$action" in
     panel)
@@ -184,17 +195,19 @@ case "$action" in
         tmux refresh-client -S
         message "Windows unpaired."
         ;;
-    toggle)
+    toggle|status)
         target=$(partner "$window")
         if [[ -z "$target" ]] || ! in_session "$target" || [[ "$target" == "$window" ]]; then
-            message "No valid pair. Press prefix + Shift+r and select the partner window."
-            exit 1
+            invalid_pair "No valid pair. Press prefix + Shift+r and select the partner window."
         fi
         if [[ $(partner "$target") != "$window" ]]; then
-            message "The pair does not point back. Press prefix + Shift+r to pair the windows again."
-            exit 1
+            invalid_pair "The pair does not point back. Press prefix + Shift+r to pair the windows again."
         fi
-        tmux select-window -t "$session:$target"
+        if [[ $action == status ]]; then
+            printf '%s\n' "${numbers[${target#@}]}"
+        else
+            tmux select-window -t "$session:$target"
+        fi
         ;;
     *)
         message "Unknown window-pair action: $action"

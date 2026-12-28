@@ -148,7 +148,7 @@ local function update_pair_status()
 	if pair_job or not vim.env.TMUX or not vim.env.TMUX_PANE then
 		return
 	end
-	local output, errors = {}, {}
+	local position, errors = "", {}
 	local function failed(message)
 		if not pair_error then
 			vim.notify(message, vim.log.levels.WARN)
@@ -156,18 +156,15 @@ local function update_pair_status()
 		pair_error = true
 	end
 	pair_job = vim.fn.jobstart({
-		"tmux",
-		"list-panes",
-		"-s",
-		"-t",
+		"/bin/bash",
+		vim.fn.expand("~/.config/tmux/scripts/pair-window.sh"),
+		"status",
 		vim.env.TMUX_PANE,
-		"-F",
-		"#{pane_id} #{window_id} #{window_index} #{pane_active} #{@paired-window}",
 	}, {
 		stdout_buffered = true,
 		stderr_buffered = true,
 		on_stdout = function(_, data)
-			output = data or {}
+			position = data[1] or ""
 		end,
 		on_stderr = function(_, data)
 			errors = data or {}
@@ -178,30 +175,14 @@ local function update_pair_status()
 				if stopping then
 					return
 				end
-				local text = ""
 				if code == 0 then
 					pair_error = nil
-					local source, windows = nil, {}
-					for _, line in ipairs(output) do
-						local pane, window, position, active, partner =
-							line:match("^(%S+) (%S+) (%d+) ([01]) ?(%S*)$")
-						if pane == vim.env.TMUX_PANE then
-							source = window
-						end
-						if active == "1" then
-							windows[window] = { position = position, partner = partner }
-						end
-					end
-					local current = source and windows[source]
-					local target = current and windows[current.partner]
-					if target and current.partner ~= source and target.partner == source then
-						text = target.position
-					end
 				else
+					position = ""
 					failed("Could not read the tmux window pair: " .. table.concat(errors, "\n"))
 				end
-				if cache.pair ~= text then
-					cache.pair = text
+				if cache.pair ~= position then
+					cache.pair = position
 					vim.cmd.redrawstatus()
 				end
 			end)
@@ -209,7 +190,7 @@ local function update_pair_status()
 	})
 	if pair_job <= 0 then
 		pair_job = nil
-		failed("Could not start tmux to read the window pair.")
+		failed("Could not start the window pair script.")
 	end
 end
 
