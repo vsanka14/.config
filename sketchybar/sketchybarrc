@@ -12,8 +12,8 @@ export ACCENT_ORANGE=0xffffc777       # Yellow/Orange
 export ACCENT_RED=0xffff757f          # Red
 export FG_COLOR=0xffc8d3f5            # Moon foreground
 export FG_MUTED=0xff636da6            # Moon muted
-STATUS_LABEL_COLOR=0xffd6d5de
-STATUS_MUTED_COLOR=0xffa1aac6
+STATUS_LABEL_COLOR=0xffd6d5de # @midnight text
+STATUS_MUTED_COLOR=0xffa1aac6 # @midnight subtext
 
 # Font
 FONT="JetBrainsMono Nerd Font"
@@ -270,13 +270,13 @@ sketchybar --add item calendar right \
 # Icon and label sizes come from the display profile (AGENT_*_SIZE).
 for badge in done awaiting; do
   if [ "$badge" = done ]; then
-    badge_color=7ed6ad
+    badge_color=7ed6ad # @midnight done
     badge_label=b9f0d4
-    badge_tint=1c3931
+    badge_tint=1c3931 # @midnight doneTint
   else
-    badge_color=fa8996
+    badge_color=fa8996 # @midnight awaiting
     badge_label=ffd1d8
-    badge_tint=432a37
+    badge_tint=432a37 # @midnight awaitingTint
   fi
   sketchybar --add item "agent.$badge" right \
       --set "agent.$badge" \

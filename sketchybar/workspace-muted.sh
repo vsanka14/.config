@@ -1,6 +1,6 @@
 # Shared by the initial draw and the workspace animation.
-SPACE_SLATE=0xff697795
-SPACE_PERIWINKLE=0xffa7b6eb
+SPACE_SLATE=0xff697795 # @midnight detail
+SPACE_PERIWINKLE=0xffa7b6eb # @midnight pointer
 
 # Chrome's center and Kitty's eyes and prompt are on different glyph pairs.
 MUTED_DETAILS=(

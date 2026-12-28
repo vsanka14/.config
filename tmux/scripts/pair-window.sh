@@ -6,8 +6,9 @@ session=$2
 window=$3
 
 if [[ "$action" == choose ]]; then
+    title='#[fg=#bb9af7,bold]   pair windows ' # @midnight popupTitle
     exec tmux display-popup -c "$4" -t "$session:$window" -E -b rounded -x 0 -y 0 -w 70 -h 100% \
-        -T '#[fg=#bb9af7,bold]   pair windows ' bash "$0" panel "$session" "$window"
+        -T "$title" bash "$0" panel "$session" "$window"
 fi
 
 snapshot=$(tmux list-windows -t "$session" -F '#{window_id}|#{window_index}|#{@paired-window}|#{window_name}')
@@ -35,17 +36,18 @@ partner() {
     printf '%s' "${partners[${1#@}]:-}"
 }
 
-accent=$'\033[38;2;164;218;255m'
-muted=$'\033[38;2;105;119;149m'
-lavender=$'\033[38;2;182;154;245m'
+accent=$'\033[38;2;164;218;255m' # @midnight accent
+muted=$'\033[38;2;105;119;149m' # @midnight detail
+lavender=$'\033[38;2;182;154;245m' # @midnight lavender
 reset=$'\033[0m'
+colors='fg:#d6d5de,bg:-1,fg+:-1:regular,bg+:#1c253c,pointer:#a7b6eb,gutter:-1,header:-1' # @midnight text selection pointer
 
 pick() {
     FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --ansi --sync --no-input --no-sort \
         --layout=reverse --info=hidden --no-separator --header="$1" \
         --delimiter=$'\t' --with-nth=2.. --accept-nth=1 \
         --pointer=▌ --marker= --gutter=' ' --gutter-raw=' ' --highlight-line \
-        --color='fg:#d6d5de,bg:-1,fg+:-1:regular,bg+:#1c253c,pointer:#a7b6eb,gutter:-1,header:-1' \
+        --color="$colors" \
         --bind="j:down,k:up,g:first,G:last,q:abort,$2"
 }
 

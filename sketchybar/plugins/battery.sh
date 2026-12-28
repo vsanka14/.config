@@ -39,7 +39,7 @@ update_battery() {
     esac
 
     if [[ $bolt == inline ]]; then
-        fill=7ed6ad fallback="󰂄"
+        fill=7ed6ad fallback="󰂄" # @midnight done
     elif (( level >= 75 )); then
         fill=55bfba fallback="󰁹"
     elif (( level >= 50 )); then
@@ -47,7 +47,7 @@ update_battery() {
     elif (( level >= 25 )); then
         fill=f2bf60 fallback="󰁼"
     else
-        fill=fa8996 fallback="󰂃"
+        fill=fa8996 fallback="󰂃" # @midnight awaiting
     fi
 
     icon="$cache/$level-$bolt.png"

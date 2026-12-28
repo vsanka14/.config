@@ -1,19 +1,20 @@
-// style.ts: colors and small tmux helpers. The palette matches the rest of the tmux theme (Tokyo Night).
+// style.ts: Midnight colors and small tmux helpers.
 import { realpathSync } from "node:fs"
 
 export const COLORS = {
-  awaiting: "#f7768e",
-  working: "#e0af68",
-  done: "#3fb950",
-  accent: "#7dcfff",
-  text: "#c0caf5",
-  subtext: "#a9b1d6",
-  detail: "#737aa2",
+  awaiting: "#fa8996",
+  working: "#edc386",
+  done: "#7ed6ad",
+  accent: "#a4daff",
+  pointer: "#a7b6eb",
+  text: "#d6d5de",
+  subtext: "#a1aac6",
+  detail: "#697795",
   rule: "#3b4261",
-  folder: "#bb9af7",
-  selection: "#283457",
+  folder: "#b69af5",
+  selection: "#1c253c",
   match: "#ff9e64",
-  title: "#7aa2f7",
+  title: "#a4daff",
   popupTitle: "#bb9af7",
 }
 
@@ -26,8 +27,8 @@ export function color(hex: string): string {
 }
 
 export const FZF_COLORS = [
-  `fg:${COLORS.text},bg:-1,bg+:${COLORS.selection},fg+:-1,hl:${COLORS.match}:bold,hl+:${COLORS.match}:bold`,
-  `pointer:${COLORS.accent},gutter:-1,nomatch:dim,prompt:${COLORS.accent},ghost:${COLORS.detail}`,
+  `fg:${COLORS.text},bg:-1,bg+:${COLORS.selection},fg+:-1:regular,hl:${COLORS.match}:bold,hl+:${COLORS.match}:bold`,
+  `pointer:${COLORS.pointer},gutter:-1,nomatch:dim,prompt:${COLORS.accent},ghost:${COLORS.detail}`,
   `query:${COLORS.text},header:-1,footer:-1,scrollbar:${COLORS.rule}`,
 ].join(",")
 

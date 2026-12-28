@@ -2,81 +2,81 @@
 # NOTE: can be combined with tmTheme (sublime colorshceme file) for preview code highlight
 # syntect_theme = "path/to/tmTheme"
 
-cwd = { fg = "#a9b1d6", italic = true }
+cwd = { fg = "#a1aac6", italic = true } # @midnight subtext
 
 # Find
-find_keyword  = { fg = "#16161e", bg = "#ff9e64", bold = true }
-find_position = { fg = "#0db9d7", bg = "#192b38", bold = true }
+find_keyword  = { fg = "#16161e", bg = "#ff9e64", bold = true } # @midnight - match
+find_position = { fg = "#a4daff", bg = "#1c253c", bold = true } # @midnight accent selection
 
 # Marker
-marker_copied   = { fg = "#9ece6a", bg = "#9ece6a" }
-marker_cut      = { fg = "#f7768e", bg = "#f7768e" }
-marker_marked   = { fg = "#bb9af7", bg = "#bb9af7" }
-marker_selected = { fg = "#7aa2f7", bg = "#7aa2f7" }
+marker_copied   = { fg = "#7ed6ad", bg = "#7ed6ad" } # @midnight done done
+marker_cut      = { fg = "#fa8996", bg = "#fa8996" } # @midnight awaiting awaiting
+marker_marked   = { fg = "#b69af5", bg = "#b69af5" } # @midnight lavender lavender
+marker_selected = { fg = "#a4daff", bg = "#a4daff" } # @midnight accent accent
 
 # Count
-count_copied   = { fg = "#16161e", bg = "#9ece6a" }
-count_cut      = { fg = "#16161e", bg = "#f7768e" }
-count_selected = { fg = "#16161e", bg = "#7aa2f7" }
+count_copied   = { fg = "#16161e", bg = "#7ed6ad" } # @midnight - done
+count_cut      = { fg = "#16161e", bg = "#fa8996" } # @midnight - awaiting
+count_selected = { fg = "#16161e", bg = "#a4daff" } # @midnight - accent
 
 # Border
 border_symbol = "│"
-border_style  = { fg = "#414868" }
+border_style  = { fg = "#414868" } # @midnight border
 
 # Tab
 [tabs]
-active   = { fg = "#c5a9fa", bg = "#29253e" }
-inactive = { fg = "#737aa2", bg = "#090a11" }
+active   = { fg = "#a4daff", bg = "#211d34" } # @midnight accent window
+inactive = { fg = "#697795", bg = "#090a11" } # @midnight detail popup
 
 [mode]
-normal_main = { fg = "#a4daff", bg = "#1c253c" }
-normal_alt  = { fg = "#8aafff", bg = "#161b2c" }
+normal_main = { fg = "#a4daff", bg = "#1c253c" } # @midnight accent selection
+normal_alt  = { fg = "#8aafff", bg = "#161b2c" } # @midnight session -
 
-select_main = { fg = "#c5a9fa", bg = "#29253e" }
-select_alt  = { fg = "#bb9af7", bg = "#201e31" }
+select_main = { fg = "#a4daff", bg = "#211d34" } # @midnight accent window
+select_alt  = { fg = "#d6d5de", bg = "#201e31" } # @midnight text -
 
-unset_main  = { fg = "#e0af68", bg = "#514029" }
-unset_alt   = { fg = "#e0af68", bg = "#30281f" }
+unset_main  = { fg = "#edc386", bg = "#443626" } # @midnight working workingTint
+unset_alt   = { fg = "#edc386", bg = "#30281f" } # @midnight working -
 
 [indicator]
-parent  = { fg = "#c0caf5", bg = "#283457", reversed = false }
-current = { fg = "#c0caf5", bg = "#283457", reversed = false }
-preview = { bg = "#283457" }
+parent  = { fg = "#d6d5de", bg = "#1c253c", reversed = false } # @midnight text selection
+current = { fg = "#d6d5de", bg = "#1c253c", reversed = false } # @midnight text selection
+preview = { bg = "#1c253c" } # @midnight selection
 
 [status]
-overall   = { fg = "#a9b1d6", bg = "#090a11" }
+overall   = { fg = "#a1aac6", bg = "#090a11" } # @midnight subtext popup
 sep_left  = { open = "", close = "" }
 sep_right = { open = "", close = "" }
 
 # Progress
-progress_label  = { fg = "#c0caf5", bold = true }
+progress_label  = { fg = "#d6d5de", bold = true } # @midnight text
 progress_normal = { fg = "#3d59a1", bg = "#292e42" }
 progress_error  = { fg = "#db4b4b", bg = "#292e42" }
 
 # Permissions
-perm_type  = { fg = "#7aa2f7" }
-perm_read  = { fg = "#e0af68" }
-perm_write = { fg = "#f7768e" }
-perm_exec  = { fg = "#9ece6a" }
-perm_sep   = { fg = "#414868" }
+perm_type  = { fg = "#a4daff" } # @midnight accent
+perm_read  = { fg = "#edc386" } # @midnight working
+perm_write = { fg = "#fa8996" } # @midnight awaiting
+perm_exec  = { fg = "#7ed6ad" } # @midnight done
+perm_sep   = { fg = "#414868" } # @midnight border
 
 [pick]
-border   = { fg = "#414868" }
-active   = { fg = "#c0caf5",  bg = "#283457" }
-inactive = { fg = "#c0caf5" }
+border   = { fg = "#414868" } # @midnight border
+active   = { fg = "#d6d5de", bg = "#1c253c" } # @midnight text selection
+inactive = { fg = "#d6d5de" } # @midnight text
 
 # Input
 [input]
-border   = { fg = "#414868" }
-title    = { fg = "#bb9af7" }
-value    = { fg = "#9d7cd8" }
-selected = { bg = "#283457" }
+border   = { fg = "#414868" } # @midnight border
+title    = { fg = "#a4daff" } # @midnight accent
+value    = { fg = "#d6d5de" } # @midnight text
+selected = { bg = "#1c253c" } # @midnight selection
 
 # Completion
 [cmp]
-border   = { fg = "#414868" }
-active   = { fg = "#c0caf5", bg = "#343a55" }
-inactive = { fg = "#c0caf5" }
+border   = { fg = "#414868" } # @midnight border
+active   = { fg = "#d6d5de", bg = "#1c253c" } # @midnight text selection
+inactive = { fg = "#d6d5de" } # @midnight text
 
 icon_file    = ""
 icon_folder  = ""
@@ -84,40 +84,40 @@ icon_command = ""
 
 # Tasks
 [tasks]
-border  = { fg = "#414868" }
-title   = { fg = "#bb9af7" }
-hovered = { fg = "#c0caf5", bg = "#283457" }
+border  = { fg = "#414868" } # @midnight border
+title   = { fg = "#a4daff" } # @midnight accent
+hovered = { fg = "#d6d5de", bg = "#1c253c" } # @midnight text selection
 
 # Which
 [which]
 cols            = 3
 mask            = { bg = "#16161e" }
-cand            = { fg = "#7dcfff" }
-rest            = { fg = "#7aa2f7" }
-desc            = { fg = "#bb9af7" }
+cand            = { fg = "#a4daff" } # @midnight accent
+rest            = { fg = "#a7b6eb" } # @midnight pointer
+desc            = { fg = "#d6d5de" } # @midnight text
 separator       = " ➜ "
-separator_style = { fg = "#565f89" }
+separator_style = { fg = "#697795" } # @midnight detail
 
 # Confirm
 [confirm]
-border  = { fg = "#414868" }
-title   = { fg = "#bb9af7" }
+border  = { fg = "#414868" } # @midnight border
+title   = { fg = "#a4daff" } # @midnight accent
 content = {}
 list    = {}
-btn_yes = { bg = "#283457" }
+btn_yes = { bg = "#1c253c" } # @midnight selection
 btn_no  = {}
 btn_labels = [ "  [Y]es  ", "  (N)o  " ]
 
 # Spot
 [spot]
-border  = { fg = "#414868" }
-title   = { fg = "#bb9af7" }
+border  = { fg = "#414868" } # @midnight border
+title   = { fg = "#a4daff" } # @midnight accent
 
 # Notify
 [notify]
-title_info  = { fg = "#0db9d7" }
-title_warn  = { fg = "#e0af68" }
-title_error = { fg = "#db4b4b" }
+title_info  = { fg = "#a4daff" } # @midnight accent
+title_warn  = { fg = "#edc386" } # @midnight working
+title_error = { fg = "#fa8996" } # @midnight awaiting
 
 icon_error = ""
 icon_warn = ""
@@ -125,36 +125,36 @@ icon_info = ""
 
 # Help
 [help]
-on      = { fg = "#9ece6a" }
-run     = { fg = "#bb9af7" }
-desc    = { fg = "#7dcfff" }
-hovered = { bg = "#292e42" }
-footer  = { fg = "#c0caf5", bg = "#1a1b26" }
+on      = { fg = "#7ed6ad" } # @midnight done
+run     = { fg = "#d6d5de" } # @midnight text
+desc    = { fg = "#a4daff" } # @midnight accent
+hovered = { bg = "#1c253c" } # @midnight selection
+footer  = { fg = "#d6d5de", bg = "#1a1b26" } # @midnight text -
 
 [filetype]
 
 rules = [
 	# Images
-	{ mime = "image/*", fg = "#e0af68" },
+	{ mime = "image/*", fg = "#edc386" }, # @midnight working
 
 	# Media
-	{ mime = "{audio,video}/*", fg = "#bb9af7" },
+	{ mime = "{audio,video}/*", fg = "#8aafff" }, # @midnight session
 
 	# Archives
-	{ mime = "application/*zip", fg = "#f7768e" },
-	{ mime = "application/x-{tar,bzip*,7z-compressed,xz,rar}", fg = "#f7768e" },
+	{ mime = "application/*zip", fg = "#fa8996" }, # @midnight awaiting
+	{ mime = "application/x-{tar,bzip*,7z-compressed,xz,rar}", fg = "#fa8996" }, # @midnight awaiting
 
 	# Documents
-	{ mime = "application/{pdf,doc,rtf,vnd.*}", fg = "#7dcfff" },
+	{ mime = "application/{pdf,doc,rtf,vnd.*}", fg = "#a4daff" }, # @midnight accent
 
 	# Empty files
 	# { mime = "inode/x-empty", fg = "#f7768e" },
 
 	# Special files
-	{ url = "*", is = "orphan", bg = "#f7768e" },
-	{ url = "*", is = "exec"  , fg = "#9ece6a" },
+	{ url = "*", is = "orphan", bg = "#fa8996" }, # @midnight awaiting
+	{ url = "*", is = "exec"  , fg = "#7ed6ad" }, # @midnight done
 
 	# Fallback
-	{ url = "*/", fg = "#7aa2f7" },
-	{ url = "*", fg = "#c0caf5" }
+	{ url = "*/", fg = "#a4daff" }, # @midnight accent
+	{ url = "*", fg = "#d6d5de" } # @midnight text
 ]

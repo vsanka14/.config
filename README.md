@@ -13,6 +13,20 @@ Personalized macOS development environment built around a keyboard-driven, termi
 - **Key remapper**: Karabiner Elements
 - **File Manager:** Yazi
 
+## Midnight palette
+
+Edit `theme/midnight.json` to change the shared colors. Run `python3 theme/generate.py` from this directory.
+Run `python3 theme/generate.py --check` to list files that need an update without changing them.
+The apps read their own configuration files. They do not run Python to load the palette.
+
+Each `# @midnight` comment lists the color names in order. It applies to the same line or, if the comment
+is on a separate line, to the next line. A `-` keeps the local color. Opacity stays in the app configuration.
+Radar and PRs use the field names in `lib/style.ts` instead. For changes to Radar, follow
+`tmux/plugins/radar/AGENTS.md` and run the generator in an isolated copy first.
+
+Reopen PRs and Yazi to see changes. For changes to tmux, press `Ctrl+B`, then `r`.
+Reload Kitty and run `sketchybar --reload` if their colors changed.
+
 ## Radar icons
 
 Copy `kitty/fonts/MidnightRadar.ttf` and `kitty/fonts/CopilotStatus.ttf` to `~/Library/Fonts/`.
