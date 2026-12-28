@@ -15,9 +15,9 @@ Personalized macOS development environment built around a keyboard-driven, termi
 
 ## Midnight palette
 
-Edit `theme/midnight.json` to change the shared colors. Run `python3 theme/generate.py` from this directory.
-Run `python3 theme/generate.py --check` to list files that need an update without changing them.
-The apps read their own configuration files. They do not run Python to load the palette.
+Edit `theme/midnight.json` to change the shared colors. Run `bun theme/generate.ts` from this directory.
+Run `bun theme/generate.ts --check` to list files that need an update without changing them.
+The apps read their own configuration files. They do not run the generator at startup.
 
 Each `# @midnight` comment lists the color names in order. It applies to the same line or, if the comment
 is on a separate line, to the next line. A `-` keeps the local color. Opacity stays in the app configuration.
