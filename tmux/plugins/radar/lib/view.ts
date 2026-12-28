@@ -176,7 +176,7 @@ export function view(model: Model, panel: Panel, cols: number): {
       const glyph = panel.filter === "working" ? SPIN[3] : ICON[panel.filter]
       return `hide-input+change-header(${pill(c(panel.filter), glyph, matching.length, panel.filter)})`
     }
-    const agentCount = pill(c("lavender"), ICON.agents, agents.length, "agents")
+    const agentCount = pill(c("accent"), ICON.agents, agents.length, "agents")
     if (panel.flat) return `hide-input+change-header(${agentCount})`
     const sessions = pill(c("accent"), ICON.sessions, model.sessions.length, "sessions")
     return `hide-input+change-header(${sessions}${panel.agents ? `      ${agentCount}` : ""})`
