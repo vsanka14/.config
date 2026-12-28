@@ -92,9 +92,6 @@ ctrl-cmd-r = ['mode resize', 'exec-and-forget sketchybar --trigger aerospace_mod
 # Outer gap mode
 ctrl-cmd-g = ['mode gaps', 'exec-and-forget sketchybar --trigger aerospace_mode_change MODE=gaps']
 
-# Cycle through the San Francisco wallpapers.
-ctrl-cmd-w = 'exec-and-forget /bin/bash "$HOME/.config/aerospace/cycle-wallpaper.sh"'
-
 # Close window (disabled to allow Neovim to use Ctrl+Q for quickfix)
 # ctrl-q = 'close'
 

@@ -22,6 +22,5 @@ STATE_FILE="/tmp/sketchybar-display-profile-${UID}"
 PREVIOUS_PROFILE=$(cat "$STATE_FILE" 2>/dev/null)
 
 if [ "$PROFILE" != "$PREVIOUS_PROFILE" ]; then
-    printf '%s\n' "$PROFILE" > "$STATE_FILE"
     sketchybar --reload
 fi
