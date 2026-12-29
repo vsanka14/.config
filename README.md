@@ -2,6 +2,12 @@
 
 Personalized macOS development environment built around a keyboard-driven, terminal-centric, single-screen workflow.
 
+[Watch the terminal workflow (1:20)][demo] — Follow a background change from Copilot in tmux to the browser.
+
+[![Radar shows four agents. Daylist needs input.](docs/midnight-todo.jpg)][demo]
+
+[demo]: docs/midnight-todo.mp4
+
 ## Tools
 
 - **Terminal:** Kitty
